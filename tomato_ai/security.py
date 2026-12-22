@@ -57,14 +57,16 @@ def require_admin(authorization: Optional[str] = Header(default=None)):
             detail="Invalid admin credentials.",
             headers={"WWW-Authenticate": 'Basic realm="Tomato Admin", charset="UTF-8"'},
         )
+    return True
 
 
 def require_public_read(
     request: Request, authorization: Optional[str] = Header(default=None)
 ):
-    if PUBLIC_DEMO_READ_ONLY and request.method == "GET":
-        return
+    if PUBLIC_DEMO_READ_ONLY and request.method == "GET" and not authorization:
+        return False
     require_admin(authorization)
+    return True
 
 
 def invalidate_team_key_cache(team_id: Optional[int] = None, key_id: Optional[int] = None):

@@ -1,6 +1,11 @@
 const $=id=>document.getElementById(id);
 const escapeHtml=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-async function api(url,opts={}){return fetch(url,{...opts,credentials:'same-origin',headers:{'Content-Type':'application/json',...(opts.headers||{})}})}
+let adminToken='';
+async function api(url,opts={}){
+ const headers={'Content-Type':'application/json',...(opts.headers||{})};
+ if(adminToken&&!headers.Authorization&&!headers.authorization)headers.Authorization='Bearer '+adminToken;
+ return fetch(url,{...opts,credentials:'same-origin',headers})
+}
 let configuredProviders=[];
 let teamsData=[];
 let publicDemo=false;
@@ -81,18 +86,19 @@ function setPublicDemoMode(enabled){
  publicDemo=Boolean(enabled);
  document.body.classList.remove('access-pending');
  document.body.classList.toggle('public-demo',publicDemo);
- $('publicDemoBanner').classList.toggle('hidden',!publicDemo);
- $('teams-section').querySelector('th:last-child').textContent=publicDemo?'Access':'Manage';
- $('promptRegistryNote').textContent=publicDemo?'Inspect active prompt versions and aggregate evaluation activity. Templates, datasets, and evaluation controls remain private.':'Version prompts, promote them instantly, and compare versions across configured providers.';
- $('promptVersionsTitle').textContent=publicDemo?'Prompt versions · read-only':'Versions & promotion';
+ document.body.classList.toggle('admin-authenticated',Boolean(adminToken));
+ $('adminAccess').textContent=adminToken?'Admin sign out':'Admin sign in';
+ $('teams-section').querySelector('th:last-child').textContent=publicDemo?'View':'Manage';
+ $('promptRegistryNote').textContent=publicDemo?'Inspect active prompt versions and aggregate evaluation activity. Sign in to manage prompts, datasets, and evaluations.':'Version prompts, promote them instantly, and compare versions across configured providers.';
+ $('promptVersionsTitle').textContent=publicDemo?'Prompt versions':'Versions & promotion';
  $('promoteName').readOnly=publicDemo;
- $('providerHealthNote').textContent=publicDemo?'Live provider probes are disabled in the public demo. Provider credentials remain private.':'Health checks make a bounded authenticated GET to each provider’s models endpoint. They confirm API reachability and credentials, not model-generation quality. Provider API keys belong in the deployment secret manager, not this dashboard.';
+ $('providerHealthNote').textContent=publicDemo?'Provider health probes require admin sign-in. Provider credentials remain private.':'Health checks make a bounded authenticated GET to each provider’s models endpoint. They confirm API reachability and credentials, not model-generation quality. Provider API keys belong in the deployment secret manager, not this dashboard.';
  if(publicDemo&&!agentApiKey)$('agentResult').textContent='Create a temporary evaluation team to enable the reference agent. Its key stays in this browser session and is sent only to the Tomato gateway.';
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
  if($('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
- $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">${publicDemo?'Health probe restricted to admins':'Health check pending'}</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
+ $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">${publicDemo?'Sign in to check health':'Health check pending'}</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
 }
 function renderSystemStatus(data){
  setPublicDemoMode(data.read_only);
@@ -182,7 +188,7 @@ function renderTeams(teams){
   const tokenPercent=Number(team.budget_tokens)>0?Math.max(0,Math.min(100,Math.round(Number(team.used_tokens)/Number(team.budget_tokens)*100))):0;
   const spendState=spendPercent>=95?'danger':spendPercent>=80?'warning':'';
   const tokenState=tokenPercent>=95?'danger':tokenPercent>=80?'warning':'';
-  const action=publicDemo?'<span class="muted">Read only</span>':`<button class="secondary" onclick="openTeamManager(${id})">Manage</button>`;
+  const action=publicDemo?'<span class="muted">View</span>':`<button class="secondary" onclick="openTeamManager(${id})">Manage</button>`;
   return `<tr><td><span class="team-name">${escapeHtml(team.name)}</span><span class="subline">Team #${id} · ${Number(team.rpm)} req/min</span></td><td>${escapeHtml(team.routing)}</td><td><div class="usage-stack"><span>₹${Number(team.used_inr).toFixed(2)} / ₹${Number(team.budget_inr).toFixed(2)}</span><div class="budget-track ${spendState}" role="progressbar" aria-label="INR budget usage" aria-valuenow="${spendPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${spendPercent}%"></i></div><span class="subline">${Number(team.used_tokens).toLocaleString()} / ${tokenLimit} tokens</span>${Number(team.budget_tokens)>0?`<div class="budget-track ${tokenState}" role="progressbar" aria-label="Token budget usage" aria-valuenow="${tokenPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${tokenPercent}%"></i></div>`:''}</div></td><td>${action}</td></tr>`
  }).join('')
 }
@@ -217,7 +223,6 @@ async function refresh(){
   await loadPrompts();
   clearMetricLoading();renderProviders(providerData);renderTeams(teams);
   renderSystemStatus(system);
-  if(!publicDemo)checkProviderHealth();
   $('requests').textContent=Number(metrics.requests_24h).toLocaleString();
   $('p50').textContent=(metrics.p50_ms===null?'—':metrics.p50_ms)+' ms';
   $('p95').textContent=(metrics.p95_ms===null?'—':metrics.p95_ms)+' ms';
@@ -268,7 +273,7 @@ async function createAgentTeam(){
  if(!publicDemo){await createTeam(`refund-demo-${Date.now()}`);return}
  try{
   setMessage('agentStatus','Creating a temporary evaluation team…');
-  const data=await responseData(await api('/api/eval/team',{method:'POST',body:JSON.stringify({rpm:30,budget_inr:10})}));
+  const data=await responseData(await api('/api/eval/team',{method:'POST',body:JSON.stringify({rpm:2,budget_inr:0.05})}));
   setAgentKey(data.api_key,'evaluation');
   $('agentResult').textContent='Evaluation team connected. Ask a question to run the refund-resolution agent through the gateway.';
   setMessage('agentStatus','Temporary team connected. Its key is held only in this page session.','ok');
@@ -342,7 +347,7 @@ async function createPrompt(){
 async function loadPrompts(){
  try{
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent($('promoteName').value.trim())));
-  $('prompts').innerHTML=data.length?data.map(prompt=>`<p><strong>Version ${Number(prompt.version)}</strong> ${prompt.active?'<span class="trace-ok">· Active</span>':''}${publicDemo?'<span class="subline">Template hidden in public demo</span>':`<button class="secondary" style="float:right" onclick="promote(${Number(prompt.version)})">Promote</button>`}</p>`).join(''):'<p class="muted">No versions yet.</p>'
+  $('prompts').innerHTML=data.length?data.map(prompt=>`<p><strong>Version ${Number(prompt.version)}</strong> ${prompt.active?'<span class="trace-ok">· Active</span>':''}${publicDemo?'<span class="subline">Sign in to manage versions</span>':`<button class="secondary" style="float:right" onclick="promote(${Number(prompt.version)})">Promote</button>`}</p>`).join(''):'<p class="muted">No versions yet.</p>'
  }catch(error){$('prompts').textContent=error.message}
 }
 async function promote(version){
@@ -496,6 +501,26 @@ async function askAgent(){
  }catch(error){$('agentResult').textContent=error.message;setMessage('agentStatus',error.message,'error')}
  finally{$('runAgentButton').disabled=!agentApiKey}
 }
+async function signInAdmin(event){
+ event.preventDefault();
+ const token=$('adminTokenInput').value.trim();
+ if(!token){setMessage('adminLoginStatus','Enter the deployment admin token.','error');return}
+ const button=$('adminLoginForm').querySelector('button[type="submit"]');
+ button.disabled=true;
+ try{
+  await responseData(await fetch('/api/eval/datasets/refund-smoke',{
+   credentials:'same-origin',
+   headers:{Authorization:'Bearer '+token},
+  }));
+  adminToken=token;$('adminTokenInput').value='';$('adminLoginDialog').close();
+  await refresh();
+ }catch(error){setMessage('adminLoginStatus',error.message,'error')}
+ finally{button.disabled=false}
+}
+async function signOutAdmin(){
+ if(dirtyForms.size){setMessage('status','Save or discard pending changes before signing out.','error');return}
+ adminToken='';await refresh()
+}
 document.querySelectorAll('.primary-nav a').forEach(link=>link.addEventListener('click',closeNavigation));
 $('environmentBadge').textContent=({production:'PROD',staging:'STAGING',development:'DEV'})[document.body.dataset.environment];
 $('environmentBadge').title=document.body.dataset.environment==='production'
@@ -505,6 +530,12 @@ $('environmentBadge').setAttribute('aria-label',`${document.body.dataset.environ
 document.body.dataset.density='comfortable';$('densityToggle').textContent='Compact rows';
 setFormSnapshot('prompt');
 $('commandPaletteOpen').addEventListener('click',openCommandPalette);
+$('adminAccess').addEventListener('click',()=>{
+ if(adminToken){signOutAdmin();return}
+ $('adminLoginStatus').textContent='';$('adminTokenInput').value='';$('adminLoginDialog').showModal();$('adminTokenInput').focus()
+});
+$('adminLoginForm').addEventListener('submit',signInAdmin);
+$('adminLoginCancel').addEventListener('click',()=>$('adminLoginDialog').close());
 $('checkProviderHealth').addEventListener('click',checkProviderHealth);
 $('gatewayToggle').addEventListener('click',()=>requestSystemAction($('gatewayToggle').dataset.enabled==='true'?'pause':'resume'));
 $('disableAllKeys').addEventListener('click',()=>requestSystemAction('disable_keys'));

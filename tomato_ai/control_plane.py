@@ -46,14 +46,14 @@ class GatewayToggleRequest(BaseModel):
 
 
 @router.get("/api/system/status")
-def system_status(_: Any = Depends(require_public_read)):
+def system_status(is_admin: bool = Depends(require_public_read)):
     with db() as c:
         active_keys = c.execute(
             "SELECT COUNT(*) FROM api_keys WHERE active=1"
         ).fetchone()[0]
     return {
         **gateway_status(),
-        "read_only": PUBLIC_DEMO_READ_ONLY,
+        "read_only": PUBLIC_DEMO_READ_ONLY and not is_admin,
         "active_api_keys": active_keys,
         "key_issuance_enabled": key_issuance_enabled(),
     }
@@ -240,9 +240,9 @@ class TeamUpdate(BaseModel):
     cache_ttl: Optional[int] = Field(default=None, ge=1, le=86400)
 
 @router.get("/api/teams")
-def list_teams(_: Any = Depends(require_public_read)):
+def list_teams(is_admin: bool = Depends(require_public_read)):
     with db() as c:
-        if PUBLIC_DEMO_READ_ONLY:
+        if PUBLIC_DEMO_READ_ONLY and not is_admin:
             return [dict(row) for row in c.execute(
                 "SELECT id,name,rpm,budget_inr,budget_tokens,routing,used_inr,used_tokens FROM teams"
             )]
@@ -354,9 +354,9 @@ def create_prompt(name: str, prompt: PromptRequest, _: Any = Depends(require_adm
     return {"name": name, "version": version}
 
 @router.get("/api/prompts/{name}")
-def list_prompts(name: str, _: Any = Depends(require_public_read)):
+def list_prompts(name: str, is_admin: bool = Depends(require_public_read)):
     with db() as c:
-        if PUBLIC_DEMO_READ_ONLY:
+        if PUBLIC_DEMO_READ_ONLY and not is_admin:
             return [dict(row) for row in c.execute(
                 "SELECT p.name,p.version,p.created_at,CASE WHEN a.version=p.version THEN 1 ELSE 0 END AS active "
                 "FROM prompts p LEFT JOIN active_prompts a ON a.name=p.name WHERE p.name=? ORDER BY p.version",

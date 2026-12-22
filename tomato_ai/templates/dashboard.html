@@ -23,11 +23,10 @@
 <header class="top">
 <button id="navToggle" class="nav-toggle" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar" onclick="toggleNavigation()"><span class="hamburger" aria-hidden="true"><i></i><i></i><i></i></span></button>
 <div class="top-title"><span class="section-kicker">Tomato / Operations</span><strong>AI gateway</strong></div>
-<div class="top-actions"><span id="environmentBadge" class="environment-badge"></span><button id="commandPaletteOpen" class="palette-trigger" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"><span>Search</span><kbd>Ctrl K</kbd></button><a href="/docs">API docs ↗</a></div>
+<div class="top-actions"><span id="environmentBadge" class="environment-badge"></span><button id="adminAccess" class="secondary" type="button">Admin sign in</button><button id="commandPaletteOpen" class="palette-trigger" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"><span>Search</span><kbd>Ctrl K</kbd></button><a href="/docs">API docs ↗</a></div>
 </header>
 <main>
 <div id="status" class="inline-status" role="status" aria-live="polite"></div>
-<div id="publicDemoBanner" class="public-demo-banner hidden" role="status">Public demo · read-only operations view. Administrative changes and provider health probes require the private admin token. The refund agent uses a temporary evaluation key stored only in this browser session.</div>
 <div class="overview-heading"><div><span class="section-kicker">LIVE OPERATIONS</span><h1>Overview</h1><p>Gateway health, spend, and traffic at a glance.</p></div><span class="environment-badge">LAST 24 HOURS</span></div>
 <div class="metric-grid" id="overview">
 <div class="card is-loading"><div class="muted">Requests / 24h</div><div class="metric" id="requests">—</div></div>
@@ -93,6 +92,14 @@
 <label>Key name<input id="revokeConfirmInput" autocomplete="off"></label><div class="button-row"><button id="confirmRevokeButton" class="danger" type="button" disabled>Revoke key</button><button id="cancelRevokeButton" class="secondary" type="button">Cancel</button></div></div></dialog>
 <dialog id="systemActionDialog" class="modal" aria-labelledby="systemActionTitle">
 <div class="modal-card"><span class="section-kicker">EMERGENCY CONTROL</span><h2 id="systemActionTitle">Confirm operation</h2><p id="systemActionDescription"></p><label>Type <strong id="systemActionPhrase"></strong><input id="systemActionInput" autocomplete="off" spellcheck="false"></label><div class="button-row"><button id="confirmSystemAction" class="danger" type="button" disabled>Confirm</button><button id="cancelSystemAction" class="secondary" type="button">Cancel</button></div></div></dialog>
+<dialog id="adminLoginDialog" class="modal" aria-labelledby="adminLoginTitle">
+<form id="adminLoginForm" class="modal-card">
+<span class="section-kicker">CONTROL PLANE</span><h2 id="adminLoginTitle">Admin access</h2>
+<p>Enter the deployment’s <code>TOMATO_ADMIN_TOKEN</code>. It stays in this page’s memory and is cleared on sign-out or refresh.</p>
+<label>Admin token<input id="adminTokenInput" type="password" autocomplete="current-password" required></label>
+<p id="adminLoginStatus" class="inline-status" role="status" aria-live="polite"></p>
+<div class="button-row"><button type="submit">Sign in</button><button id="adminLoginCancel" class="secondary" type="button">Cancel</button></div>
+</form></dialog>
 <dialog id="traceDrawer" class="trace-drawer" aria-labelledby="traceDrawerTitle">
 <div class="drawer-header"><div><span class="section-kicker">OBSERVABILITY / TRACE</span><h2 id="traceDrawerTitle">Request details</h2></div><button id="closeTraceDrawer" class="secondary" type="button" aria-label="Close trace details">Close</button></div>
 <div id="traceDrawerContent"></div><p class="privacy-badge">Privacy: request and response payloads are not stored. This view contains operational metadata only.</p></dialog>

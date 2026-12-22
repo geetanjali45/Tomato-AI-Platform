@@ -275,7 +275,14 @@ async def gateway_completion(
                     response, client = await call_provider(provider, provider_payload)
                 finally:
                     provider_elapsed += time.monotonic() - provider_started
-                if response.status_code == 429 or response.status_code >= 500:
+                if response.status_code == 429:
+                    failure_reasons[provider] = "HTTP " + str(response.status_code)
+                    await response.aclose()
+                    await client.aclose()
+                    response = client = None
+                    await circuit_result(provider, False)
+                    break
+                if response.status_code >= 500:
                     failure_reasons[provider] = "HTTP " + str(response.status_code)
                     await response.aclose()
                     await client.aclose()
