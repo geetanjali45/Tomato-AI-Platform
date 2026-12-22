@@ -149,6 +149,11 @@ body[data-environment="development"] #environmentBadge{border-color:#347e87;back
 .team-drawer .drawer-header h3{margin:3px 0 0;font-size:21px}
 .team-drawer-content{padding:22px 24px 32px}
 .team-drawer-content .key-management{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.provider-health{font-variant-numeric:tabular-nums}
+.provider-health.healthy{color:#8ee1b3}
+.provider-health.degraded{color:#ffd782}
+.provider-health.unhealthy{color:#ffaaa5}
+.provider-health.checking{color:#aab4c4}
 .command-palette{width:min(640px,calc(100vw - 28px));max-width:none;margin:12vh auto auto}
 .command-palette-content{padding:20px}
 .command-palette-heading,.command-palette-footer{display:flex;align-items:center;justify-content:space-between;gap:12px}

@@ -17,7 +17,7 @@ An OpenAI-compatible multi-provider gateway and lightweight control plane for To
 - `tomato_ai/templates/dashboard.html` — dashboard structure.
 - `tomato_ai/static/dashboard.css` and `dashboard.js` — modular dashboard styling and interactions.
 
-The dashboard includes responsive navigation, a `Ctrl/Cmd+K` command palette, compact row density, loading and empty states, side drawers, and save/discard protection for editable forms.
+The dashboard includes responsive navigation, a `Ctrl/Cmd+K` command palette, compact row density, loading and empty states, side drawers, and save/discard protection for editable forms. Provider status uses a bounded authenticated `GET /models` probe and reports API reachability separately from the gateway's in-memory circuit state. A default active `refund-resolution` prompt v1 is seeded on first initialization; subsequent versions remain immutable and can be promoted through the dashboard.
 
 ## Run locally
 

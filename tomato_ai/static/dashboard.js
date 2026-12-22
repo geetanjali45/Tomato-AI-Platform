@@ -77,7 +77,28 @@ function setAgentKey(key,teamId){
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
- $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline">Key present · not health-checked</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
+ $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">Health check pending</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
+}
+async function checkProviderHealth(){
+ const button=$('checkProviderHealth');button.disabled=true;button.textContent='Checking…';
+ configuredProviders.forEach(name=>{
+  const status=document.querySelector(`[data-provider-health="${CSS.escape(name)}"]`);
+  if(status){status.textContent='Checking provider API…';status.className='subline provider-health checking'}
+ });
+ try{
+  const result=await responseData(await api('/api/providers/health'));
+  result.providers.forEach(provider=>{
+   const status=document.querySelector(`[data-provider-health="${CSS.escape(provider.provider)}"]`);
+   if(!status)return;
+   status.textContent=`${provider.status} · ${provider.latency_ms} ms · circuit ${provider.circuit} — ${provider.detail}`;
+   status.className=`subline provider-health ${provider.status}`;
+  })
+ }catch(error){
+  configuredProviders.forEach(name=>{
+   const status=document.querySelector(`[data-provider-health="${CSS.escape(name)}"]`);
+   if(status){status.textContent=`Health check failed: ${error.message}`;status.className='subline provider-health unhealthy'}
+  })
+ }finally{button.disabled=false;button.textContent='Check health'}
 }
 function renderTeams(teams){
  teamsData=teams;
@@ -119,6 +140,7 @@ async function refresh(){
   const [providerResponse,metricResponse,teamResponse]=await Promise.all([fetch('/api/eval/providers'),api('/api/metrics'),api('/api/teams')]);
   const providerData=await responseData(providerResponse),metrics=await responseData(metricResponse),teams=await responseData(teamResponse);
   clearMetricLoading();renderProviders(providerData);renderTeams(teams);
+  checkProviderHealth();
   $('requests').textContent=Number(metrics.requests_24h).toLocaleString();
   $('p50').textContent=(metrics.p50_ms===null?'—':metrics.p50_ms)+' ms';
   $('p95').textContent=(metrics.p95_ms===null?'—':metrics.p95_ms)+' ms';
@@ -396,6 +418,7 @@ $('environmentBadge').setAttribute('aria-label',`${document.body.dataset.environ
 document.body.dataset.density='comfortable';$('densityToggle').textContent='Compact rows';
 setFormSnapshot('prompt');
 $('commandPaletteOpen').addEventListener('click',openCommandPalette);
+$('checkProviderHealth').addEventListener('click',checkProviderHealth);
 $('commandPaletteClose').addEventListener('click',()=>$('commandPalette').close());
 $('commandPalette').addEventListener('close',()=>$('commandPaletteOpen').focus());
 $('commandSearch').addEventListener('input',renderCommandResults);
@@ -442,6 +465,7 @@ $('closeTraceDrawer').addEventListener('click',()=>$('traceDrawer').close());
 $('navToggle').addEventListener('keydown',event=>{if(event.key==='Escape')closeNavigation()});
 addEvalCase('Where is order T1001?','delivered');
 setFormSnapshot('dataset');
+loadPrompts();
 if('IntersectionObserver' in window){
  const sectionObserver=new IntersectionObserver(entries=>{
   entries.forEach(entry=>{

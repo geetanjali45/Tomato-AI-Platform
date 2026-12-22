@@ -1,5 +1,6 @@
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from typing import Dict, Any
 
 from .config import DB_PATH
@@ -71,3 +72,19 @@ def init_db():
         cache_columns = {row["name"] for row in c.execute("PRAGMA table_info(semantic_cache)")}
         if "query_text" not in cache_columns:
             c.execute("ALTER TABLE semantic_cache ADD COLUMN query_text TEXT NOT NULL DEFAULT ''")
+        if not c.execute(
+            "SELECT 1 FROM prompts WHERE name='refund-resolution' LIMIT 1"
+        ).fetchone():
+            c.execute(
+                "INSERT INTO prompts(name,version,template,created_at) VALUES(?,?,?,?)",
+                (
+                    "refund-resolution",
+                    1,
+                    "Resolve customer refund questions. Order context: {input}",
+                    datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+            c.execute(
+                "INSERT OR IGNORE INTO active_prompts(name,version) VALUES(?,?)",
+                ("refund-resolution", 1),
+            )

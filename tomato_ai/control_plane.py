@@ -5,12 +5,13 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import telemetry
 from .config import CACHE_THRESHOLD, CACHE_TTL_SECONDS, EVAL_HOOKS_ENABLED, PROVIDERS
-from .providers import call_provider, provider_cost
+from .providers import call_provider, circuits, provider_cost
 from .security import key_digest, redact_text, require_admin, utc_now
 from .storage import db
 
@@ -21,6 +22,56 @@ eval_tasks: Dict[int, asyncio.Task] = {}
 @router.get("/api/eval/providers")
 def eval_providers():
     return {"providers": list(PROVIDERS)}
+
+
+async def probe_provider(name: str) -> Dict[str, Any]:
+    provider = PROVIDERS[name]
+    started = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(5.0, connect=3.0)
+        ) as client:
+            response = await client.get(
+                provider["url"] + "/models",
+                headers={"Authorization": "Bearer " + provider["key"]},
+            )
+        latency_ms = round((time.perf_counter() - started) * 1000, 1)
+        if response.is_success:
+            status, detail = "healthy", "Provider API reachable"
+        elif response.status_code == 429:
+            status, detail = "degraded", "Provider rate limited the health check"
+        elif response.status_code in (401, 403):
+            status, detail = "unhealthy", "Provider rejected the configured credential"
+        else:
+            status, detail = "unhealthy", f"Provider returned HTTP {response.status_code}"
+    except httpx.TimeoutException:
+        latency_ms = round((time.perf_counter() - started) * 1000, 1)
+        status, detail = "unhealthy", "Provider health check timed out"
+    except httpx.RequestError:
+        latency_ms = round((time.perf_counter() - started) * 1000, 1)
+        status, detail = "unhealthy", "Provider API could not be reached"
+
+    circuit = circuits.get(name, {})
+    opened_until = float(circuit.get("opened_until", 0.0))
+    if opened_until > time.monotonic():
+        circuit_status = "open"
+    elif opened_until:
+        circuit_status = "half_open"
+    else:
+        circuit_status = "closed"
+    return {
+        "provider": name,
+        "status": status,
+        "detail": detail,
+        "latency_ms": latency_ms,
+        "circuit": circuit_status,
+    }
+
+
+@router.get("/api/providers/health")
+async def provider_health(_: Any = Depends(require_admin)):
+    return {"providers": await asyncio.gather(*(probe_provider(name) for name in PROVIDERS))}
+
 
 class EvalTeamRequest(BaseModel):
     rpm: int = Field(default=60, ge=1, le=100000)
