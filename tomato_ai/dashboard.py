@@ -29,7 +29,7 @@ label{font-weight:700;font-size:13px}.hero-pills{display:flex;gap:7px;flex-wrap:
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 </style></head><body><header class="top"><a class="brand" href="/"><span class="brand-mark"></span><span>tomato<small>AI PLATFORM</small></span></a><span class="top-note">GATEWAY / CONTROL PLANE <i class="live-dot"></i></span></header>
 <main><section class="hero"><div class="hero-copy"><span class="eyebrow">Internal AI operations / live</span><h2>One gateway.<br>Many models.</h2><p>Route every product team's requests through a resilient, observable AI platform.</p><div class="hero-pills"><span>Auto routing</span><span>Live fallbacks</span><span>PII guarded</span></div><p style="margin-top:18px"><a class="hero-cta" href="/docs">Explore the API ↗</a></p></div>
-<div class="artboard" aria-hidden="true"><div class="art-ring"></div><div class="art-sun"></div><div class="art-card">MODEL<br>01 / 05</div><div class="art-tag">ROUTE ANY MODEL ↗</div></div></section>
+<div class="artboard" aria-hidden="true"><div class="art-ring"></div><div class="art-sun"></div><div class="art-card">ROUTE<br>AUTO</div><div class="art-tag">ROUTE ANY MODEL ↗</div></div></section>
 <div id="status" class="muted" role="status" style="margin-bottom:12px"></div>
 <div class="row"><div class="card"><div class="muted">Requests (24h)</div><div class="metric" id="requests">—</div></div>
 <div class="card"><div class="muted">p50 latency</div><div class="metric" id="p50">—</div></div>
