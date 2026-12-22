@@ -23,15 +23,15 @@ from .storage import run_write
 
 async def repair_json_output(
     provider: str, payload: Dict[str, Any], response_data: Dict[str, Any], schema: Dict[str, Any]
-) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], float]:
     try:
         from jsonschema import ValidationError, validate
     except ImportError:
-        return response_data, {"message": "JSON Schema validation unavailable; install jsonschema."}
+        return response_data, {"message": "JSON Schema validation unavailable; install jsonschema."}, 0.0
     try:
         content = response_data["choices"][0]["message"].get("content") or ""
         validate(instance=json.loads(content), schema=schema)
-        return response_data, None
+        return response_data, None, 0.0
     except (ValueError, KeyError, TypeError, ValidationError) as first_error:
         repair_payload = json.loads(json.dumps(payload))
         repair_payload["messages"].append(response_data["choices"][0]["message"])
@@ -42,15 +42,17 @@ async def repair_json_output(
                 + str(first_error)[:300],
             }
         )
+        repair_started = time.monotonic()
         try:
             response, client = await call_provider(provider, repair_payload)
         except httpx.HTTPError as error:
             return response_data, {
                 "message": "Schema repair provider request failed (" + type(error).__name__ + ")."
-            }
+            }, time.monotonic() - repair_started
+        repair_elapsed = time.monotonic() - repair_started
         try:
             if response.status_code >= 400:
-                return response_data, {"message": "Schema repair attempt failed."}
+                return response_data, {"message": "Schema repair attempt failed."}, repair_elapsed
             repaired = response.json()
             original_usage = response_data.get("usage") or {}
             repair_usage = repaired.get("usage") or {}
@@ -75,11 +77,15 @@ async def repair_json_output(
             except (ValueError, KeyError, TypeError, ValidationError) as error:
                 failed_response = dict(response_data)
                 failed_response["usage"] = combined_usage
-                return failed_response, {"message": "Output did not satisfy the requested JSON schema: " + str(error)[:200]}
+                return failed_response, {
+                    "message": "Output did not satisfy the requested JSON schema: " + str(error)[:200]
+                }, repair_elapsed
             repaired["usage"] = combined_usage
-            return repaired, None
+            return repaired, None, repair_elapsed
         except (ValueError, KeyError, TypeError) as error:
-            return response_data, {"message": "Output did not satisfy the requested JSON schema: " + str(error)[:200]}
+            return response_data, {
+                "message": "Output did not satisfy the requested JSON schema: " + str(error)[:200]
+            }, repair_elapsed
         finally:
             await response.aclose()
             await client.aclose()
@@ -332,7 +338,10 @@ async def gateway_completion(
         usage = data.get("usage") or {}
         schema_error = None
         if schema:
-            data, schema_error = await repair_json_output(selected, safe_payload, data, schema)
+            data, schema_error, repair_elapsed = await repair_json_output(
+                selected, safe_payload, data, schema
+            )
+            provider_elapsed += repair_elapsed
             usage = data.get("usage") or usage
         tokens = int(usage.get("total_tokens", 0) or 0)
         if not tokens:
