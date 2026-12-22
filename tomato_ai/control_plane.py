@@ -38,6 +38,7 @@ from .service_state import (
     set_key_issuance_enabled,
 )
 from .storage import db
+from .time_ranges import parse_time_range
 
 router = APIRouter()
 eval_tasks: Dict[int, asyncio.Task] = {}
@@ -202,18 +203,27 @@ def create_eval_team(body: EvalTeamRequest = EvalTeamRequest()):
     get_team_key("Bearer " + raw_key)
     return {"api_key": raw_key}
 
+def _validated_time_range(start_time: Optional[str], end_time: Optional[str]):
+    try:
+        return parse_time_range(start_time, end_time)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.get("/api/metrics")
-def metrics(_: Any = Depends(require_public_read)):
+def metrics(
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    _: Any = Depends(require_public_read),
+):
+    start, end = _validated_time_range(start_time, end_time)
+    start_value, end_value = start.isoformat(), end.isoformat()
     with db() as c:
         rows = c.execute(
-            """SELECT latency_ms, error, cost_inr, team_id FROM traces
-               WHERE created_at >= ? ORDER BY created_at""",
-            (datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat(),),
+            """SELECT latency_ms, error, cost_inr, team_id, cache_hit, created_at FROM traces
+               WHERE created_at >= ? AND created_at < ? ORDER BY created_at""",
+            (start_value, end_value),
         ).fetchall()
-        cache_total = c.execute("SELECT COUNT(*) FROM traces WHERE created_at >= ?",
-                                (datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat(),)).fetchone()[0]
-        cache_hits = c.execute("SELECT COUNT(*) FROM traces WHERE cache_hit=1 AND created_at >= ?",
-                               (datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat(),)).fetchone()[0]
         teams = c.execute("SELECT id,name,used_inr,used_tokens,budget_inr,budget_tokens FROM teams").fetchall()
     latencies = sorted(float(row["latency_ms"]) for row in rows)
 
@@ -223,25 +233,73 @@ def metrics(_: Any = Depends(require_public_read)):
         return round(latencies[min(len(latencies) - 1, int((len(latencies) - 1) * p))], 2)
 
     spend = {}
+    spend_by_team = {}
+    for team in teams:
+        spend_by_team[str(team["id"])] = {
+            "team_id": int(team["id"]),
+            "team_name": str(team["name"]),
+            "spend_inr": 0.0,
+        }
     for row in rows:
-        spend[str(row["team_id"])] = spend.get(str(row["team_id"]), 0.0) + float(row["cost_inr"])
+        team_id = str(row["team_id"])
+        cost = float(row["cost_inr"])
+        spend[team_id] = spend.get(team_id, 0.0) + cost
+        if team_id not in spend_by_team:
+            spend_by_team[team_id] = {
+                "team_id": int(row["team_id"]),
+                "team_name": f"Team #{row['team_id']}",
+                "spend_inr": 0.0,
+            }
+        spend_by_team[team_id]["spend_inr"] += cost
+
+    bucket_count = 24
+    window_seconds = (end - start).total_seconds()
+    bucket_seconds = window_seconds / bucket_count
+    series = [
+        {"label": (start + (end - start) * index / bucket_count).isoformat(),
+         "requests": 0, "errors": 0, "spend_inr": 0.0}
+        for index in range(bucket_count)
+    ]
+    for row in rows:
+        created = datetime.fromisoformat(str(row["created_at"]).replace("Z", "+00:00"))
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        index = int((created.astimezone(timezone.utc) - start).total_seconds() / bucket_seconds)
+        index = min(bucket_count - 1, max(0, index))
+        point = series[index]
+        point["requests"] += 1
+        point["errors"] += int(bool(row["error"]))
+        point["spend_inr"] += float(row["cost_inr"])
+    for point in series:
+        point["spend_inr"] = round(point["spend_inr"], 6)
+    cache_total = len(rows)
+    cache_hits = sum(int(bool(row["cache_hit"])) for row in rows)
     return {
-        "requests_24h": len(rows), "p50_ms": percentile(0.50), "p95_ms": percentile(0.95),
+        "window_start": start_value, "window_end": end_value,
+        "requests": len(rows), "p50_ms": percentile(0.50), "p95_ms": percentile(0.95),
         "error_rate": round(sum(1 for row in rows if row["error"]) / len(rows), 4) if rows else 0,
-        "spend_inr_24h": round(sum(float(row["cost_inr"]) for row in rows), 6),
+        "spend_inr": round(sum(float(row["cost_inr"]) for row in rows), 6),
         "cache_hit_rate": round(cache_hits / cache_total, 4) if cache_total else 0,
         "trace_queue_drops": telemetry.trace_drops, "spend_by_team": spend,
+        "spend_by_team_chart": sorted(
+            spend_by_team.values(), key=lambda item: item["spend_inr"], reverse=True
+        )[:8],
+        "series": series,
         "teams": [dict(row) for row in teams],
     }
 
 @router.get("/api/ab/metrics")
-def ab_metrics(_: Any = Depends(require_public_read)):
-    since = datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat()
+def ab_metrics(
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    _: Any = Depends(require_public_read),
+):
+    start, end = _validated_time_range(start_time, end_time)
     with db() as c:
         rows = c.execute(
             """SELECT ab_arm,latency_ms,cost_inr,error FROM traces
-               WHERE ab_arm IS NOT NULL AND created_at>=?""",
-            (since,),
+               WHERE ab_arm IS NOT NULL AND created_at>=? AND created_at<?""",
+            (start.isoformat(), end.isoformat()),
         ).fetchall()
     arms = {}
     for row in rows:
@@ -262,45 +320,59 @@ def ab_metrics(_: Any = Depends(require_public_read)):
             "p50_ms": round(latencies[int((len(latencies) - 1) * 0.50)], 2) if latencies else None,
             "p95_ms": round(latencies[int((len(latencies) - 1) * 0.95)], 2) if latencies else None,
         }
-    return {"window_hours": 24, "arms": result}
+    return {"window_start": start.isoformat(), "window_end": end.isoformat(), "arms": result}
 
 @router.get("/api/shadow/metrics")
-def shadow_metrics(_: Any = Depends(require_public_read)):
-    since = datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat()
+def shadow_metrics(
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    _: Any = Depends(require_public_read),
+):
+    start, end = _validated_time_range(start_time, end_time)
     with db() as c:
         aggregate = c.execute(
             """SELECT COUNT(*) AS comparisons,AVG(similarity) AS mean_similarity,
                       COALESCE(SUM(cost_inr),0) AS spend_inr
-               FROM shadow_traces WHERE created_at>=?""",
-            (since,),
+               FROM shadow_traces WHERE created_at>=? AND created_at<?""",
+            (start.isoformat(), end.isoformat()),
         ).fetchone()
         rows = c.execute(
             """SELECT id,team_id,primary_provider,shadow_provider,similarity,latency_ms,
                       input_tokens,output_tokens,cost_inr,error,created_at
-               FROM shadow_traces WHERE created_at>=? ORDER BY created_at DESC LIMIT 100""",
-            (since,),
+               FROM shadow_traces WHERE created_at>=? AND created_at<?
+               ORDER BY created_at DESC LIMIT 100""",
+            (start.isoformat(), end.isoformat()),
         ).fetchall()
     comparisons = [dict(row) for row in rows]
     return {
         "enabled": bool(SHADOW_PROVIDER and SHADOW_SAMPLE_RATE),
         "candidate_provider": SHADOW_PROVIDER or None,
         "sample_rate": SHADOW_SAMPLE_RATE,
-        "comparisons_24h": int(aggregate["comparisons"] or 0),
+        "window_start": start.isoformat(),
+        "window_end": end.isoformat(),
+        "comparisons": int(aggregate["comparisons"] or 0),
         "mean_similarity": (
             round(float(aggregate["mean_similarity"]), 4)
             if aggregate["mean_similarity"] is not None else None
         ),
-        "shadow_spend_inr_24h": round(float(aggregate["spend_inr"] or 0), 6),
-        "comparisons": comparisons,
+        "shadow_spend_inr": round(float(aggregate["spend_inr"] or 0), 6),
+        "recent_comparisons": comparisons,
     }
 
 @router.get("/api/traces")
-def get_traces(limit: int = 100, _: Any = Depends(require_public_read)):
+def get_traces(
+    limit: int = 100,
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    _: Any = Depends(require_public_read),
+):
+    start, end = _validated_time_range(start_time, end_time)
     with db() as c:
         rows = c.execute(
             """SELECT id,team_id,route,provider,input_tokens,output_tokens,cost_inr,latency_ms,
-               cache_hit,fallback,ab_arm,error,created_at FROM traces ORDER BY created_at DESC LIMIT ?""",
-            (max(1, min(limit, 500)),),
+               cache_hit,fallback,ab_arm,error,created_at FROM traces
+               WHERE created_at>=? AND created_at<? ORDER BY created_at DESC LIMIT ?""",
+            (start.isoformat(), end.isoformat(), max(1, min(limit, 500))),
         ).fetchall()
     return [dict(row) for row in rows]
 

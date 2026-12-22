@@ -21,6 +21,60 @@ const dirtySnapshots=new Map();
 let commandItems=[];
 let visibleCommands=[];
 let activeCommandIndex=0;
+let selectedTimeRange={start:new Date(Date.now()-24*60*60*1000),end:new Date(),label:'Last 24 hours'};
+function timeRangeUrl(path){
+ const params=new URLSearchParams({start_time:selectedTimeRange.start.toISOString(),end_time:selectedTimeRange.end.toISOString()});
+ return `${path}?${params.toString()}`
+}
+function setTimeRange(start,end,label){
+ if(Number.isNaN(start.getTime())||Number.isNaN(end.getTime())||start>=end){
+  setMessage('status','Choose a valid range with a start time before its end time.','error');return
+ }
+ selectedTimeRange={start,end,label};
+ $('rangeBadge').textContent=label;
+ $('requestMetricLabel').textContent=`Requests · ${label.toLowerCase()}`;
+ $('spendMetricLabel').textContent=`Spend · ${label.toLowerCase()}`;
+ $('abRangeLabel').textContent=label.toLowerCase();
+ $('mcpSpendButton').textContent='Top-spending team · selected range';
+ $('mcpSummaryButton').textContent='Platform summary · selected range';
+ refresh()
+}
+function toLocalDateTimeInput(date){
+ const offset=date.getTimezoneOffset()*60000;
+ return new Date(date.getTime()-offset).toISOString().slice(0,16)
+}
+function initializeTimeRangeControls(){
+ const start=new Date(Date.now()-24*60*60*1000),end=new Date();
+ $('rangeStart').value=toLocalDateTimeInput(start);
+ $('rangeEnd').value=toLocalDateTimeInput(end);
+ selectedTimeRange={start,end,label:'Last 24 hours'};
+ $('rangeBadge').textContent=selectedTimeRange.label;
+ $('requestMetricLabel').textContent='Requests · last 24 hours';
+ $('spendMetricLabel').textContent='Spend · last 24 hours';
+ $('abRangeLabel').textContent='last 24 hours';
+}
+function applyPresetTimeRange(value){
+ if(value==='custom'){
+  $('customRangeFields').classList.remove('hidden');
+  return
+ }
+ $('customRangeFields').classList.add('hidden');
+ const durations={'1h':60*60*1000,'24h':24*60*60*1000,'7d':7*24*60*60*1000,'30d':30*24*60*60*1000};
+ const duration=durations[value];
+ if(!duration)return;
+ const end=new Date(),start=new Date(end.getTime()-duration);
+ $('rangeStart').value=toLocalDateTimeInput(start);
+ $('rangeEnd').value=toLocalDateTimeInput(end);
+ const labels={'1h':'Last hour','24h':'Last 24 hours','7d':'Last 7 days','30d':'Last 30 days'};
+ setTimeRange(start,end,labels[value])
+}
+function applyCustomTimeRange(){
+ const start=new Date($('rangeStart').value),end=new Date($('rangeEnd').value);
+ if(!($('rangeStart').value&&$('rangeEnd').value)){
+  setMessage('status','Select both a start and end time.','error');return
+ }
+ setTimeRange(start,end,`${start.toLocaleString()} – ${end.toLocaleString()}`)
+}
 async function responseData(response){
  const text=await response.text();let data={};
  if(text){try{data=JSON.parse(text)}catch(error){throw new Error(`Server returned invalid JSON (HTTP ${response.status}).`)}}
@@ -217,26 +271,81 @@ function renderTeams(teams){
 }
 function renderAbMetrics(data){
  const arms=data.arms||{},names=Object.keys(arms);
- $('abMetrics').innerHTML=names.length?`<div class="table-wrap"><table><thead><tr><th>Arm</th><th>Requests</th><th>Error rate</th><th>Spend</th><th>p50 / p95</th></tr></thead><tbody>${names.map(name=>{const arm=arms[name];return `<tr><td>${escapeHtml(name)}</td><td>${Number(arm.requests)}</td><td>${(Number(arm.error_rate)*100).toFixed(1)}%</td><td>₹${Number(arm.spend_inr).toFixed(5)}</td><td>${arm.p50_ms??'—'} / ${arm.p95_ms??'—'} ms</td></tr>`}).join('')}</tbody></table></div>`:'No A/B-routed requests in the last 24 hours.'
+ $('abMetrics').innerHTML=names.length?`<div class="table-wrap"><table><thead><tr><th>Arm</th><th>Requests</th><th>Error rate</th><th>Spend</th><th>p50 / p95</th></tr></thead><tbody>${names.map(name=>{const arm=arms[name];return `<tr><td>${escapeHtml(name)}</td><td>${Number(arm.requests)}</td><td>${(Number(arm.error_rate)*100).toFixed(1)}%</td><td>₹${Number(arm.spend_inr).toFixed(5)}</td><td>${arm.p50_ms??'—'} / ${arm.p95_ms??'—'} ms</td></tr>`}).join('')}</tbody></table></div>`:`No A/B-routed requests in ${escapeHtml(selectedTimeRange.label.toLowerCase())}.`
 }
 function renderShadowReport(data){
  const latest=(data.comparisons||[]).slice(0,5);
  const state=data.enabled?`Enabled · ${escapeHtml(data.candidate_provider)} · ${(Number(data.sample_rate)*100).toFixed(1)}% sample`:'Disabled by default; configure TOMATO_SHADOW_PROVIDER and TOMATO_SHADOW_SAMPLE_RATE to enable.';
- const summary=`<p>${state}</p><p>${Number(data.comparisons_24h)} comparisons · mean similarity ${data.mean_similarity===null?'—':Number(data.mean_similarity).toFixed(4)} · shadow spend ₹${Number(data.shadow_spend_inr_24h).toFixed(5)} (24h)</p>`;
+ const summary=`<p>${state}</p><p>${Number(data.comparisons)} comparisons · mean similarity ${data.mean_similarity===null?'—':Number(data.mean_similarity).toFixed(4)} · shadow spend ₹${Number(data.shadow_spend_inr).toFixed(5)} (${escapeHtml(selectedTimeRange.label.toLowerCase())})</p>`;
  const rows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>₹${Number(item.cost_inr).toFixed(5)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:'<p>No shadow comparisons recorded.</p>';
  $('shadowReport').innerHTML=summary+rows
+}
+function renderLineInsight(containerId,series,key,color,unit){
+ const container=$(containerId);
+ if(!series.length){container.innerHTML='<p class="empty-state">No data in this time range.</p>';return}
+ const width=640,height=190,left=38,right=12,top=14,bottom=28;
+ const values=series.map(point=>Number(point[key])||0),max=Math.max(...values,1);
+ const points=values.map((value,index)=>{
+  const x=left+(width-left-right)*(series.length===1?0.5:index/(series.length-1));
+  const y=top+(height-top-bottom)*(1-value/max);
+  return {x,y,value}
+ });
+ const path=points.map((point,index)=>`${index?'L':'M'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
+ const dots=points.map((point,index)=>`<circle cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="2.5"><title>${escapeHtml(new Date(series[index].label).toLocaleString())}: ${unit==='₹'?'₹':''}${point.value.toLocaleString()}${unit==='ms'?' ms':''}</title></circle>`).join('');
+ const first=new Date(series[0].label).toLocaleString(),last=new Date(series[series.length-1].label).toLocaleString();
+ container.innerHTML=`<div class="insight-value">${unit==='₹'?'₹':''}${values.reduce((sum,value)=>sum+value,0).toLocaleString(undefined,{maximumFractionDigits:unit==='₹'?4:0})}<span>total in selected range</span></div><svg class="insight-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(key==='requests'?'Request activity':'Spend over time')}"><line x1="${left}" y1="${height-bottom}" x2="${width-right}" y2="${height-bottom}" class="chart-axis"></line><line x1="${left}" y1="${top}" x2="${left}" y2="${height-bottom}" class="chart-axis"></line><path d="${path}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path><g fill="${color}">${dots}</g><text x="${left}" y="${height-7}" class="chart-label">${escapeHtml(first)}</text><text x="${width-right}" y="${height-7}" text-anchor="end" class="chart-label">${escapeHtml(last)}</text><text x="${left+5}" y="${top+12}" class="chart-label">${unit==='₹'?'₹':''}${max.toLocaleString()}</text></svg>`
+}
+function renderInsightCharts(metrics){
+ const series=Array.isArray(metrics.series)?metrics.series:[];
+ const requests=series.map(point=>Number(point.requests)||0),errors=series.map(point=>Number(point.errors)||0);
+ const chart=$('requestInsight');
+ if(!series.length){chart.innerHTML='<p class="empty-state">No data in this time range.</p>'}
+ else{
+  const width=640,height=190,left=38,right=12,top=14,bottom=28,max=Math.max(...requests,...errors,1);
+  const makePath=values=>values.map((value,index)=>{
+   const x=left+(width-left-right)*(series.length===1?0.5:index/(series.length-1));
+   const y=top+(height-top-bottom)*(1-value/max);
+   return `${index?'L':'M'}${x.toFixed(1)} ${y.toFixed(1)}`
+  }).join(' ');
+  const first=new Date(series[0].label).toLocaleString(),last=new Date(series[series.length-1].label).toLocaleString();
+  chart.innerHTML=`<div class="insight-value">${requests.reduce((sum,value)=>sum+value,0).toLocaleString()} requests<span>${errors.reduce((sum,value)=>sum+value,0).toLocaleString()} errors in range</span></div><div class="chart-legend"><span><i class="request-legend"></i>Requests</span><span><i class="error-legend"></i>Errors</span></div><svg class="insight-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Requests and errors over time"><line x1="${left}" y1="${height-bottom}" x2="${width-right}" y2="${height-bottom}" class="chart-axis"></line><line x1="${left}" y1="${top}" x2="${left}" y2="${height-bottom}" class="chart-axis"></line><path d="${makePath(requests)}" fill="none" stroke="var(--cyan)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path><path d="${makePath(errors)}" fill="none" stroke="var(--orange)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><text x="${left}" y="${height-7}" class="chart-label">${escapeHtml(first)}</text><text x="${width-right}" y="${height-7}" text-anchor="end" class="chart-label">${escapeHtml(last)}</text><text x="${left+5}" y="${top+12}" class="chart-label">${max.toLocaleString()}</text></svg>`
+ }
+ renderLineInsight('spendInsight',series,'spend_inr','var(--violet)','₹');
+ const teams=Array.isArray(metrics.spend_by_team_chart)?metrics.spend_by_team_chart.filter(team=>Number(team.spend_inr)>0):[];
+ const max=Math.max(...teams.map(team=>Number(team.spend_inr)||0),0);
+ $('teamSpendInsight').innerHTML=teams.length&&max>0?teams.map(team=>{
+  const value=Number(team.spend_inr)||0,width=Math.max(1,value/max*100);
+  return `<div class="team-spend-row"><span class="team-spend-name">${escapeHtml(team.team_name)}</span><div class="team-spend-track" role="progressbar" aria-label="${escapeHtml(team.team_name)} spend" aria-valuenow="${value.toFixed(4)}" aria-valuemin="0" aria-valuemax="${max.toFixed(4)}"><i style="width:${width}%"></i></div><strong>₹${value.toFixed(4)}</strong></div>`
+ }).join(''):'<p class="empty-state">No team spend recorded in this time range.</p>'
+}
+function renderMcpResult(name,data){
+ const range=data.window||{};
+ const rangeLabel=range.start_time&&range.end_time
+  ?`${new Date(range.start_time).toLocaleString()} – ${new Date(range.end_time).toLocaleString()}`
+  :selectedTimeRange.label;
+ if(name==='tomato_top_spending_team'){
+  const team=data.team;
+  $('mcpResult').innerHTML=`<div class="mcp-result-heading"><span class="section-kicker">TOP SPEND IN SELECTED RANGE</span><span class="table-note">${escapeHtml(rangeLabel)}</span></div><div class="mcp-highlight"><div><strong>${team?escapeHtml(team.name):'No team spend recorded'}</strong>${team?`<span>Team #${Number(team.id)}</span>`:'<span>Try a wider time range if you expected usage.</span>'}</div><strong class="mcp-spend-value">₹${Number(data.spend_inr).toFixed(5)}</strong></div>`;
+  return
+ }
+ const cards=[
+  ['Requests',Number(data.requests).toLocaleString()],
+  ['Errors',`${Number(data.errors).toLocaleString()} · ${(Number(data.error_rate)*100).toFixed(1)}%`],
+  ['Provider spend',`₹${Number(data.spend_inr).toFixed(5)}`],
+  ['Cache hits',Number(data.cache_hits).toLocaleString()],
+ ];
+ $('mcpResult').innerHTML=`<div class="mcp-result-heading"><span class="section-kicker">PLATFORM SUMMARY</span><span class="table-note">${escapeHtml(rangeLabel)}</span></div><div class="mcp-summary-grid">${cards.map(([label,value])=>`<div class="mcp-summary-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`
 }
 async function callMcpTool(name){
  const buttons=[$('mcpSpendButton'),$('mcpSummaryButton')];
  buttons.forEach(button=>button.disabled=true);
  $('mcpResult').textContent='Calling read-only MCP tool…';
  try{
-  const request={jsonrpc:'2.0',id:Date.now(),method:'tools/call',params:{name,arguments:{}}};
+  const request={jsonrpc:'2.0',id:Date.now(),method:'tools/call',params:{name,arguments:{start_time:selectedTimeRange.start.toISOString(),end_time:selectedTimeRange.end.toISOString()}}};
   const data=await responseData(await api('/mcp',{method:'POST',body:JSON.stringify(request)}));
   if(data.error)throw new Error(data.error.message||'MCP request failed.');
   const text=data.result?.content?.find(item=>item.type==='text')?.text||JSON.stringify(data.result);
-  try{$('mcpResult').textContent=JSON.stringify(JSON.parse(text),null,2)}
-  catch(error){$('mcpResult').textContent=text}
+  renderMcpResult(name,JSON.parse(text))
  }catch(error){$('mcpResult').textContent=`MCP request failed: ${error.message}`}
  finally{
   const enabled=publicAppAccess||Boolean(adminToken);
@@ -268,20 +377,21 @@ function openTraceDetails(trace){
 }
 async function refresh(){
  try{
-  const [providerResponse,modelResponse,metricResponse,teamResponse,systemResponse,abResponse,shadowResponse]=await Promise.all([fetch('/api/eval/providers'),fetch('/api/models'),api('/api/metrics'),api('/api/teams'),api('/api/system/status'),api('/api/ab/metrics'),api('/api/shadow/metrics')]);
+  const [providerResponse,modelResponse,metricResponse,teamResponse,systemResponse,abResponse,shadowResponse]=await Promise.all([fetch('/api/eval/providers'),fetch('/api/models'),api(timeRangeUrl('/api/metrics')),api('/api/teams'),api('/api/system/status'),api(timeRangeUrl('/api/ab/metrics')),api(timeRangeUrl('/api/shadow/metrics'))]);
   const providerData=await responseData(providerResponse),modelData=await responseData(modelResponse),metrics=await responseData(metricResponse),teams=await responseData(teamResponse),system=await responseData(systemResponse),ab=await responseData(abResponse),shadow=await responseData(shadowResponse);
   setPublicAppAccess(system.public_app_access);
   await loadPrompts();
   clearMetricLoading();renderProviders(providerData);renderModels(modelData);renderTeams(teams);
   renderAbMetrics(ab);renderShadowReport(shadow);
   renderSystemStatus(system);
-  $('requests').textContent=Number(metrics.requests_24h).toLocaleString();
+  $('requests').textContent=Number(metrics.requests).toLocaleString();
   $('p50').textContent=(metrics.p50_ms===null?'—':metrics.p50_ms)+' ms';
   $('p95').textContent=(metrics.p95_ms===null?'—':metrics.p95_ms)+' ms';
-  $('spend').textContent='₹'+Number(metrics.spend_inr_24h).toFixed(2);
+  $('spend').textContent='₹'+Number(metrics.spend_inr).toFixed(2);
   $('errorRate').textContent=(Number(metrics.error_rate)*100).toFixed(2)+'%';
   $('cacheRate').textContent=(Number(metrics.cache_hit_rate)*100).toFixed(1)+'%';
   $('traceDrops').textContent=Number(metrics.trace_queue_drops).toLocaleString();
+  renderInsightCharts(metrics);
   setMessage('status','');await loadTraces()
  }catch(error){
   clearMetricLoading();setMessage('status',error.message,'error');
@@ -568,7 +678,7 @@ function closeNavigation(){
  $('navToggle').setAttribute('aria-expanded','false');$('navToggle').setAttribute('aria-label','Open navigation')
 }
 async function loadTraces(){
- try{renderTraces(await responseData(await api('/api/traces')))}
+ try{renderTraces(await responseData(await api(timeRangeUrl('/api/traces'))))}
  catch(error){$('traceRows').innerHTML=`<tr><td colspan="9" class="trace-error">${escapeHtml(error.message)}</td></tr>`}
 }
 async function askAgent(){
@@ -636,6 +746,8 @@ document.body.dataset.density='comfortable';$('densityToggle').textContent='Comp
 setFormSnapshot('prompt');
 $('commandPaletteOpen').addEventListener('click',openCommandPalette);
 $('promptSelector').addEventListener('change',loadPrompts);
+$('rangePreset').addEventListener('change',event=>applyPresetTimeRange(event.target.value));
+$('applyTimeRange').addEventListener('click',applyCustomTimeRange);
 $('adminAccess').addEventListener('click',()=>{
  if(adminToken){signOutAdmin();return}
  $('adminLoginStatus').textContent='';$('adminTokenInput').value='';$('adminLoginDialog').showModal();$('adminTokenInput').focus()
@@ -703,6 +815,7 @@ $('closeTraceDrawer').addEventListener('click',()=>$('traceDrawer').close());
 $('navToggle').addEventListener('keydown',event=>{if(event.key==='Escape')closeNavigation()});
 addEvalCase('Where is order T1001?','delivered');
 setFormSnapshot('dataset');
+initializeTimeRangeControls();
 loadPrompts();
 if('IntersectionObserver' in window){
  const sectionObserver=new IntersectionObserver(entries=>{
