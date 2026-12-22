@@ -36,7 +36,8 @@ $env:TOMATO_EVAL_HOOKS_ENABLED = "true"
 uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
-Open `http://localhost:8000`. Configure at least two provider secrets for provider fallback and chaos tests. Provider keys are read from the process environment; only configured providers are advertised by `/api/eval/providers`.
+Open `http://localhost:8000`. Configure at least two valid provider secrets for provider fallback and chaos tests. Provider keys are read from the process environment; only configured providers are advertised by `/api/eval/providers`. A configured key is not proof of provider access; verify it with a real gateway request.
+The default Groq model is `openai/gpt-oss-20b`; OpenAI uses `gpt-4o-mini`. Override a model only with one enabled for the configured provider account.
 
 ## API quick start
 

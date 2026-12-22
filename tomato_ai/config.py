@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)
 
 PROVIDER_SPECS = {
-    "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", 0.59, 0.79, 850),
+    "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1", "openai/gpt-oss-20b", 0.17, 0.36, 1000),
     "openai": ("OPENAI_API_KEY", "https://api.openai.com/v1", "gpt-4o-mini", 0.15, 0.60, 700),
     "openrouter": ("OPENROUTER_API_KEY", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini", 0.15, 0.60, 700),
     "together": ("TOGETHER_API_KEY", "https://api.together.xyz/v1", "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo", 0.88, 0.88, 900),

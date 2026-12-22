@@ -1,12 +1,11 @@
 import asyncio
 import json
-import os
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from .config import MAX_RETRIES, PROVIDERS, PROVIDER_SPECS, PROVIDER_TIMEOUT, USD_TO_INR
+from .config import MAX_RETRIES, PROVIDERS, PROVIDER_TIMEOUT, USD_TO_INR
 from .storage import db
 
 circuits: Dict[str, Dict[str, Any]] = {}
@@ -18,11 +17,13 @@ def reserve_budget(
     output_limit = int(
         payload.get("max_tokens") or payload.get("max_completion_tokens") or 512
     )
-    reserved_tokens = input_estimate + output_limit
+    response_format = payload.get("response_format") or {}
+    attempts = 2 if isinstance(response_format, dict) and response_format.get("type") == "json_schema" else 1
+    reserved_tokens = (input_estimate + output_limit) * attempts
     input_price = max(PROVIDERS[name]["input_price"] for name in ranked)
     output_price = max(PROVIDERS[name]["output_price"] for name in ranked)
     reserved_cost = (
-        input_estimate * input_price + output_limit * output_price
+        (input_estimate * input_price + output_limit * output_price) * attempts
     ) * USD_TO_INR / 1_000_000
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -104,11 +105,10 @@ async def call_provider(provider: str, payload: Dict[str, Any]) -> Tuple[httpx.R
     headers = {"Authorization": "Bearer " + cfg["key"], "Content-Type": "application/json"}
     request_payload = dict(payload)
     requested_model = str(request_payload.get("model", "auto"))
-    spec = PROVIDER_SPECS[provider]
-    default_model = os.getenv("TOMATO_" + provider.upper() + "_MODEL", spec[2])
-    known_models = {name for name in PROVIDERS}
-    known_models.update(config["model"] for config in PROVIDERS.values())
-    request_payload["model"] = default_model if requested_model == "auto" or requested_model not in known_models else requested_model
+    configured_model = cfg["model"]
+    request_payload["model"] = (
+        requested_model if requested_model == configured_model else configured_model
+    )
     try:
         request = client.build_request(
             "POST", cfg["url"] + "/chat/completions", json=request_payload, headers=headers

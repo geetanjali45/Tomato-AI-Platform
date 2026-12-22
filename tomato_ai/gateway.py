@@ -24,7 +24,7 @@ async def repair_json_output(
     provider: str, payload: Dict[str, Any], response_data: Dict[str, Any], schema: Dict[str, Any]
 ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     try:
-        from jsonschema import validate
+        from jsonschema import SchemaError, ValidationError, validate
     except ImportError:
         return response_data, {"message": "JSON Schema validation unavailable; install jsonschema."}
     try:
@@ -46,8 +46,31 @@ async def repair_json_output(
             if response.status_code >= 400:
                 return response_data, {"message": "Schema repair attempt failed."}
             repaired = response.json()
-            content = repaired["choices"][0]["message"].get("content") or ""
-            validate(instance=json.loads(content), schema=schema)
+            original_usage = response_data.get("usage") or {}
+            repair_usage = repaired.get("usage") or {}
+            prompt_tokens = int(original_usage.get("prompt_tokens", 0) or 0) + int(
+                repair_usage.get("prompt_tokens", 0) or 0
+            )
+            completion_tokens = int(original_usage.get("completion_tokens", 0) or 0) + int(
+                repair_usage.get("completion_tokens", 0) or 0
+            )
+            total_tokens = int(original_usage.get("total_tokens", 0) or 0) + int(
+                repair_usage.get("total_tokens", 0) or 0
+            )
+            combined_usage = {
+                **repair_usage,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total_tokens or prompt_tokens + completion_tokens,
+            }
+            try:
+                content = repaired["choices"][0]["message"].get("content") or ""
+                validate(instance=json.loads(content), schema=schema)
+            except (ValueError, KeyError, TypeError, SchemaError, ValidationError) as error:
+                failed_response = dict(response_data)
+                failed_response["usage"] = combined_usage
+                return failed_response, {"message": "Output did not satisfy the requested JSON schema: " + str(error)[:200]}
+            repaired["usage"] = combined_usage
             return repaired, None
         except Exception as error:
             return response_data, {"message": "Output did not satisfy the requested JSON schema: " + str(error)[:200]}
@@ -76,6 +99,7 @@ async def gateway_completion(
     reservation = None
     selected = None
     tried = []
+    failure_reasons = {}
     estimate = estimate_tokens(payload)
     if float(team["used_inr"]) >= float(team["budget_inr"]):
         await trace_rejection(trace_id, team["id"], route, started, "budget_exceeded")
@@ -105,7 +129,12 @@ async def gateway_completion(
     safe_payload = scrub_payload(payload)
     text = user_query_text(safe_payload)
     has_tools = bool(safe_payload.get("tools"))
-    can_cache = not has_tools and not safe_payload.get("stream") and safe_payload.get("n", 1) == 1
+    can_cache = (
+        not chaos
+        and not has_tools
+        and not safe_payload.get("stream")
+        and safe_payload.get("n", 1) == 1
+    )
     policy = team["routing"]
     ranked = ranked_providers(policy)
     requested_model = str(payload.get("model", "auto"))
@@ -138,8 +167,10 @@ async def gateway_completion(
     for provider in ranked:
         tried.append(provider)
         if chaos == "fail-provider=" + provider:
+            failure_reasons[provider] = "chaos injection"
             continue
         if not await circuit_allows(provider):
+            failure_reasons[provider] = "circuit open"
             continue
         for attempt in range(MAX_RETRIES):
             response = None
@@ -152,6 +183,7 @@ async def gateway_completion(
                     provider_payload["stream_options"] = stream_options
                 response, client = await call_provider(provider, provider_payload)
                 if response.status_code == 429 or response.status_code >= 500:
+                    failure_reasons[provider] = "HTTP " + str(response.status_code)
                     await response.aclose()
                     await client.aclose()
                     response = client = None
@@ -161,6 +193,7 @@ async def gateway_completion(
                     await circuit_result(provider, False)
                     break
                 if response.status_code >= 400:
+                    failure_reasons[provider] = "HTTP " + str(response.status_code)
                     await response.aclose()
                     await client.aclose()
                     response = client = None
@@ -168,7 +201,8 @@ async def gateway_completion(
                 selected = provider
                 await circuit_result(provider, True)
                 break
-            except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError):
+            except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as error:
+                failure_reasons[provider] = type(error).__name__
                 if response is not None:
                     await response.aclose()
                 if client is not None:
@@ -178,7 +212,8 @@ async def gateway_completion(
                     continue
                 await circuit_result(provider, False)
                 break
-            except Exception:
+            except Exception as error:
+                failure_reasons[provider] = "request error (" + type(error).__name__ + ")"
                 if response is not None:
                     await response.aclose()
                 if client is not None:
@@ -189,14 +224,19 @@ async def gateway_completion(
             break
     if not selected:
         settle_budget(team["id"], reservation, 0, 0.0)
+        failure_summary = "; ".join(
+            provider + ": " + failure_reasons.get(provider, "unavailable")
+            for provider in tried
+        )
+        failure_summary = failure_summary[:240] or "No provider candidates were available."
         await enqueue_trace({
             "id": trace_id, "team_id": team["id"], "route": route, "provider": ",".join(tried) or None,
             "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
             "latency_ms": (time.monotonic() - started) * 1000, "cache_hit": False,
-            "fallback": len(tried) > 1, "error": "provider_unavailable", "created_at": utc_now(),
+            "fallback": len(tried) > 1, "error": failure_summary, "created_at": utc_now(),
         })
         return openai_error(
-            "All configured providers failed or are unavailable.",
+            "All configured providers failed or are unavailable (" + failure_summary + "). Check provider credentials, model names, and endpoint settings.",
             "provider_unavailable",
             503,
         )

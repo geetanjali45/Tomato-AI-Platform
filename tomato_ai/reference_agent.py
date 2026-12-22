@@ -1,4 +1,5 @@
 import json
+import re
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -35,15 +36,21 @@ async def refund_agent(request: Request):
         raise HTTPException(status_code=401, detail="Provide a team API key in the Authorization header.")
     messages = [
         {"role": "system", "content": "Resolve Tomato refund questions. Use lookup_order for order facts. "
+         "When an order ID is provided, look it up before answering and include its item, status, and amount. "
+         "Order amounts are in INR; format them with the ₹ symbol. Never invent order details. "
          "Never claim a refund has been issued; explain the next step. Do not request or repeat personal data."},
         {"role": "user", "content": message},
     ]
+    requires_order_lookup = re.search(r"\bT\d{4}\b", message, re.IGNORECASE) is not None
     async with httpx.AsyncClient(timeout=90) as client:
-        for _ in range(5):
+        for turn in range(5):
+            payload = {"model": "auto", "messages": messages, "tools": REFUND_TOOLS}
+            if requires_order_lookup and turn == 0:
+                payload["tool_choice"] = "required"
             response = await client.post(
                 str(request.base_url) + "v1/chat/completions",
                 headers={"Authorization": authorization},
-                json={"model": "auto", "messages": messages, "tools": REFUND_TOOLS},
+                json=payload,
             )
             if response.status_code >= 400:
                 return JSONResponse(response.json(), status_code=response.status_code)
