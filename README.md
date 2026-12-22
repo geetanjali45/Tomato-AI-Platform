@@ -104,7 +104,7 @@ The included [Dockerfile](./Dockerfile) is optional for hosts that prefer contai
 
 ### G2 load-test status
 
-After adding PostgreSQL connection pooling, key-scoped rate-hit cleanup, and atomic budget reservation, one 50-concurrent SSE run over localhost TCP/Uvicorn against isolated SQLite returned 200 for all requests. With an immediate provider stub, measured first-SSE-chunk p50/p95 were **880/1,334 ms**; the provider-excluded `X-Tomato-Gateway-Overhead-Ms` header measured p50/p95 **602/922 ms**. This **does not meet** the <50 ms target and reflects local SQLite contention, not the deployed PostgreSQL backend. Successful responses expose that header (route entry through upstream response headers, subtracting time awaiting provider calls) to enable provider-excluded measurement. The optimizations have not yet been benchmarked against the deployed PostgreSQL service, so G2 remains **unverified and not passed**.
+After deploying the PostgreSQL pool and hot-path changes, a live 50-stream SSE run against Render/PostgreSQL returned 50/50 HTTP 200, but provider-excluded overhead was p50 **20,365 ms** and p95 **24,203 ms**. A warm repeat returned 9/50 HTTP 200 and 41 provider-unavailable HTTP 503; among the 9 successes, overhead p50/p95 was **6,077/7,725 ms**. These measurements are far above the <50 ms target; **G2 is not met**. A separate local SQLite run with an immediate stub also failed (provider-excluded p50/p95 **602/922 ms**). The service exposes `X-Tomato-Gateway-Overhead-Ms` (route entry through upstream response headers, minus time awaiting provider calls) to measure this metric. The live burst also confirmed provider limits/failures under concurrency; do not claim the platform handles 50 streams within target.
 
 ## Test logins and secrets
 
