@@ -11,9 +11,7 @@ input,textarea{width:100%;margin:5px 0 10px}button{background:#24643d;color:whit
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid #e9eee8}
 @media(max-width:700px){.row{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}}
 </style></head><body><header class="top"><h1>Tomato AI Platform</h1><span>Internal LLM gateway · control plane</span></header>
-<main><section><b>Admin connection</b><p class="muted">Admin APIs require TOMATO_ADMIN_TOKEN. The token stays in this browser session only.</p>
-<input id="token" type="password" placeholder="Admin bearer token"><button onclick="saveToken()">Connect</button>
-<div id="status" class="muted" style="margin-top:8px"></div></section>
+<main><div id="status" class="muted" role="status" style="margin-bottom:12px"></div>
 <div class="row"><div class="card"><div class="muted">Requests (24h)</div><div class="metric" id="requests">—</div></div>
 <div class="card"><div class="muted">p50 latency</div><div class="metric" id="p50">—</div></div>
 <div class="card"><div class="muted">p95 latency</div><div class="metric" id="p95">—</div></div>
@@ -33,19 +31,15 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;bord
 <button onclick="askAgent()">Run agent</button><pre id="agentResult"></pre></section>
 <section><h2>Provider availability</h2><pre id="providers">Loading…</pre></section></main>
 <script>
-const $=id=>document.getElementById(id);let admin=sessionStorage.getItem('tomato_admin')||'';
-$('token').value=admin;
-function auth(){return {Authorization:'Bearer '+admin,'Content-Type':'application/json'}}
-function saveToken(){admin=$('token').value.trim();if(!admin){sessionStorage.removeItem('tomato_admin');$('status').textContent='';return}sessionStorage.setItem('tomato_admin',admin);refresh()}
-async function api(url,opts={}){return fetch(url,{...opts,headers:{...auth(),...(opts.headers||{})}})}
+const $=id=>document.getElementById(id);
+async function api(url,opts={}){return fetch(url,{...opts,credentials:'same-origin',headers:{'Content-Type':'application/json',...(opts.headers||{})}})}
 async function refresh(){try{const p=await fetch('/api/eval/providers');$('providers').textContent=JSON.stringify(await p.json(),null,2);
-if(!admin){$('status').textContent='';return}
-const r=await api('/api/metrics');if(r.status===401)throw Error('Admin token rejected. Check the token and try again.');
+const r=await api('/api/metrics');if(r.status===401)throw Error('Admin authentication expired. Reload the page and sign in again.');
 if(r.status===503)throw Error('Admin APIs are disabled on this server.');
 if(!r.ok)throw Error(`Unable to load admin data (${r.status}).`);
 const m=await r.json();$('requests').textContent=m.requests_24h;$('p50').textContent=(m.p50_ms??'—')+' ms';$('p95').textContent=(m.p95_ms??'—')+' ms';$('spend').textContent='₹'+m.spend_inr_24h;
 $('teams').innerHTML=m.teams.map(t=>`<tr><td>${t.name}</td><td>${t.routing}</td><td>₹${Number(t.used_inr).toFixed(3)} / ₹${t.budget_inr}</td></tr>`).join('');
-$('status').textContent='Connected';await loadTraces()}catch(e){$('status').textContent=admin?e.message:''}}
+$('status').textContent='';await loadTraces()}catch(e){$('status').textContent=e.message}}
 async function createTeam(){const r=await api('/api/teams',{method:'POST',body:JSON.stringify({name:$('teamName').value,rpm:+$('rpm').value,budget_inr:+$('budget').value,routing:$('routing').value})});const d=await r.json();$('newKey').textContent=r.ok?`Team ${d.team_id}\n${d.api_key}\nCopy this key now; it cannot be retrieved later.`:JSON.stringify(d);refresh()}
 async function createPrompt(){const r=await api('/api/prompts/'+encodeURIComponent($('promptName').value),{method:'POST',body:JSON.stringify({template:$('template').value})});$('prompts').textContent=JSON.stringify(await r.json());loadPrompts()}
 async function loadPrompts(){const r=await api('/api/prompts/'+encodeURIComponent($('promoteName').value));const d=await r.json();$('prompts').innerHTML=d.map(p=>`<p>v${p.version} ${p.active?'(active)':''} <button class="secondary" onclick="promote(${p.version})">Promote</button></p>`).join('')}

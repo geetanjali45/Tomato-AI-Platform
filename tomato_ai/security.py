@@ -1,3 +1,5 @@
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -28,9 +30,23 @@ def openai_error(message: str, code: str, status: int) -> JSONResponse:
 def require_admin(authorization: Optional[str] = Header(default=None)):
     if not ADMIN_TOKEN:
         raise HTTPException(status_code=503, detail="Admin API is disabled; set TOMATO_ADMIN_TOKEN.")
-    supplied = authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
+    supplied = ""
+    if authorization and authorization.startswith("Bearer "):
+        supplied = authorization[7:]
+    elif authorization and authorization.startswith("Basic "):
+        try:
+            credentials = base64.b64decode(authorization[6:], validate=True).decode("utf-8")
+            username, supplied = credentials.split(":", 1)
+            if username != "admin":
+                supplied = ""
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            supplied = ""
     if not hmac.compare_digest(supplied, ADMIN_TOKEN):
-        raise HTTPException(status_code=401, detail="Invalid admin token.")
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid admin credentials.",
+            headers={"WWW-Authenticate": 'Basic realm="Tomato Admin", charset="UTF-8"'},
+        )
 
 def redact_text(value: str) -> str:
     value = re.sub(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b", "[REDACTED_PAN]", value, flags=re.I)
