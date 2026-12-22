@@ -353,17 +353,37 @@ def create_prompt(name: str, prompt: PromptRequest, _: Any = Depends(require_adm
         )
     return {"name": name, "version": version}
 
+@router.get("/api/prompts")
+def list_prompt_names(is_admin: bool = Depends(require_public_read)):
+    with db() as c:
+        if not is_admin:
+            exists = c.execute(
+                "SELECT 1 FROM prompts WHERE name='refund-resolution' LIMIT 1"
+            ).fetchone()
+            return {"prompts": ["refund-resolution"] if exists else []}
+        return {
+            "prompts": [
+                row["name"] for row in c.execute(
+                    "SELECT DISTINCT name FROM prompts ORDER BY name"
+                )
+            ]
+        }
+
 @router.get("/api/prompts/{name}")
 def list_prompts(name: str, is_admin: bool = Depends(require_public_read)):
     with db() as c:
         if PUBLIC_DEMO_READ_ONLY and not is_admin:
+            template_column = ",p.template" if name == "refund-resolution" else ""
             return [dict(row) for row in c.execute(
-                "SELECT p.name,p.version,p.created_at,CASE WHEN a.version=p.version THEN 1 ELSE 0 END AS active "
+                "SELECT p.name,p.version,p.created_at,a.promoted_at AS last_promoted_at,"
+                "CASE WHEN a.version=p.version THEN 1 ELSE 0 END AS active"
+                + template_column + " "
                 "FROM prompts p LEFT JOIN active_prompts a ON a.name=p.name WHERE p.name=? ORDER BY p.version",
                 (name,),
             )]
         return [dict(row) for row in c.execute(
-            "SELECT p.name,p.version,p.template,p.created_at,CASE WHEN a.version=p.version THEN 1 ELSE 0 END AS active "
+            "SELECT p.name,p.version,p.template,p.created_at,a.promoted_at AS last_promoted_at,"
+            "CASE WHEN a.version=p.version THEN 1 ELSE 0 END AS active "
             "FROM prompts p LEFT JOIN active_prompts a ON a.name=p.name WHERE p.name=? ORDER BY p.version",
             (name,),
         )]
@@ -373,7 +393,10 @@ def promote_prompt(name: str, version: int, _: Any = Depends(require_admin)):
     with db() as c:
         if not c.execute("SELECT 1 FROM prompts WHERE name=? AND version=?", (name, version)).fetchone():
             raise HTTPException(status_code=404, detail="Unknown prompt version.")
-        c.execute("INSERT OR REPLACE INTO active_prompts(name,version) VALUES(?,?)", (name, version))
+        c.execute(
+            "INSERT OR REPLACE INTO active_prompts(name,version,promoted_at) VALUES(?,?,?)",
+            (name, version, utc_now()),
+        )
     return {"name": name, "version": version, "promoted": True}
 
 class EvalCase(BaseModel):

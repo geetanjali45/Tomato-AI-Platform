@@ -42,6 +42,8 @@ async def refund_agent(request: Request):
         {"role": "user", "content": message},
     ]
     requires_order_lookup = re.search(r"\bT\d{4}\b", message, re.IGNORECASE) is not None
+    tool_names = []
+    trace_ids = []
     async with httpx.AsyncClient(timeout=90) as client:
         for turn in range(5):
             payload = {"model": "auto", "messages": messages, "tools": REFUND_TOOLS}
@@ -54,16 +56,27 @@ async def refund_agent(request: Request):
             )
             if response.status_code >= 400:
                 return JSONResponse(response.json(), status_code=response.status_code)
+            trace_id = response.headers.get("x-request-id")
+            if trace_id and trace_id not in trace_ids:
+                trace_ids.append(trace_id)
             message_data = response.json()["choices"][0]["message"]
             messages.append(message_data)
             calls = message_data.get("tool_calls") or []
             if not calls:
-                return {"answer": message_data.get("content")}
+                return {
+                    "answer": message_data.get("content"),
+                    "tool_calls": tool_names,
+                    "trace_ids": trace_ids,
+                }
             for call in calls:
-                if call.get("function", {}).get("name") != "lookup_order":
+                function = call.get("function", {})
+                name = function.get("name")
+                if name and name not in tool_names:
+                    tool_names.append(name)
+                if name != "lookup_order":
                     continue
                 try:
-                    args = json.loads(call["function"]["arguments"])
+                    args = json.loads(function["arguments"])
                 except (KeyError, json.JSONDecodeError):
                     args = {}
                 result = ORDERS.get(args.get("order_id"), {"error": "Order not found"})

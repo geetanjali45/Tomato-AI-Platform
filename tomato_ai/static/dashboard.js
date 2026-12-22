@@ -31,7 +31,7 @@ function setMessage(id,message,kind=''){
 }
 function formValue(name){
  if(name==='team')return Array.from($('teamSettingsFields').querySelectorAll('input,select,textarea')).map(field=>[field.id,field.value]);
- if(name==='prompt')return {name:$('promptName').value,template:$('template').value};
+ if(name==='prompt')return {name:$('promptSelector').value,template:$('template').value};
  if(name==='dataset')return {name:$('evalDatasetName').value,cases:readEvalCases()};
  throw new Error(`Unknown editable form: ${name}`);
 }
@@ -62,7 +62,7 @@ function restoreFormSnapshot(name){
  const snapshot=dirtySnapshots.get(name);if(snapshot===undefined)return;
  const value=JSON.parse(snapshot);
  if(name==='team')value.forEach(([id,current])=>{if($(id))$(id).value=current});
- else if(name==='prompt'){$('promptName').value=value.name;$('template').value=value.template}
+ else if(name==='prompt'){$('promptSelector').value=value.name;$('template').value=value.template;loadPrompts()}
  else if(name==='dataset'){$('evalDatasetName').value=value.name;$('evalCaseRows').replaceChildren();value.cases.forEach(item=>addEvalCase(item.prompt,item.expected))}
 }
 function discardDirtyChanges(){
@@ -80,7 +80,8 @@ function clearMetricLoading(){
 function setAgentKey(key,teamId){
  agentApiKey=key;$('runAgentButton').disabled=!key;
  const state=$('agentKeyState');state.classList.toggle('ready',Boolean(key));
- state.querySelector('span').textContent=key?(publicDemo?'Connected to a temporary evaluation team; key remains in this browser session.':`Connected to team #${teamId}; key remains in this browser session.`):'No team key linked yet.'
+ state.querySelector('span').textContent=key?(publicDemo?'Connected to a temporary evaluation team; key remains in this browser session.':`Connected to team #${teamId}; key remains in this browser session.`):'No team key linked yet.';
+ $('agentAccessHelp').textContent=key?'Team key connected. Run is enabled; requests use the configured team policy and limits.':'Run is disabled until a demo team key is connected. Demo provisioning requires TOMATO_EVAL_HOOKS_ENABLED=true.'
 }
 function setPublicDemoMode(enabled){
  publicDemo=Boolean(enabled);
@@ -88,17 +89,19 @@ function setPublicDemoMode(enabled){
  document.body.classList.toggle('public-demo',publicDemo);
  document.body.classList.toggle('admin-authenticated',Boolean(adminToken));
  $('adminAccess').textContent=adminToken?'Admin sign out':'Admin sign in';
+ $('adminAccess').classList.toggle('hidden',publicDemo&&!adminToken);
+ $('readOnlyModeNote').classList.toggle('hidden',!publicDemo);
+ $('readOnlyModeNote').textContent=publicDemo?'Read-only evaluator view is enabled by TOMATO_PUBLIC_DEMO_READ_ONLY=true. No login is needed; admin mutations remain protected.':'';
  $('teams-section').querySelector('th:last-child').textContent=publicDemo?'View':'Manage';
- $('promptRegistryNote').textContent=publicDemo?'Inspect active prompt versions and aggregate evaluation activity. Sign in to manage prompts, datasets, and evaluations.':'Version prompts, promote them instantly, and compare versions across configured providers.';
- $('promptVersionsTitle').textContent=publicDemo?'Prompt versions':'Versions & promotion';
- $('promoteName').readOnly=publicDemo;
- $('providerHealthNote').textContent=publicDemo?'Provider health probes require admin sign-in. Provider credentials remain private.':'Health checks make a bounded authenticated GET to each provider’s models endpoint. They confirm API reachability and credentials, not model-generation quality. Provider API keys belong in the deployment secret manager, not this dashboard.';
- if(publicDemo&&!agentApiKey)$('agentResult').textContent='Create a temporary evaluation team to enable the reference agent. Its key stays in this browser session and is sent only to the Tomato gateway.';
+ $('promptRegistryNote').textContent=publicDemo?'Inspect prompt versions and compare the public refund prompt. Prompt changes remain admin-only.':'Version prompts, promote them instantly, and compare versions across configured providers.';
+ $('promptVersionsTitle').textContent='Versions, diff & promotion';
+ $('providerHealthNote').textContent=publicDemo?'Provider health probes are hidden in the read-only reviewer view. Provider credentials remain private.':'Health checks make a bounded authenticated GET to each provider’s models endpoint. They confirm API reachability and credentials, not model-generation quality. Provider API keys belong in the deployment secret manager, not this dashboard.';
+ if(publicDemo&&!agentApiKey)$('agentResult').textContent='Connect a demo team key to enable the reference agent. The key stays in this browser session and is sent only to the Tomato gateway.';
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
  if($('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
- $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">${publicDemo?'Sign in to check health':'Health check pending'}</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
+ $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">${publicDemo?'Health status admin-only':'Health check pending'}</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
 }
 function renderSystemStatus(data){
  setPublicDemoMode(data.read_only);
@@ -340,18 +343,41 @@ async function revokeTeamKey(){
 }
 async function createPrompt(){
  try{
-  const name=$('promptName').value.trim();const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name),{method:'POST',body:JSON.stringify({template:$('template').value})}));
-  $('promoteName').value=name;setFormSnapshot('prompt');setMessage('promptStatus',`Saved version ${data.version}.`,'ok');await loadPrompts();return true
+  const name=$('promptSelector').value.trim();if(!name)throw new Error('Choose or enter a prompt name.');
+  const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name),{method:'POST',body:JSON.stringify({template:$('template').value})}));
+  setFormSnapshot('prompt');setMessage('promptStatus',`Saved version ${data.version}.`,'ok');await loadPrompts();return true
  }catch(error){setMessage('promptStatus',error.message,'error');return false}
 }
 async function loadPrompts(){
  try{
-  const data=await responseData(await api('/api/prompts/'+encodeURIComponent($('promoteName').value.trim())));
-  $('prompts').innerHTML=data.length?data.map(prompt=>`<p><strong>Version ${Number(prompt.version)}</strong> ${prompt.active?'<span class="trace-ok">· Active</span>':''}${publicDemo?'<span class="subline">Sign in to manage versions</span>':`<button class="secondary" style="float:right" onclick="promote(${Number(prompt.version)})">Promote</button>`}</p>`).join(''):'<p class="muted">No versions yet.</p>'
+  const name=$('promptSelector').value.trim();
+  const registry=await responseData(await api('/api/prompts'));
+  const names=Array.isArray(registry.prompts)?registry.prompts:[];
+  const options=$('promptNameOptions');options.replaceChildren();
+  names.forEach(value=>{const option=document.createElement('option');option.value=value;options.append(option)});
+  if(!name){$('prompts').innerHTML='<p class="empty-state">Choose or enter a prompt name.</p>';return}
+  const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name)));
+  if(!data.length){$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Save a prompt version to create the first one.</p>';return}
+  const active=data.find(prompt=>Number(prompt.active)===1);
+  const promotedAt=active?.last_promoted_at||active?.created_at;
+  const promotedLabel=active?.last_promoted_at?'Last promoted':'Promotion timestamp unavailable · active version created';
+  $('lastPromoted').textContent=active?`${promotedLabel}: ${promotedAt?new Date(promotedAt).toLocaleString():'timestamp unavailable'}${active.last_promoted_at?'':' · exact tracking starts on next promotion'}`:'No active version is promoted.';
+  const rows=data.map(prompt=>{
+   const version=Number(prompt.version),isActive=Number(prompt.active)===1;
+   const action=isActive?'<button class="secondary" type="button" disabled>Active</button>':publicDemo?'':'<button class="secondary" type="button" onclick="promote('+version+')">Promote</button>';
+   const state=isActive?'<span class="trace-ok">Active</span>':'<span class="muted">Inactive</span>';
+   return `<div class="prompt-version-row"><span><strong>Version ${version}</strong> · ${state}</span>${action}</div>`
+  }).join('');
+  const v1=data.find(prompt=>Number(prompt.version)===1)||data[0];
+  const v2=data.find(prompt=>Number(prompt.version)===2)||data.find(prompt=>Number(prompt.version)>Number(v1.version));
+  const diff=v2&&v1.template!==undefined&&v2.template!==undefined
+   ?`<div class="prompt-diff"><h4>Prompt comparison · v${Number(v1.version)} vs v${Number(v2.version)}</h4><div class="prompt-diff-grid"><article class="prompt-diff-panel"><h5>Version ${Number(v1.version)}${Number(v1.active)===1?' · Active':''}</h5><pre>${escapeHtml(v1.template)}</pre></article><article class="prompt-diff-panel"><h5>Version ${Number(v2.version)}${Number(v2.active)===1?' · Active':''}</h5><pre>${escapeHtml(v2.template)}</pre></article></div></div>`
+   :'<p class="table-note">Prompt text comparison is available for the public refund-resolution prompt and authenticated admin views.</p>';
+  $('prompts').innerHTML=`<div class="prompt-version-list">${rows}</div>${diff}`
  }catch(error){$('prompts').textContent=error.message}
 }
 async function promote(version){
- try{await responseData(await api(`/api/prompts/${encodeURIComponent($('promoteName').value.trim())}/${version}/promote`,{method:'POST'}));setMessage('promptStatus',`Promoted version ${version}.`,'ok');await loadPrompts()}
+ try{await responseData(await api(`/api/prompts/${encodeURIComponent($('promptSelector').value.trim())}/${version}/promote`,{method:'POST'}));setMessage('promptStatus',`Promoted version ${version}.`,'ok');await loadPrompts()}
  catch(error){setMessage('promptStatus',error.message,'error')}
 }
 async function saveEvalDataset(){
@@ -393,7 +419,7 @@ async function runEval(){
   if(models.length<2)throw new Error('Choose at least two configured providers.');
   const unknown=models.filter(model=>!configuredProviders.includes(model));if(unknown.length)throw new Error(`Provider(s) not configured: ${unknown.join(', ')}.`);
   if(versions.length<2||versions.some(version=>!Number.isInteger(version)||version<1))throw new Error('Enter at least two valid prompt version numbers.');
-  const data=await responseData(await api('/api/evals',{method:'POST',body:JSON.stringify({name:$('evalPromptName').value.trim(),dataset:$('evalDatasetName').value.trim(),models,versions})}));
+  const data=await responseData(await api('/api/evals',{method:'POST',body:JSON.stringify({name:$('promptSelector').value.trim(),dataset:$('evalDatasetName').value.trim(),models,versions})}));
   setMessage('evalStatus',`Evaluation #${data.id} queued; comparing ${versions.length} versions across ${models.length} providers.`);$('evalResult').textContent='';
   pollEval(data.id,60)
  }catch(error){setMessage('evalStatus',error.message,'error')}
@@ -497,9 +523,30 @@ async function askAgent(){
  try{
   $('runAgentButton').disabled=true;setMessage('agentStatus','Calling the Tomato gateway…');
   const response=await fetch('/api/refund-agent',{method:'POST',credentials:'same-origin',headers:{Authorization:'Bearer '+agentApiKey,'Content-Type':'application/json'},body:JSON.stringify({message:$('agentMessage').value})});
-  const data=await responseData(response);$('agentResult').textContent=data.answer||JSON.stringify(data,null,2);setMessage('agentStatus','Request completed through the gateway.','ok');await refresh()
+  const data=await responseData(response);$('agentResult').textContent=data.answer||JSON.stringify(data,null,2);renderAgentBadges(data);setMessage('agentStatus','Request completed through the gateway.','ok');await refresh()
  }catch(error){$('agentResult').textContent=error.message;setMessage('agentStatus',error.message,'error')}
  finally{$('runAgentButton').disabled=!agentApiKey}
+}
+function renderAgentBadges(data){
+ const badges=$('agentBadges');badges.replaceChildren();
+ const tools=Array.isArray(data.tool_calls)?data.tool_calls:[];
+ if(tools.length){
+  tools.forEach(name=>{const badge=document.createElement('span');badge.className='agent-badge';badge.textContent=`Tool · ${name}`;badges.append(badge)})
+ }else{
+  const badge=document.createElement('span');badge.className='agent-badge';badge.textContent='No tools called';badges.append(badge)
+ }
+ const traces=Array.isArray(data.trace_ids)?data.trace_ids:[];
+ traces.forEach(id=>{
+  const button=document.createElement('button');button.type='button';button.className='agent-badge trace-badge';button.textContent=`Trace · ${String(id).slice(0,8)}`;button.title=`Open trace ${id}`;
+  button.addEventListener('click',()=>openAgentTrace(String(id)));badges.append(button)
+ })
+}
+async function openAgentTrace(traceId){
+ jumpToSection('traces-section');
+ await loadTraces();
+ const trace=traceRecords.get(traceId);
+ if(trace)openTraceDetails(trace);
+ else setMessage('agentStatus','Trace is still being written. Refresh the trace explorer in a moment.','');
 }
 async function signInAdmin(event){
  event.preventDefault();
@@ -530,6 +577,7 @@ $('environmentBadge').setAttribute('aria-label',`${document.body.dataset.environ
 document.body.dataset.density='comfortable';$('densityToggle').textContent='Compact rows';
 setFormSnapshot('prompt');
 $('commandPaletteOpen').addEventListener('click',openCommandPalette);
+$('promptSelector').addEventListener('change',loadPrompts);
 $('adminAccess').addEventListener('click',()=>{
  if(adminToken){signOutAdmin();return}
  $('adminLoginStatus').textContent='';$('adminTokenInput').value='';$('adminLoginDialog').showModal();$('adminTokenInput').focus()
