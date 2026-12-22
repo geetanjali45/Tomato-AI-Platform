@@ -99,6 +99,23 @@ def cached_team_key(authorization: Optional[str]) -> Optional[Dict[str, Any]]:
     return dict(cached) if cached is not None else None
 
 
+def warm_team_key_cache():
+    if not SINGLE_INSTANCE_FAST_PATH:
+        return
+    with db() as connection:
+        rows = connection.execute(
+            """SELECT k.key_hash,k.id AS key_id,k.rpm AS key_rpm,t.*
+               FROM api_keys k JOIN teams t ON t.id=k.team_id WHERE k.active=1"""
+        ).fetchall()
+    warmed = {}
+    for row in rows:
+        team = dict(row)
+        digest = team.pop("key_hash")
+        warmed[digest] = team
+    with _team_key_guard:
+        _team_key_cache.update(warmed)
+
+
 def redact_text(value: str) -> str:
     value = re.sub(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b", "[REDACTED_PAN]", value, flags=re.I)
     value = re.sub(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b", "[REDACTED_AADHAAR]", value)

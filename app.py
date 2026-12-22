@@ -17,7 +17,13 @@ from tomato_ai.dashboard import DASHBOARD_HTML
 from tomato_ai.gateway import gateway_completion
 from tomato_ai.prompts import expand_registered_prompt
 from tomato_ai.reference_agent import router as reference_agent_router
-from tomato_ai.security import cached_team_key, get_team_key, openai_error, require_public_read
+from tomato_ai.security import (
+    cached_team_key,
+    get_team_key,
+    openai_error,
+    require_public_read,
+    warm_team_key_cache,
+)
 from tomato_ai.service_state import gateway_status
 from tomato_ai.storage import close_db_pool, init_db
 from tomato_ai.telemetry import start_trace_worker, stop_trace_worker
@@ -31,6 +37,7 @@ app.mount(
 init_db()
 if SINGLE_INSTANCE_FAST_PATH:
     gateway_status()
+    warm_team_key_cache()
 app.add_event_handler("startup", start_trace_worker)
 app.add_event_handler("shutdown", stop_trace_worker)
 app.add_event_handler("shutdown", close_db_pool)

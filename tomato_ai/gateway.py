@@ -23,19 +23,38 @@ from .storage import run_write
 
 
 def gateway_timing_headers(
-    started: float, gateway_started: float, provider_elapsed: float
+    started: float,
+    gateway_started: float,
+    provider_elapsed: float,
+    first_provider_started: Optional[float],
+    provider_ready_at: Optional[float],
 ) -> Dict[str, str]:
     overhead_ms = max(0.0, (time.monotonic() - started - provider_elapsed) * 1000)
-    route_setup_ms = min(
-        overhead_ms, max(0.0, (gateway_started - started) * 1000)
+    remaining_ms = overhead_ms
+    route_setup_ms = min(remaining_ms, max(0.0, (gateway_started - started) * 1000))
+    remaining_ms -= route_setup_ms
+    gateway_pre_ms = min(
+        remaining_ms,
+        max(0.0, (first_provider_started - gateway_started) * 1000)
+        if first_provider_started is not None
+        else 0.0,
     )
-    gateway_ms = max(0.0, overhead_ms - route_setup_ms)
+    remaining_ms -= gateway_pre_ms
+    gateway_post_ms = min(
+        remaining_ms,
+        max(0.0, (time.monotonic() - provider_ready_at) * 1000)
+        if provider_ready_at is not None
+        else 0.0,
+    )
+    remaining_ms -= gateway_post_ms
     return {
         "X-Tomato-Gateway-Overhead-Ms": f"{overhead_ms:.2f}",
         "Server-Timing": (
             f"route_setup;dur={route_setup_ms:.2f}, "
-            f"gateway;dur={gateway_ms:.2f}, "
-            f"provider;dur={provider_elapsed * 1000:.2f}"
+            f"gateway_pre;dur={gateway_pre_ms:.2f}, "
+            f"provider;dur={provider_elapsed * 1000:.2f}, "
+            f"gateway_post;dur={gateway_post_ms:.2f}, "
+            f"other;dur={remaining_ms:.2f}"
         ),
     }
 
@@ -134,6 +153,8 @@ async def gateway_completion(
     tried = []
     failure_reasons = {}
     provider_elapsed = 0.0
+    first_provider_started = None
+    provider_ready_at = None
     estimate = estimate_tokens(payload)
     if float(team["used_inr"]) >= float(team["budget_inr"]):
         await trace_rejection(trace_id, team["id"], route, started, "budget_exceeded")
@@ -248,6 +269,8 @@ async def gateway_completion(
                     stream_options["include_usage"] = True
                     provider_payload["stream_options"] = stream_options
                 provider_started = time.monotonic()
+                if first_provider_started is None:
+                    first_provider_started = provider_started
                 try:
                     response, client = await call_provider(provider, provider_payload)
                 finally:
@@ -270,6 +293,7 @@ async def gateway_completion(
                     break
                 selected = provider
                 await circuit_result(provider, True)
+                provider_ready_at = time.monotonic()
                 break
             except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as error:
                 failure_reasons[provider] = type(error).__name__
@@ -356,7 +380,10 @@ async def gateway_completion(
             relay(), media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
                      "X-Request-Id": trace_id, "X-Tomato-Provider": selected,
-                     **gateway_timing_headers(started, gateway_started, provider_elapsed)},
+                     **gateway_timing_headers(
+                         started, gateway_started, provider_elapsed,
+                         first_provider_started, provider_ready_at,
+                     )},
         )
 
     try:
@@ -391,7 +418,10 @@ async def gateway_completion(
             headers={
                 "X-Request-Id": trace_id,
                 "X-Tomato-Provider": selected,
-                **gateway_timing_headers(started, gateway_started, provider_elapsed),
+                **gateway_timing_headers(
+                    started, gateway_started, provider_elapsed,
+                    first_provider_started, provider_ready_at,
+                ),
             },
         )
     except (ValueError, KeyError, TypeError):
