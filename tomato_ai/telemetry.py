@@ -2,7 +2,7 @@ import asyncio
 from typing import Any, Dict, Optional
 
 from .security import utc_now
-from .storage import db
+from .storage import db, run_write
 from .config import TRACE_QUEUE_LIMIT
 
 trace_queue: Optional[asyncio.Queue] = None
@@ -25,7 +25,7 @@ async def trace_writer(queue: asyncio.Queue):
             queue.task_done()
             return
         try:
-            await asyncio.to_thread(persist_trace, item)
+            await run_write(persist_trace, item)
         finally:
             queue.task_done()
 

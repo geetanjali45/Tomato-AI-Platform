@@ -1,9 +1,10 @@
+import asyncio
+import time
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from typing import Any, Dict
 
 from tomato_ai.config import DATABASE_URL, DB_SCHEMA, PROVIDERS
 from tomato_ai.control_plane import router as control_plane_router
@@ -11,8 +12,9 @@ from tomato_ai.dashboard import DASHBOARD_HTML
 from tomato_ai.gateway import gateway_completion
 from tomato_ai.prompts import expand_registered_prompt
 from tomato_ai.reference_agent import router as reference_agent_router
-from tomato_ai.security import get_team_key, key_digest, openai_error, require_admin
-from tomato_ai.storage import db, init_db
+from tomato_ai.security import get_team_key, openai_error, require_admin
+from tomato_ai.service_state import gateway_status
+from tomato_ai.storage import close_db_pool, init_db
 from tomato_ai.telemetry import start_trace_worker, stop_trace_worker
 
 app = FastAPI(title="Tomato AI Gateway", version="1.0.0")
@@ -24,6 +26,7 @@ app.mount(
 init_db()
 app.add_event_handler("startup", start_trace_worker)
 app.add_event_handler("shutdown", stop_trace_worker)
+app.add_event_handler("shutdown", close_db_pool)
 app.include_router(control_plane_router)
 app.include_router(reference_agent_router)
 
@@ -44,7 +47,14 @@ def health():
 
 
 @app.post("/v1/chat/completions")
-async def completion(request: Request, team: Dict[str, Any] = Depends(get_team_key)):
+async def completion(request: Request):
+    request_started = time.monotonic()
+    if not (await asyncio.to_thread(gateway_status))["enabled"]:
+        return openai_error("The Tomato gateway is temporarily disabled.", "gateway_disabled", 503)
+    try:
+        team = await asyncio.to_thread(get_team_key, request.headers.get("authorization"))
+    except HTTPException as error:
+        return openai_error(str(error.detail), "invalid_api_key", error.status_code)
     try:
         payload = await request.json()
     except Exception:
@@ -56,11 +66,6 @@ async def completion(request: Request, team: Dict[str, Any] = Depends(get_team_k
     except HTTPException as error:
         return openai_error(str(error.detail), "invalid_prompt", error.status_code)
     chaos = request.headers.get("X-Tomato-Chaos", "")
-    with db() as c:
-        key = c.execute(
-            "SELECT id FROM api_keys WHERE key_hash=?",
-            (key_digest(request.headers.get("authorization", "")[7:]),),
-        ).fetchone()
-    if not key:
-        return openai_error("Invalid API key.", "invalid_api_key", 401)
-    return await gateway_completion(payload, team, key["id"], chaos)
+    return await gateway_completion(
+        payload, team, team["key_id"], chaos, request_started
+    )

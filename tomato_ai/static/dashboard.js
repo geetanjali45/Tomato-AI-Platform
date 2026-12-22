@@ -7,6 +7,7 @@ let selectedTeamId=null;
 let agentApiKey='';
 let revealKey='';
 let pendingRevocation=null;
+let pendingSystemAction=null;
 let traceRecords=new Map();
 const dirtyForms=new Set();
 const dirtySnapshots=new Map();
@@ -80,6 +81,63 @@ function renderProviders(data){
  if($('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
  $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">Health check pending</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
 }
+function renderSystemStatus(data){
+ $('gatewayState').textContent=data.enabled?'GATEWAY ENABLED':data.environment_allows?'GATEWAY PAUSED':'FORCED OFF BY ENV';
+ $('gatewayState').classList.toggle('status-error',!data.enabled);
+ $('activeKeyCount').textContent=`${Number(data.active_api_keys).toLocaleString()} active API keys`;
+ $('activeKeyCount').textContent+=data.key_issuance_enabled?' · key issuance enabled':' · key issuance paused';
+ $('disableAllKeys').disabled=Number(data.active_api_keys)===0&&!data.key_issuance_enabled;
+ $('enableKeyIssuance').classList.toggle('hidden',Boolean(data.key_issuance_enabled));
+ const toggle=$('gatewayToggle');
+ toggle.textContent=data.enabled?'Pause gateway':'Resume gateway';
+ toggle.disabled=!data.environment_allows&&!data.enabled;
+ toggle.dataset.enabled=String(Boolean(data.enabled));
+ $('gatewayControlHelp').textContent=data.enabled
+  ?'Pausing blocks new completions. In-flight requests may finish.'
+  :'New completions are blocked. Existing keys remain stored unless separately disabled.';
+}
+function requestSystemAction(action){
+ const settings={
+  pause:{phrase:'PAUSE GATEWAY',title:'Pause all gateway traffic',description:'New chat-completion requests will receive HTTP 503. Existing in-flight requests may finish.'},
+  resume:{phrase:'RESUME GATEWAY',title:'Resume gateway traffic',description:'New requests will be accepted again, subject to team keys, budgets, and policies.'},
+  disable_keys:{phrase:'DISABLE ALL API KEYS',title:'Disable every API key',description:'Every currently active key will stop authenticating immediately. This cannot be undone in bulk; create replacement keys for teams that should regain access.'},
+  enable_issuance:{phrase:'ENABLE KEY ISSUANCE',title:'Allow new API keys',description:'New keys can be created again, including through the evaluation hook if it is enabled. Previously disabled keys stay disabled.'},
+ };
+ pendingSystemAction=action;
+ const item=settings[action];
+ $('systemActionTitle').textContent=item.title;
+ $('systemActionDescription').textContent=item.description;
+ $('systemActionPhrase').textContent=item.phrase;
+ $('systemActionInput').value='';
+ $('confirmSystemAction').textContent=action==='resume'?'Resume gateway':action==='pause'?'Pause gateway':action==='disable_keys'?'Disable all keys':'Resume key issuance';
+ $('confirmSystemAction').disabled=true;
+ $('systemActionDialog').showModal();
+ $('systemActionInput').focus()
+}
+async function confirmSystemAction(){
+ if(!pendingSystemAction)return;
+ const action=pendingSystemAction;
+ const endpoints={
+  pause:['/api/system/gateway',{enabled:false,confirmation:'PAUSE GATEWAY'}],
+  resume:['/api/system/gateway',{enabled:true,confirmation:'RESUME GATEWAY'}],
+  disable_keys:['/api/system/keys/disable-all',{confirmation:'DISABLE ALL API KEYS'}],
+  enable_issuance:['/api/system/keys/issuance',{enabled:true,confirmation:'ENABLE KEY ISSUANCE'}],
+ };
+ try{
+  const [url,body]=endpoints[action];
+  const result=await responseData(await api(url,{method:'POST',body:JSON.stringify(body)}));
+  $('systemActionDialog').close();pendingSystemAction=null;
+  if(action==='disable_keys'){
+   setAgentKey('',0);
+   setMessage('systemControlStatus',`${Number(result.disabled_count)} API keys disabled and new key issuance paused.`,'ok')
+  }else if(action==='enable_issuance'){
+   setMessage('systemControlStatus','New key issuance enabled. Previously disabled keys remain inactive.','ok')
+  }else{
+   setMessage('systemControlStatus',action==='pause'?'Gateway paused.':'Gateway resumed.','ok')
+  }
+  await refresh()
+ }catch(error){setMessage('systemControlStatus',error.message,'error')}
+}
 async function checkProviderHealth(){
  const button=$('checkProviderHealth');button.disabled=true;button.textContent='Checking…';
  configuredProviders.forEach(name=>{
@@ -138,9 +196,10 @@ function openTraceDetails(trace){
 }
 async function refresh(){
  try{
-  const [providerResponse,metricResponse,teamResponse]=await Promise.all([fetch('/api/eval/providers'),api('/api/metrics'),api('/api/teams')]);
-  const providerData=await responseData(providerResponse),metrics=await responseData(metricResponse),teams=await responseData(teamResponse);
+  const [providerResponse,metricResponse,teamResponse,systemResponse]=await Promise.all([fetch('/api/eval/providers'),api('/api/metrics'),api('/api/teams'),api('/api/system/status')]);
+  const providerData=await responseData(providerResponse),metrics=await responseData(metricResponse),teams=await responseData(teamResponse),system=await responseData(systemResponse);
   clearMetricLoading();renderProviders(providerData);renderTeams(teams);
+  renderSystemStatus(system);
   checkProviderHealth();
   $('requests').textContent=Number(metrics.requests_24h).toLocaleString();
   $('p50').textContent=(metrics.p50_ms===null?'—':metrics.p50_ms)+' ms';
@@ -219,7 +278,7 @@ async function saveTeamSettings(){
 async function loadTeamKeys(id){
  try{
   const keys=await responseData(await api(`/api/teams/${id}/keys`));
-  $('keyList').innerHTML=keys.length?keys.map(key=>`<div class="key-item"><span><strong>${escapeHtml(key.label)}</strong><span class="subline">Key #${Number(key.id)} · ${Number(key.rpm)} req/min · created ${escapeHtml(new Date(key.created_at).toLocaleDateString())}</span></span><button class="secondary revoke-key" type="button" data-key-id="${Number(key.id)}" data-key-label="${escapeHtml(key.label)}">Revoke</button></div>`).join(''):'<p class="muted">No active keys.</p>';
+  $('keyList').innerHTML=keys.length?keys.map(key=>`<div class="key-item"><span><strong>${escapeHtml(key.label)}</strong><span class="subline">Key #${Number(key.id)} · ${key.active?'ACTIVE':'DISABLED'} · ${Number(key.rpm)} req/min · created ${escapeHtml(new Date(key.created_at).toLocaleDateString())}</span></span><button class="secondary revoke-key" type="button" data-key-id="${Number(key.id)}" data-key-label="${escapeHtml(key.label)}">Revoke</button></div>`).join(''):'<p class="muted">No keys for this team.</p>';
   document.querySelectorAll('.revoke-key').forEach(button=>button.addEventListener('click',()=>requestRevoke(Number(button.dataset.keyId),button.dataset.keyLabel||'')))
  }catch(error){$('keyList').textContent=error.message}
 }
@@ -420,6 +479,15 @@ document.body.dataset.density='comfortable';$('densityToggle').textContent='Comp
 setFormSnapshot('prompt');
 $('commandPaletteOpen').addEventListener('click',openCommandPalette);
 $('checkProviderHealth').addEventListener('click',checkProviderHealth);
+$('gatewayToggle').addEventListener('click',()=>requestSystemAction($('gatewayToggle').dataset.enabled==='true'?'pause':'resume'));
+$('disableAllKeys').addEventListener('click',()=>requestSystemAction('disable_keys'));
+$('enableKeyIssuance').addEventListener('click',()=>requestSystemAction('enable_issuance'));
+$('systemActionInput').addEventListener('input',()=>{
+ const phrases={pause:'PAUSE GATEWAY',resume:'RESUME GATEWAY',disable_keys:'DISABLE ALL API KEYS',enable_issuance:'ENABLE KEY ISSUANCE'};
+ $('confirmSystemAction').disabled=!pendingSystemAction||$('systemActionInput').value!==phrases[pendingSystemAction]
+});
+$('confirmSystemAction').addEventListener('click',confirmSystemAction);
+$('cancelSystemAction').addEventListener('click',()=>{$('systemActionDialog').close();pendingSystemAction=null});
 $('commandPaletteClose').addEventListener('click',()=>$('commandPalette').close());
 $('commandPalette').addEventListener('close',()=>$('commandPaletteOpen').focus());
 $('commandSearch').addEventListener('input',renderCommandResults);

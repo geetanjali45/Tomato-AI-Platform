@@ -15,8 +15,6 @@ from fastapi.responses import JSONResponse
 from .config import ADMIN_TOKEN, DATABASE_URL
 from .storage import begin_write, db
 
-PUBLIC_ADMIN_ACCESS_UNTIL = datetime(2027, 2, 28, 18, 30, tzinfo=timezone.utc)
-
 def utc_now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -30,8 +28,6 @@ def openai_error(message: str, code: str, status: int) -> JSONResponse:
     )
 
 def require_admin(authorization: Optional[str] = Header(default=None)):
-    if datetime.now(timezone.utc) < PUBLIC_ADMIN_ACCESS_UNTIL:
-        return
     if not ADMIN_TOKEN:
         raise HTTPException(status_code=503, detail="Admin API is disabled; set TOMATO_ADMIN_TOKEN.")
     supplied = ""
@@ -130,7 +126,7 @@ def get_team_key(authorization: Optional[str] = Header(default=None)):
         raise HTTPException(status_code=401, detail="Provide an API key in Authorization: Bearer <key>.")
     with db() as c:
         row = c.execute(
-            "SELECT k.id AS key_id, k.rpm AS key_rpm, t.* FROM api_keys k JOIN teams t ON t.id=k.team_id WHERE k.key_hash=?",
+            "SELECT k.id AS key_id, k.rpm AS key_rpm, t.* FROM api_keys k JOIN teams t ON t.id=k.team_id WHERE k.key_hash=? AND k.active=1",
             (key_digest(token),),
         ).fetchone()
     if not row:
@@ -145,7 +141,10 @@ def check_rate_limit(team: Dict[str, Any], key_id: int):
             c.execute(
                 "SELECT id FROM api_keys WHERE id=? FOR UPDATE", (key_id,)
             ).fetchone()
-        c.execute("DELETE FROM rate_hits WHERE hit_at < ?", (now - 60,))
+        c.execute(
+            "DELETE FROM rate_hits WHERE key_id=? AND hit_at < ?",
+            (key_id, now - 60),
+        )
         count = c.execute("SELECT COUNT(*) FROM rate_hits WHERE key_id=?", (key_id,)).fetchone()[0]
         limit = min(int(team["rpm"]), int(team["key_rpm"]))
         if count >= limit:
@@ -163,6 +162,9 @@ def blocked_topic(team: Dict[str, Any], payload: Dict[str, Any]) -> Optional[str
 
 def json_output_schema(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     response_format = payload.get("response_format") or {}
-    if response_format.get("type") == "json_schema":
-        return response_format.get("json_schema", {}).get("schema")
-    return None
+    if not isinstance(response_format, dict) or response_format.get("type") != "json_schema":
+        return None
+    definition = response_format.get("json_schema")
+    if not isinstance(definition, dict) or not isinstance(definition.get("schema"), dict):
+        raise ValueError("JSON Schema response_format must include an object schema.")
+    return definition["schema"]

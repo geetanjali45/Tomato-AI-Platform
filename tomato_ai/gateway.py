@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional, Tuple
 import httpx
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from .cache import find_cache, save_cache
+from .cache import cache_embedding, find_cache, save_cache
 from .config import MAX_RETRIES, PROVIDERS
 from .providers import (
     call_provider, circuit_allows, circuit_result, estimate_tokens,
@@ -19,19 +19,20 @@ from .security import (
 )
 from .telemetry import enqueue_trace
 from .security import utc_now
+from .storage import run_write
 
 async def repair_json_output(
     provider: str, payload: Dict[str, Any], response_data: Dict[str, Any], schema: Dict[str, Any]
 ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     try:
-        from jsonschema import SchemaError, ValidationError, validate
+        from jsonschema import ValidationError, validate
     except ImportError:
         return response_data, {"message": "JSON Schema validation unavailable; install jsonschema."}
     try:
         content = response_data["choices"][0]["message"].get("content") or ""
         validate(instance=json.loads(content), schema=schema)
         return response_data, None
-    except Exception as first_error:
+    except (ValueError, KeyError, TypeError, ValidationError) as first_error:
         repair_payload = json.loads(json.dumps(payload))
         repair_payload["messages"].append(response_data["choices"][0]["message"])
         repair_payload["messages"].append(
@@ -41,7 +42,12 @@ async def repair_json_output(
                 + str(first_error)[:300],
             }
         )
-        response, client = await call_provider(provider, repair_payload)
+        try:
+            response, client = await call_provider(provider, repair_payload)
+        except httpx.HTTPError as error:
+            return response_data, {
+                "message": "Schema repair provider request failed (" + type(error).__name__ + ")."
+            }
         try:
             if response.status_code >= 400:
                 return response_data, {"message": "Schema repair attempt failed."}
@@ -66,13 +72,13 @@ async def repair_json_output(
             try:
                 content = repaired["choices"][0]["message"].get("content") or ""
                 validate(instance=json.loads(content), schema=schema)
-            except (ValueError, KeyError, TypeError, SchemaError, ValidationError) as error:
+            except (ValueError, KeyError, TypeError, ValidationError) as error:
                 failed_response = dict(response_data)
                 failed_response["usage"] = combined_usage
                 return failed_response, {"message": "Output did not satisfy the requested JSON schema: " + str(error)[:200]}
             repaired["usage"] = combined_usage
             return repaired, None
-        except Exception as error:
+        except (ValueError, KeyError, TypeError) as error:
             return response_data, {"message": "Output did not satisfy the requested JSON schema: " + str(error)[:200]}
         finally:
             await response.aclose()
@@ -91,15 +97,17 @@ async def trace_rejection(
 
 
 async def gateway_completion(
-    payload: Dict[str, Any], team: Dict[str, Any], key_id: int, chaos: str = ""
+    payload: Dict[str, Any], team: Dict[str, Any], key_id: int, chaos: str = "",
+    request_started: Optional[float] = None,
 ):
     trace_id = str(uuid.uuid4())
-    started = time.monotonic()
+    started = request_started if request_started is not None else time.monotonic()
     route = str(payload.get("model", "auto"))
     reservation = None
     selected = None
     tried = []
     failure_reasons = {}
+    provider_elapsed = 0.0
     estimate = estimate_tokens(payload)
     if float(team["used_inr"]) >= float(team["budget_inr"]):
         await trace_rejection(trace_id, team["id"], route, started, "budget_exceeded")
@@ -107,7 +115,7 @@ async def gateway_completion(
     if int(team["budget_tokens"]) and int(team["used_tokens"]) + estimate > int(team["budget_tokens"]):
         await trace_rejection(trace_id, team["id"], route, started, "token_budget_exceeded")
         return openai_error("Team token budget exceeded.", "token_budget_exceeded", 429)
-    allowed, rpm = check_rate_limit(team, key_id)
+    allowed, rpm = await run_write(check_rate_limit, team, key_id)
     if not allowed:
         await trace_rejection(trace_id, team["id"], route, started, "rate_limit_exceeded")
         return JSONResponse(
@@ -128,7 +136,27 @@ async def gateway_completion(
 
     safe_payload = scrub_payload(payload)
     text = user_query_text(safe_payload)
-    has_tools = bool(safe_payload.get("tools"))
+    try:
+        schema = json_output_schema(safe_payload)
+    except ValueError:
+        await trace_rejection(trace_id, team["id"], route, started, "invalid_json_schema")
+        return openai_error("A valid object JSON Schema is required.", "invalid_json_schema", 400)
+    if schema:
+        try:
+            from jsonschema.exceptions import SchemaError
+            from jsonschema.validators import validator_for
+        except ImportError:
+            return openai_error("JSON Schema validation is unavailable.", "schema_validation_unavailable", 503)
+        try:
+            validator_for(schema).check_schema(schema)
+        except (SchemaError, TypeError, ValueError):
+            await trace_rejection(trace_id, team["id"], route, started, "invalid_json_schema")
+            return openai_error("The requested JSON Schema is invalid.", "invalid_json_schema", 400)
+    has_tools = bool(
+        safe_payload.get("tools")
+        or safe_payload.get("functions")
+        or safe_payload.get("function_call")
+    )
     can_cache = (
         not chaos
         and not has_tools
@@ -147,8 +175,12 @@ async def gateway_completion(
         return openai_error("No LLM provider is configured.", "provider_unavailable", 503)
     model_key = requested_model if requested_model != "auto" else policy
     signature = request_signature(safe_payload, model_key)
+    cache_vector = None
     if can_cache:
-        cached = await asyncio.to_thread(find_cache, team, signature, text, model_key)
+        cache_vector = await asyncio.to_thread(cache_embedding, text)
+        cached = await asyncio.to_thread(
+            find_cache, team, signature, text, model_key, cache_vector
+        )
         if cached is not None:
             await enqueue_trace({
                 "id": trace_id, "team_id": team["id"], "route": route, "provider": "cache",
@@ -159,7 +191,9 @@ async def gateway_completion(
             cached["x_tomato_cache"] = "hit"
             return JSONResponse(cached, headers={"X-Tomato-Cache": "HIT", "X-Request-Id": trace_id})
 
-    reservation = reserve_budget(team, ranked, safe_payload, estimate)
+    reservation = await run_write(
+        reserve_budget, team, ranked, safe_payload, estimate
+    )
     if reservation is None:
         await trace_rejection(trace_id, team["id"], route, started, "budget_exceeded")
         return openai_error("Team token or INR budget exceeded.", "budget_exceeded", 429)
@@ -181,7 +215,11 @@ async def gateway_completion(
                     stream_options = provider_payload.get("stream_options") or {}
                     stream_options["include_usage"] = True
                     provider_payload["stream_options"] = stream_options
-                response, client = await call_provider(provider, provider_payload)
+                provider_started = time.monotonic()
+                try:
+                    response, client = await call_provider(provider, provider_payload)
+                finally:
+                    provider_elapsed += time.monotonic() - provider_started
                 if response.status_code == 429 or response.status_code >= 500:
                     failure_reasons[provider] = "HTTP " + str(response.status_code)
                     await response.aclose()
@@ -223,7 +261,7 @@ async def gateway_completion(
         if selected:
             break
     if not selected:
-        settle_budget(team["id"], reservation, 0, 0.0)
+        await run_write(settle_budget, team["id"], reservation, 0, 0.0)
         failure_summary = "; ".join(
             provider + ": " + failure_reasons.get(provider, "unavailable")
             for provider in tried
@@ -242,7 +280,6 @@ async def gateway_completion(
         )
 
     fallback = tried.index(selected) > 0
-    schema = json_output_schema(safe_payload)
     if safe_payload.get("stream"):
         async def relay():
             usage = {}
@@ -260,7 +297,7 @@ async def gateway_completion(
                 tokens = int(usage.get("total_tokens", 0) or 0)
                 if not tokens:
                     tokens = int(usage.get("prompt_tokens", 0) or 0) + int(usage.get("completion_tokens", 0) or 0)
-                settle_budget(team["id"], reservation, tokens, cost)
+                await run_write(settle_budget, team["id"], reservation, tokens, cost)
                 await enqueue_trace({
                     "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
                     "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
@@ -269,10 +306,10 @@ async def gateway_completion(
                     "cache_hit": False, "fallback": fallback, "error": None, "created_at": utc_now(),
                 })
             except asyncio.CancelledError:
-                settle_budget(team["id"], reservation, 0, 0.0)
+                await run_write(settle_budget, team["id"], reservation, 0, 0.0)
                 raise
             except Exception:
-                settle_budget(team["id"], reservation, 0, 0.0)
+                await run_write(settle_budget, team["id"], reservation, 0, 0.0)
                 await enqueue_trace({
                     "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
                     "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
@@ -286,7 +323,8 @@ async def gateway_completion(
         return StreamingResponse(
             relay(), media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
-                     "X-Request-Id": trace_id, "X-Tomato-Provider": selected},
+                     "X-Request-Id": trace_id, "X-Tomato-Provider": selected,
+                     "X-Tomato-Gateway-Overhead-Ms": f"{max(0.0, (time.monotonic() - started - provider_elapsed) * 1000):.2f}"},
         )
 
     try:
@@ -300,9 +338,9 @@ async def gateway_completion(
         if not tokens:
             tokens = int(usage.get("prompt_tokens", 0) or 0) + int(usage.get("completion_tokens", 0) or 0)
         cost = provider_cost(selected, usage)
-        settle_budget(team["id"], reservation, tokens, cost)
-        if can_cache and not schema_error:
-            await asyncio.to_thread(save_cache, team["id"], signature, text, data)
+        await run_write(settle_budget, team["id"], reservation, tokens, cost)
+        if can_cache and not schema_error and cache_vector is not None:
+            await run_write(save_cache, team["id"], signature, text, data, cache_vector)
         await enqueue_trace({
             "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
             "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
@@ -313,9 +351,18 @@ async def gateway_completion(
         })
         if schema and schema_error:
             return openai_error("Model output failed JSON Schema validation after one repair attempt.", "invalid_json_schema_output", 502)
-        return JSONResponse(data, headers={"X-Request-Id": trace_id, "X-Tomato-Provider": selected})
+        return JSONResponse(
+            data,
+            headers={
+                "X-Request-Id": trace_id,
+                "X-Tomato-Provider": selected,
+                "X-Tomato-Gateway-Overhead-Ms": (
+                    f"{max(0.0, (time.monotonic() - started - provider_elapsed) * 1000):.2f}"
+                ),
+            },
+        )
     except (ValueError, KeyError, TypeError):
-        settle_budget(team["id"], reservation, 0, 0.0)
+        await run_write(settle_budget, team["id"], reservation, 0, 0.0)
         await enqueue_trace({
             "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
             "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,

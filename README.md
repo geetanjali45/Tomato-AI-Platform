@@ -6,7 +6,7 @@ An OpenAI-compatible multi-provider gateway and lightweight control plane for To
 
 - `app.py` — FastAPI composition, lifecycle hooks, and gateway entry route.
 - `tomato_ai/config.py` — provider adapters and environment-backed settings.
-- `tomato_ai/storage.py` — SQLite schema and connection lifecycle.
+- `tomato_ai/storage.py` — SQLite schema and pooled PostgreSQL connection lifecycle.
 - `tomato_ai/security.py` — key authentication, PII scrubbing, blocked topics, and cache vectors.
 - `tomato_ai/providers.py` — provider calls, route ranking, circuit breaker, retries, and budget settlement.
 - `tomato_ai/cache.py` / `tomato_ai/telemetry.py` — team-isolated cache and asynchronous trace persistence.
@@ -30,7 +30,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Set at least one real provider key and an admin token in `.env`; local startup loads it automatically. The `.env` file is ignored by Git. For the OpenRouter free route, paste your key into `OPENROUTER_API_KEY` in this root `.env` file. The default model is `openrouter/free`; free routes are accounted at zero provider cost. For durable PostgreSQL storage, set `TOMATO_DATABASE_URL` to a Postgres connection URL; `SUPABASE_DATABASE_URL` is also accepted. The app creates/uses the isolated `tomato_ai` schema by default (`TOMATO_DB_SCHEMA` can change it). For a restricted DB role, pre-create the schema, grant that role `USAGE` and `CREATE` on it, and set `TOMATO_DB_CREATE_SCHEMA=false`. Do not point Tomato at an Aegis database using an owner/service-role credential; use a separate Supabase project or a restricted database role/schema.
+Set at least one real provider key and an admin token in `.env`; local startup loads it automatically. The `.env` file is ignored by Git. For the OpenRouter free route, paste your key into `OPENROUTER_API_KEY` in this root `.env` file. The default model is `openrouter/free`; free routes are accounted at zero provider cost. For durable PostgreSQL storage, set `TOMATO_DATABASE_URL` to a Postgres connection URL; `SUPABASE_DATABASE_URL` is also accepted. PostgreSQL uses a bounded connection pool (`TOMATO_DB_POOL_MAX_SIZE`, default 20). The app creates/uses the isolated `tomato_ai` schema by default (`TOMATO_DB_SCHEMA` can change it). For a restricted DB role, pre-create the schema, grant that role `USAGE` and `CREATE` on it, and set `TOMATO_DB_CREATE_SCHEMA=false`. Do not point Tomato at an Aegis database using an owner/service-role credential; use a separate Supabase project or a restricted database role/schema.
 Set `TOMATO_ENVIRONMENT` to `development`, `staging`, or `production` to label the dashboard and apply the matching environment warning color. It defaults to `production` on Render and `development` elsewhere.
 
 ```powershell
@@ -79,7 +79,7 @@ Save reusable eval cases with `PUT /api/eval/datasets/{name}`, then submit `/api
 
 Chaos test: send `X-Tomato-Chaos: fail-provider=<name>` where `<name>` is returned by `/api/eval/providers`. The gateway skips that provider for that request and tries the team's remaining route candidates.
 
-The dashboard at `/` is temporarily open through Feb 28, 2027 (IST) for the public demonstration, so everyone sees the same screen without an admin prompt. Admin APIs are also open during this period. After the cutoff, they require `TOMATO_ADMIN_TOKEN` (Bearer auth for API clients; browser Basic auth for the dashboard). Do not put that secret in source control. The refund agent is at `POST /api/refund-agent`; pass a team API key in Authorization. It uses `lookup_order` on the mock orders `T1001` and `T1002`, then sends tool results back through the gateway.
+The dashboard and control-plane APIs always require `TOMATO_ADMIN_TOKEN` (Bearer auth for API clients; browser Basic auth for the dashboard, username `admin`). There is no public-admin grace period. Set a strong token in the deployment secret manager before opening the dashboard; without it, admin operations fail closed. The `/api/system/gateway` control pauses or resumes new gateway completions after typed confirmation. `POST /api/system/keys/disable-all` deactivates every active team key and pauses all key issuance, including the public evaluation team hook; disabled keys cannot be bulk-reactivated. Replacement-key creation requires an authenticated admin to explicitly resume issuance through `POST /api/system/keys/issuance`. `TOMATO_GATEWAY_ENABLED=false` in the environment forces the gateway off even if the database says enabled. The refund agent is at `POST /api/refund-agent`; pass a team API key in Authorization. It uses `lookup_order` on the mock orders `T1001` and `T1002`, then sends tool results back through the gateway.
 
 ## Deployment
 
@@ -94,12 +94,17 @@ The included [Dockerfile](./Dockerfile) is optional for hosts that prefer contai
 | OpenAI-style chat, SSE streaming, tools | Implemented; depends on provider compatibility |
 | Team keys, `auto` policy routing, retries, breaker, chaos skip | Implemented; failover requires 2+ configured providers |
 | Per-key RPM, team INR/token budgets, provider usage accounting | Implemented; costs use configurable published-price estimates |
-| Team-isolated vector cache with TTL/threshold | Implemented using normalized local feature embeddings; tools and streams bypass cache |
+| Team-isolated vector cache with TTL/threshold | Uses OpenRouter's free dense embedding model when configured; `TOMATO_EMBEDDING_MODEL=disabled` selects local lexical vectors. Tools and streams bypass cache |
 | PII redaction, blocked topics, JSON Schema repair attempt | Implemented |
 | Prompt versioning/promotion and background cross-model evals | Implemented; seeded v1/v2 and refund-smoke dataset; eval model calls need 2+ configured providers |
 | Async trace persistence and latency/spend dashboard | Implemented; SQLite and in-process queue/breaker are single-instance |
 | Refund resolution agent and mock order tool | Implemented through the gateway |
+| Emergency service controls | Admin-only gateway pause, irreversible bulk key deactivation, and key-issuance pause; typed confirmations |
 | Live public deployment | Requires a connected hosting account, provider secrets, and persistent storage |
+
+### G2 load-test status
+
+After adding PostgreSQL connection pooling, key-scoped rate-hit cleanup, and atomic budget reservation, one 50-concurrent SSE run over localhost TCP/Uvicorn against isolated SQLite returned 200 for all requests. With an immediate provider stub, measured first-SSE-chunk p50/p95 were **880/1,334 ms**; the provider-excluded `X-Tomato-Gateway-Overhead-Ms` header measured p50/p95 **602/922 ms**. This **does not meet** the <50 ms target and reflects local SQLite contention, not the deployed PostgreSQL backend. Successful responses expose that header (route entry through upstream response headers, subtracting time awaiting provider calls) to enable provider-excluded measurement. The optimizations have not yet been benchmarked against the deployed PostgreSQL service, so G2 remains **unverified and not passed**.
 
 ## Test logins and secrets
 
@@ -111,4 +116,4 @@ AI assistance was used to implement and review the gateway, control-plane APIs, 
 
 ## Important limitations
 
-The local vectorizer is a sparse feature embedding rather than a hosted neural embedding model; conservative similarity thresholds and strict team/model/request-option isolation reduce cache risk. Circuit state and trace queue are process-local. SQLite is intended for a single instance; configure `TOMATO_DATABASE_URL` for durable Postgres state across Render Free deploys. Configure two independent provider credentials before claiming production failover.
+When OpenRouter is configured, dense semantic embeddings default to `nvidia/nemotron-3.5-embed-1b:free`; set `TOMATO_EMBEDDING_MODEL=disabled` to use local lexical vectors, or set another model/URL/key. The free model is subject to provider availability and rate limits; paid embedding usage is not included in team budget accounting, so do not configure a paid embedding model without adding that metering. PII is scrubbed before embedding. When unavailable, the cache fails open to provider generation and logs only the failure type. Cache matching also enforces a high similarity threshold and exact identifier/negation matching to reduce incorrect reuse. The dashboard's emergency controls can pause new completions or deactivate all active keys; admin routes are always protected by `TOMATO_ADMIN_TOKEN`. Circuit state and trace queue are process-local. SQLite is intended for a single instance; configure `TOMATO_DATABASE_URL` for durable Postgres state across Render Free deploys. Configure two independent provider credentials before claiming production failover.

@@ -40,6 +40,11 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--cyan);outline-offse
 @media(max-width:850px){.hero{grid-template-columns:1fr}.artboard{height:210px}.row{grid-template-columns:repeat(2,1fr)}.agent-layout{grid-template-columns:1fr}.team-provision .field-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.top{padding:14px 18px;gap:12px}.brand{font-size:18px}.brand small{font-size:8px}.top-note{font-size:8px;letter-spacing:.07em}main{margin:20px auto;padding:0 14px}.hero{padding:23px 20px}.hero h2{font-size:42px}.row,.grid,.field-grid,.team-provision .field-grid{grid-template-columns:1fr}.field-grid .wide,.team-provision .field-grid .wide{grid-column:auto}.team-provision .field-grid label:last-child{grid-column:auto}.row .card{min-height:90px}section:not(.hero){padding:17px}.section-heading{display:block}.section-nav{position:relative;display:block}.nav-toggle{display:inline-flex}.section-links{display:none;position:absolute;z-index:20;top:calc(100% + 6px);left:0;right:0;padding:8px;flex-direction:column;gap:5px;border:1px solid var(--line);border-radius:12px;background:#14151b;box-shadow:0 14px 34px #0009}.section-links.open{display:flex}.section-links a{border-radius:8px}.key-item{align-items:flex-start}.key-item button{font-size:12px;padding:8px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+.system-controls{border-color:#624047!important;background:linear-gradient(145deg,#21191e,#12151c)!important}
+.system-control-actions{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.system-control-actions p{margin:4px 0 0}
+.system-controls .environment-badge.status-error{border-color:#9c4a4b;background:#351c22;color:#ffb1a8}
+@media(max-width:600px){.system-control-actions{align-items:flex-start;flex-direction:column}.system-control-actions .button-row{width:100%}.system-control-actions button{flex:1}}
 
 :root{--bg:#0b0d12;--surface:#121620;--raised:#171d2a;--line:#232a3b;--muted:#9ba5b6;--text:#f2f4f8;--violet:#8b78ff;--cyan:#5bd9e8;--yellow:#ffcf5a;--orange:#ff705e;color-scheme:dark}
 body{min-width:320px;background:radial-gradient(ellipse at 70% 0,#171a2a 0,transparent 42%),var(--bg);background-attachment:fixed}

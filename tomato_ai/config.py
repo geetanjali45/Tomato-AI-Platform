@@ -47,6 +47,7 @@ DATABASE_URL = (
     os.getenv("TOMATO_DATABASE_URL") or os.getenv("SUPABASE_DATABASE_URL") or ""
 ).strip()
 DB_SCHEMA = os.getenv("TOMATO_DB_SCHEMA", "tomato_ai").strip()
+DB_POOL_MAX_SIZE = max(2, int(os.getenv("TOMATO_DB_POOL_MAX_SIZE", "20")))
 if not re.fullmatch(r"[a-z_][a-z0-9_]*", DB_SCHEMA):
     raise ValueError("TOMATO_DB_SCHEMA must be a lowercase PostgreSQL identifier.")
 DB_CREATE_SCHEMA = os.getenv("TOMATO_DB_CREATE_SCHEMA", "true").lower() in (
@@ -72,12 +73,44 @@ USD_TO_INR = float(os.getenv("TOMATO_USD_TO_INR", "83.0"))
 CACHE_TTL_SECONDS = int(os.getenv("TOMATO_CACHE_TTL_SECONDS", "300"))
 
 CACHE_THRESHOLD = float(os.getenv("TOMATO_CACHE_SIMILARITY", "0.96"))
+if CACHE_THRESHOLD < 0.90 or CACHE_THRESHOLD > 1:
+    raise ValueError("TOMATO_CACHE_SIMILARITY must be between 0.90 and 1.")
 
 TRACE_QUEUE_LIMIT = int(os.getenv("TOMATO_TRACE_QUEUE_LIMIT", "10000"))
 
 EVAL_HOOKS_ENABLED = os.getenv("TOMATO_EVAL_HOOKS_ENABLED", "false").lower() in ("1", "true", "yes")
 
 ADMIN_TOKEN = os.getenv("TOMATO_ADMIN_TOKEN", "")
+GATEWAY_ENABLED_ENV = os.getenv("TOMATO_GATEWAY_ENABLED", "true").lower() in (
+    "1", "true", "yes"
+)
+
+_default_embedding_model = (
+    "nvidia/nemotron-3.5-embed-1b:free" if "openrouter" in PROVIDERS else ""
+)
+_embedding_model_override = os.getenv("TOMATO_EMBEDDING_MODEL", "").strip()
+_configured_embedding_model = _embedding_model_override or _default_embedding_model
+EMBEDDING_MODEL = (
+    "" if _configured_embedding_model.lower() in {"off", "disabled", "none"}
+    else _configured_embedding_model
+)
+EMBEDDING_PROVIDER = os.getenv("TOMATO_EMBEDDING_PROVIDER", "openrouter").strip()
+_embedding_provider = PROVIDERS.get(EMBEDDING_PROVIDER, {})
+EMBEDDING_URL = os.getenv(
+    "TOMATO_EMBEDDING_URL",
+    _embedding_provider.get("url", "") + "/embeddings" if EMBEDDING_MODEL else "",
+).strip().rstrip("/") or (
+    _embedding_provider.get("url", "") + "/embeddings" if EMBEDDING_MODEL else ""
+)
+EMBEDDING_API_KEY = os.getenv(
+    "TOMATO_EMBEDDING_API_KEY",
+    _embedding_provider.get("key", "") if EMBEDDING_MODEL else "",
+) or (_embedding_provider.get("key", "") if EMBEDDING_MODEL else "")
+EMBEDDING_TIMEOUT = float(os.getenv("TOMATO_EMBEDDING_TIMEOUT_SECONDS", "3"))
+if EMBEDDING_MODEL and (not EMBEDDING_URL or not EMBEDDING_API_KEY):
+    raise ValueError(
+        "TOMATO_EMBEDDING_MODEL requires a configured embedding URL and API key."
+    )
 
 _environment = os.getenv("TOMATO_ENVIRONMENT")
 ENVIRONMENT = (

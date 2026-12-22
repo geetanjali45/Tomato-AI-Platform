@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from .config import DATABASE_URL, MAX_RETRIES, PROVIDERS, PROVIDER_TIMEOUT, USD_TO_INR
-from .storage import begin_write, db
+from .storage import db
 
 circuits: Dict[str, Dict[str, Any]] = {}
 provider_locks: Dict[str, asyncio.Lock] = {}
@@ -26,23 +26,17 @@ def reserve_budget(
         (input_estimate * input_price + output_limit * output_price) * attempts
     ) * USD_TO_INR / 1_000_000
     with db() as c:
-        begin_write(c)
-        row = c.execute(
-            "SELECT used_inr,used_tokens FROM teams WHERE id=?"
-            + (" FOR UPDATE" if DATABASE_URL else ""),
-            (team["id"],),
-        ).fetchone()
-        if not row:
-            return None
-        if float(row["used_inr"]) + reserved_cost > float(team["budget_inr"]):
-            return None
-        token_cap = int(team["budget_tokens"])
-        if token_cap and int(row["used_tokens"]) + reserved_tokens > token_cap:
-            return None
-        c.execute(
-            "UPDATE teams SET used_inr=used_inr+?,used_tokens=used_tokens+? WHERE id=?",
-            (reserved_cost, reserved_tokens, team["id"]),
+        cursor = c.execute(
+            """UPDATE teams SET used_inr=used_inr+?,used_tokens=used_tokens+?
+               WHERE id=? AND used_inr+?<=budget_inr
+                 AND (budget_tokens=0 OR used_tokens+?<=budget_tokens)""",
+            (
+                reserved_cost, reserved_tokens, team["id"], reserved_cost,
+                reserved_tokens,
+            ),
         )
+        if not cursor.rowcount:
+            return None
     return reserved_tokens, reserved_cost
 
 def settle_budget(

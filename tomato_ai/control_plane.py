@@ -13,10 +13,78 @@ from . import telemetry
 from .config import CACHE_THRESHOLD, CACHE_TTL_SECONDS, EVAL_HOOKS_ENABLED, PROVIDERS
 from .providers import call_provider, circuits, provider_cost
 from .security import key_digest, redact_text, require_admin, utc_now
+from .service_state import (
+    gateway_status,
+    key_issuance_enabled,
+    set_gateway_enabled,
+    set_key_issuance_enabled,
+)
 from .storage import db
 
 router = APIRouter()
 eval_tasks: Dict[int, asyncio.Task] = {}
+
+
+class GatewayToggleRequest(BaseModel):
+    enabled: bool
+    confirmation: str
+
+
+@router.get("/api/system/status")
+def system_status(_: Any = Depends(require_admin)):
+    with db() as c:
+        active_keys = c.execute(
+            "SELECT COUNT(*) FROM api_keys WHERE active=1"
+        ).fetchone()[0]
+    return {
+        **gateway_status(),
+        "active_api_keys": active_keys,
+        "key_issuance_enabled": key_issuance_enabled(),
+    }
+
+
+@router.post("/api/system/gateway")
+def update_gateway_state(body: GatewayToggleRequest, _: Any = Depends(require_admin)):
+    expected = "RESUME GATEWAY" if body.enabled else "PAUSE GATEWAY"
+    if body.confirmation != expected:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Type {expected} exactly to confirm this change.",
+        )
+    set_gateway_enabled(body.enabled)
+    return gateway_status()
+
+
+class DisableAllKeysRequest(BaseModel):
+    confirmation: str
+
+
+@router.post("/api/system/keys/disable-all")
+def disable_all_keys(body: DisableAllKeysRequest, _: Any = Depends(require_admin)):
+    if body.confirmation != "DISABLE ALL API KEYS":
+        raise HTTPException(
+            status_code=400,
+            detail="Type DISABLE ALL API KEYS exactly to confirm this change.",
+        )
+    with db() as c:
+        cursor = c.execute("UPDATE api_keys SET active=0 WHERE active=1")
+        c.execute(
+            "INSERT OR REPLACE INTO system_settings(name,value) VALUES(?,?)",
+            ("key_issuance_enabled", "false"),
+        )
+    return {"disabled_count": cursor.rowcount}
+
+
+@router.post("/api/system/keys/issuance")
+def update_key_issuance(body: GatewayToggleRequest, _: Any = Depends(require_admin)):
+    expected = "ENABLE KEY ISSUANCE" if body.enabled else "PAUSE KEY ISSUANCE"
+    if body.confirmation != expected:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Type {expected} exactly to confirm this change.",
+        )
+    set_key_issuance_enabled(body.enabled)
+    return {"key_issuance_enabled": key_issuance_enabled()}
 
 
 @router.get("/api/eval/providers")
@@ -77,13 +145,15 @@ class EvalTeamRequest(BaseModel):
     rpm: int = Field(default=60, ge=1, le=100000)
     budget_inr: float = Field(default=1000, gt=0)
     blocked_topics: List[str] = Field(default_factory=list)
-    cache_threshold: float = Field(default=CACHE_THRESHOLD, ge=0.5, le=1)
+    cache_threshold: float = Field(default=CACHE_THRESHOLD, ge=0.9, le=1)
     cache_ttl: int = Field(default=CACHE_TTL_SECONDS, ge=1, le=86400)
 
 @router.post("/api/eval/team")
 def create_eval_team(body: EvalTeamRequest = EvalTeamRequest()):
     if not EVAL_HOOKS_ENABLED:
         raise HTTPException(status_code=404, detail="Evaluation hooks are disabled.")
+    if not key_issuance_enabled():
+        raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
     with db() as c:
         cursor = c.execute(
@@ -147,7 +217,7 @@ class TeamUpdate(BaseModel):
     budget_tokens: Optional[int] = Field(default=None, ge=0)
     routing: Optional[str] = None
     blocked_topics: Optional[List[str]] = None
-    cache_threshold: Optional[float] = Field(default=None, ge=0.5, le=1)
+    cache_threshold: Optional[float] = Field(default=None, ge=0.9, le=1)
     cache_ttl: Optional[int] = Field(default=None, ge=1, le=86400)
 
 @router.get("/api/teams")
@@ -180,11 +250,13 @@ class TeamCreate(BaseModel):
     budget_tokens: int = Field(default=0, ge=0)
     routing: str = "cheapest"
     blocked_topics: List[str] = Field(default_factory=list)
-    cache_threshold: float = Field(default=CACHE_THRESHOLD, ge=0.5, le=1)
+    cache_threshold: float = Field(default=CACHE_THRESHOLD, ge=0.9, le=1)
     cache_ttl: int = Field(default=CACHE_TTL_SECONDS, ge=1, le=86400)
 
 @router.post("/api/teams")
 def create_team(body: TeamCreate, _: Any = Depends(require_admin)):
+    if not key_issuance_enabled():
+        raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     if body.routing not in ("cheapest", "fastest", "best_quality"):
         raise HTTPException(status_code=422, detail="Unsupported routing policy.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
@@ -209,13 +281,15 @@ class KeyCreate(BaseModel):
 def list_team_keys(team_id: int, _: Any = Depends(require_admin)):
     with db() as c:
         rows = c.execute(
-            "SELECT id,label,rpm,created_at FROM api_keys WHERE team_id=? ORDER BY id",
+            "SELECT id,label,rpm,active,created_at FROM api_keys WHERE team_id=? ORDER BY id",
             (team_id,),
         ).fetchall()
     return [dict(row) for row in rows]
 
 @router.post("/api/teams/{team_id}/keys")
 def create_team_key(team_id: int, body: KeyCreate, _: Any = Depends(require_admin)):
+    if not key_issuance_enabled():
+        raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
     with db() as c:
         team = c.execute("SELECT rpm FROM teams WHERE id=?", (team_id,)).fetchone()
