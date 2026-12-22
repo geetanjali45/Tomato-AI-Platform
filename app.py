@@ -1,0 +1,53 @@
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from typing import Any, Dict
+
+from tomato_ai.config import PROVIDERS
+from tomato_ai.control_plane import router as control_plane_router
+from tomato_ai.dashboard import DASHBOARD_HTML
+from tomato_ai.gateway import gateway_completion
+from tomato_ai.prompts import expand_registered_prompt
+from tomato_ai.reference_agent import router as reference_agent_router
+from tomato_ai.security import get_team_key, key_digest, openai_error
+from tomato_ai.storage import db, init_db
+from tomato_ai.telemetry import start_trace_worker, stop_trace_worker
+
+app = FastAPI(title="Tomato AI Gateway", version="1.0.0")
+init_db()
+app.add_event_handler("startup", start_trace_worker)
+app.add_event_handler("shutdown", stop_trace_worker)
+app.include_router(control_plane_router)
+app.include_router(reference_agent_router)
+
+
+@app.get("/", response_class=HTMLResponse)
+def dashboard():
+    return HTMLResponse(DASHBOARD_HTML)
+
+
+@app.get("/healthz")
+def health():
+    return {"status": "ok", "configured_providers": list(PROVIDERS)}
+
+
+@app.post("/v1/chat/completions")
+async def completion(request: Request, team: Dict[str, Any] = Depends(get_team_key)):
+    try:
+        payload = await request.json()
+    except Exception:
+        return openai_error("Request body must be valid JSON.", "invalid_request", 400)
+    if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
+        return openai_error("Request must include a messages array.", "invalid_request", 400)
+    try:
+        payload = expand_registered_prompt(payload)
+    except HTTPException as error:
+        return openai_error(str(error.detail), "invalid_prompt", error.status_code)
+    chaos = request.headers.get("X-Tomato-Chaos", "")
+    with db() as c:
+        key = c.execute(
+            "SELECT id FROM api_keys WHERE key_hash=?",
+            (key_digest(request.headers.get("authorization", "")[7:]),),
+        ).fetchone()
+    if not key:
+        return openai_error("Invalid API key.", "invalid_api_key", 401)
+    return await gateway_completion(payload, team, key["id"], chaos)

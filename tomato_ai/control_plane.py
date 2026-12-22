@@ -1,0 +1,334 @@
+import asyncio
+import json
+import secrets
+import time
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from . import telemetry
+from .config import CACHE_THRESHOLD, CACHE_TTL_SECONDS, EVAL_HOOKS_ENABLED, PROVIDERS
+from .providers import call_provider, provider_cost
+from .security import key_digest, redact_text, require_admin, utc_now
+from .storage import db
+
+router = APIRouter()
+eval_tasks: Dict[int, asyncio.Task] = {}
+
+
+@router.get("/api/eval/providers")
+def eval_providers():
+    return {"providers": list(PROVIDERS)}
+
+class EvalTeamRequest(BaseModel):
+    rpm: int = Field(default=60, ge=1, le=100000)
+    budget_inr: float = Field(default=1000, gt=0)
+    blocked_topics: List[str] = Field(default_factory=list)
+    cache_threshold: float = Field(default=CACHE_THRESHOLD, ge=0.5, le=1)
+    cache_ttl: int = Field(default=CACHE_TTL_SECONDS, ge=1, le=86400)
+
+@router.post("/api/eval/team")
+def create_eval_team(body: EvalTeamRequest = EvalTeamRequest()):
+    if not EVAL_HOOKS_ENABLED:
+        raise HTTPException(status_code=404, detail="Evaluation hooks are disabled.")
+    raw_key = "tmt_" + secrets.token_urlsafe(32)
+    with db() as c:
+        cursor = c.execute(
+            "INSERT INTO teams(name,rpm,budget_inr,budget_tokens,routing,blocked_topics,cache_threshold,cache_ttl,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            ("evaluation-team", body.rpm, body.budget_inr, 0, "cheapest",
+             json.dumps(body.blocked_topics), body.cache_threshold, body.cache_ttl, utc_now()),
+        )
+        team_id = cursor.lastrowid
+        c.execute(
+            "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
+            (team_id, key_digest(raw_key), "evaluation-key", body.rpm, utc_now()),
+        )
+    return {"api_key": raw_key}
+
+@router.get("/api/metrics")
+def metrics(_: Any = Depends(require_admin)):
+    with db() as c:
+        rows = c.execute(
+            """SELECT latency_ms, error, cost_inr, team_id FROM traces
+               WHERE created_at >= ? ORDER BY created_at""",
+            (datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat(),),
+        ).fetchall()
+        cache_total = c.execute("SELECT COUNT(*) FROM traces WHERE created_at >= ?",
+                                (datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat(),)).fetchone()[0]
+        cache_hits = c.execute("SELECT COUNT(*) FROM traces WHERE cache_hit=1 AND created_at >= ?",
+                               (datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat(),)).fetchone()[0]
+        teams = c.execute("SELECT id,name,used_inr,used_tokens,budget_inr,budget_tokens FROM teams").fetchall()
+    latencies = sorted(float(row["latency_ms"]) for row in rows)
+
+    def percentile(p):
+        if not latencies:
+            return None
+        return round(latencies[min(len(latencies) - 1, int((len(latencies) - 1) * p))], 2)
+
+    spend = {}
+    for row in rows:
+        spend[str(row["team_id"])] = spend.get(str(row["team_id"]), 0.0) + float(row["cost_inr"])
+    return {
+        "requests_24h": len(rows), "p50_ms": percentile(0.50), "p95_ms": percentile(0.95),
+        "error_rate": round(sum(1 for row in rows if row["error"]) / len(rows), 4) if rows else 0,
+        "spend_inr_24h": round(sum(float(row["cost_inr"]) for row in rows), 6),
+        "cache_hit_rate": round(cache_hits / cache_total, 4) if cache_total else 0,
+        "trace_queue_drops": telemetry.trace_drops, "spend_by_team": spend,
+        "teams": [dict(row) for row in teams],
+    }
+
+@router.get("/api/traces")
+def get_traces(limit: int = 100, _: Any = Depends(require_admin)):
+    with db() as c:
+        rows = c.execute(
+            """SELECT id,team_id,route,provider,input_tokens,output_tokens,cost_inr,latency_ms,
+               cache_hit,fallback,error,created_at FROM traces ORDER BY created_at DESC LIMIT ?""",
+            (max(1, min(limit, 500)),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+class TeamUpdate(BaseModel):
+    name: Optional[str] = None
+    rpm: Optional[int] = Field(default=None, ge=1, le=100000)
+    budget_inr: Optional[float] = Field(default=None, gt=0)
+    budget_tokens: Optional[int] = Field(default=None, ge=0)
+    routing: Optional[str] = None
+    blocked_topics: Optional[List[str]] = None
+    cache_threshold: Optional[float] = Field(default=None, ge=0.5, le=1)
+    cache_ttl: Optional[int] = Field(default=None, ge=1, le=86400)
+
+@router.get("/api/teams")
+def list_teams(_: Any = Depends(require_admin)):
+    with db() as c:
+        return [dict(row) for row in c.execute(
+            "SELECT id,name,rpm,budget_inr,budget_tokens,routing,blocked_topics,cache_threshold,cache_ttl,used_inr,used_tokens FROM teams"
+        )]
+
+@router.patch("/api/teams/{team_id}")
+def update_team(team_id: int, update: TeamUpdate, _: Any = Depends(require_admin)):
+    values = update.dict(exclude_unset=True)
+    if "routing" in values and values["routing"] not in ("cheapest", "fastest", "best_quality"):
+        raise HTTPException(status_code=422, detail="routing must be cheapest, fastest, or best_quality.")
+    if "blocked_topics" in values:
+        values["blocked_topics"] = json.dumps(values["blocked_topics"])
+    if not values:
+        raise HTTPException(status_code=400, detail="No team fields were supplied.")
+    assignments = ",".join(name + "=?" for name in values)
+    with db() as c:
+        cursor = c.execute("UPDATE teams SET " + assignments + " WHERE id=?", list(values.values()) + [team_id])
+        if not cursor.rowcount:
+            raise HTTPException(status_code=404, detail="Team not found.")
+    return {"updated": team_id}
+
+class TeamCreate(BaseModel):
+    name: str
+    rpm: int = Field(default=60, ge=1, le=100000)
+    budget_inr: float = Field(default=1000, gt=0)
+    budget_tokens: int = Field(default=0, ge=0)
+    routing: str = "cheapest"
+    blocked_topics: List[str] = Field(default_factory=list)
+    cache_threshold: float = Field(default=CACHE_THRESHOLD, ge=0.5, le=1)
+    cache_ttl: int = Field(default=CACHE_TTL_SECONDS, ge=1, le=86400)
+
+@router.post("/api/teams")
+def create_team(body: TeamCreate, _: Any = Depends(require_admin)):
+    if body.routing not in ("cheapest", "fastest", "best_quality"):
+        raise HTTPException(status_code=422, detail="Unsupported routing policy.")
+    raw_key = "tmt_" + secrets.token_urlsafe(32)
+    with db() as c:
+        cursor = c.execute(
+            "INSERT INTO teams(name,rpm,budget_inr,budget_tokens,routing,blocked_topics,cache_threshold,cache_ttl,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (body.name, body.rpm, body.budget_inr, body.budget_tokens, body.routing,
+             json.dumps(body.blocked_topics), body.cache_threshold, body.cache_ttl, utc_now()),
+        )
+        team_id = cursor.lastrowid
+        c.execute(
+            "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
+            (team_id, key_digest(raw_key), "initial-key", body.rpm, utc_now()),
+        )
+    return {"team_id": team_id, "api_key": raw_key}
+
+class KeyCreate(BaseModel):
+    label: str = "team-key"
+    rpm: Optional[int] = Field(default=None, ge=1, le=100000)
+
+@router.get("/api/teams/{team_id}/keys")
+def list_team_keys(team_id: int, _: Any = Depends(require_admin)):
+    with db() as c:
+        rows = c.execute(
+            "SELECT id,label,rpm,created_at FROM api_keys WHERE team_id=? ORDER BY id",
+            (team_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+@router.post("/api/teams/{team_id}/keys")
+def create_team_key(team_id: int, body: KeyCreate, _: Any = Depends(require_admin)):
+    raw_key = "tmt_" + secrets.token_urlsafe(32)
+    with db() as c:
+        team = c.execute("SELECT rpm FROM teams WHERE id=?", (team_id,)).fetchone()
+        if not team:
+            raise HTTPException(status_code=404, detail="Team not found.")
+        rpm = min(body.rpm or team["rpm"], team["rpm"])
+        cursor = c.execute(
+            "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
+            (team_id, key_digest(raw_key), body.label, rpm, utc_now()),
+        )
+    return {"id": cursor.lastrowid, "api_key": raw_key}
+
+@router.delete("/api/teams/{team_id}/keys/{key_id}")
+def revoke_team_key(team_id: int, key_id: int, _: Any = Depends(require_admin)):
+    with db() as c:
+        cursor = c.execute("DELETE FROM api_keys WHERE id=? AND team_id=?", (key_id, team_id))
+    if not cursor.rowcount:
+        raise HTTPException(status_code=404, detail="API key not found.")
+    return {"revoked": key_id}
+
+class PromptRequest(BaseModel):
+    template: str
+
+@router.post("/api/prompts/{name}")
+def create_prompt(name: str, prompt: PromptRequest, _: Any = Depends(require_admin)):
+    if not name.strip() or len(name) > 100:
+        raise HTTPException(status_code=422, detail="Prompt name must be 1-100 characters.")
+    with db() as c:
+        version = c.execute("SELECT COALESCE(MAX(version),0)+1 FROM prompts WHERE name=?", (name,)).fetchone()[0]
+        c.execute(
+            "INSERT INTO prompts(name,version,template,created_at) VALUES(?,?,?,?)",
+            (name, version, prompt.template, utc_now()),
+        )
+    return {"name": name, "version": version}
+
+@router.get("/api/prompts/{name}")
+def list_prompts(name: str, _: Any = Depends(require_admin)):
+    with db() as c:
+        return [dict(row) for row in c.execute(
+            "SELECT p.name,p.version,p.template,p.created_at,CASE WHEN a.version=p.version THEN 1 ELSE 0 END AS active "
+            "FROM prompts p LEFT JOIN active_prompts a ON a.name=p.name WHERE p.name=? ORDER BY p.version",
+            (name,),
+        )]
+
+@router.post("/api/prompts/{name}/{version}/promote")
+def promote_prompt(name: str, version: int, _: Any = Depends(require_admin)):
+    with db() as c:
+        if not c.execute("SELECT 1 FROM prompts WHERE name=? AND version=?", (name, version)).fetchone():
+            raise HTTPException(status_code=404, detail="Unknown prompt version.")
+        c.execute("INSERT OR REPLACE INTO active_prompts(name,version) VALUES(?,?)", (name, version))
+    return {"name": name, "version": version, "promoted": True}
+
+class EvalCase(BaseModel):
+    prompt: str
+    expected: str
+
+
+class EvalDatasetRequest(BaseModel):
+    cases: List[EvalCase]
+
+
+@router.put("/api/eval/datasets/{name}")
+def save_eval_dataset(name: str, dataset: EvalDatasetRequest, _: Any = Depends(require_admin)):
+    if not name.strip() or len(name) > 100 or not dataset.cases:
+        raise HTTPException(status_code=422, detail="Dataset name and at least one case are required.")
+    with db() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO eval_datasets(name,cases,updated_at) VALUES(?,?,?)",
+            (name, json.dumps([case.dict() for case in dataset.cases]), utc_now()),
+        )
+    return {"name": name, "cases": len(dataset.cases)}
+
+
+@router.get("/api/eval/datasets/{name}")
+def get_eval_dataset(name: str, _: Any = Depends(require_admin)):
+    with db() as c:
+        row = c.execute("SELECT cases,updated_at FROM eval_datasets WHERE name=?", (name,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Evaluation dataset not found.")
+    return {"name": name, "cases": json.loads(row["cases"]), "updated_at": row["updated_at"]}
+
+
+class EvalRun(BaseModel):
+    cases: List[EvalCase] = Field(default_factory=list)
+    dataset: Optional[str] = None
+    models: List[str]
+    versions: List[int]
+    name: str
+
+async def run_eval(ident: int, run: EvalRun):
+    try:
+        cases = run.cases
+        if run.dataset:
+            with db() as c:
+                dataset = c.execute(
+                    "SELECT cases FROM eval_datasets WHERE name=?", (run.dataset,)
+                ).fetchone()
+            if not dataset:
+                raise ValueError("Evaluation dataset not found: " + run.dataset)
+            cases = [EvalCase(**case) for case in json.loads(dataset["cases"])]
+        with db() as c:
+            templates = {
+                row["version"]: row["template"]
+                for row in c.execute("SELECT version,template FROM prompts WHERE name=?", (run.name,))
+            }
+        results = []
+        for version in run.versions:
+            if version not in templates:
+                raise ValueError("Unknown prompt version " + str(version))
+            for model in run.models:
+                if model not in PROVIDERS:
+                    raise ValueError("Provider is not configured: " + model)
+                for case in cases:
+                    prompt = redact_text(case.prompt)
+                    system = templates[version].replace("{input}", prompt)
+                    payload = {"model": "auto", "messages": [{"role": "system", "content": system},
+                                                              {"role": "user", "content": prompt}]}
+                    started = time.monotonic()
+                    response, client = await call_provider(model, payload)
+                    try:
+                        if response.status_code >= 400:
+                            raise RuntimeError("Provider returned HTTP " + str(response.status_code))
+                        data = response.json()
+                        answer = data["choices"][0]["message"].get("content") or ""
+                        usage = data.get("usage") or {}
+                        results.append({
+                            "version": version, "provider": model,
+                            "correct": case.expected.casefold() in answer.casefold(),
+                            "latency_ms": round((time.monotonic() - started) * 1000, 2),
+                            "cost_inr": round(provider_cost(model, usage), 8),
+                            "usage": usage,
+                        })
+                    finally:
+                        await response.aclose()
+                        await client.aclose()
+        with db() as c:
+            c.execute("UPDATE eval_runs SET status='completed',result=? WHERE id=?",
+                      (json.dumps(results), ident))
+    except Exception as error:
+        with db() as c:
+            c.execute("UPDATE eval_runs SET status='failed',error=? WHERE id=?",
+                      (str(error)[:500], ident))
+
+@router.post("/api/evals")
+async def evaluate(run: EvalRun, _: Any = Depends(require_admin)):
+    if (not run.cases and not run.dataset) or not run.models or not run.versions:
+        raise HTTPException(status_code=422, detail="Provide cases or a dataset, models, and prompt versions.")
+    if run.cases and run.dataset:
+        raise HTTPException(status_code=422, detail="Use either inline cases or a saved dataset, not both.")
+    if len(run.models) < 2:
+        raise HTTPException(status_code=422, detail="An evaluation requires at least two models.")
+    with db() as c:
+        cursor = c.execute(
+            "INSERT INTO eval_runs(name,status,result,created_at) VALUES(?,'queued','[]',?)",
+            (run.name, utc_now()),
+        )
+        ident = cursor.lastrowid
+    eval_tasks[ident] = asyncio.create_task(run_eval(ident, run))
+    return {"id": ident, "status": "queued"}
+
+@router.get("/api/evals/{ident}")
+def eval_result(ident: int, _: Any = Depends(require_admin)):
+    with db() as c:
+        row = c.execute("SELECT id,name,status,result,error,created_at FROM eval_runs WHERE id=?", (ident,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Evaluation not found.")
+    return {**dict(row), "result": json.loads(row["result"])}

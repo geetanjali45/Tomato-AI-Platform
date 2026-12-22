@@ -1,0 +1,105 @@
+# Tomato AI Platform
+
+An OpenAI-compatible multi-provider gateway and lightweight control plane for Tomato product teams. The gateway redacts PII before provider calls, applies team budgets/rate limits, retries and fails over across configured providers, and writes request metadata to an asynchronous trace queue.
+
+## Project structure
+
+- `app.py` — FastAPI composition, lifecycle hooks, and gateway entry route.
+- `tomato_ai/config.py` — provider adapters and environment-backed settings.
+- `tomato_ai/storage.py` — SQLite schema and connection lifecycle.
+- `tomato_ai/security.py` — key authentication, PII scrubbing, blocked topics, and cache vectors.
+- `tomato_ai/providers.py` — provider calls, route ranking, circuit breaker, retries, and budget settlement.
+- `tomato_ai/cache.py` / `tomato_ai/telemetry.py` — team-isolated cache and asynchronous trace persistence.
+- `tomato_ai/gateway.py` — OpenAI-compatible request orchestration and streaming.
+- `tomato_ai/control_plane.py` — teams, keys, prompts, evals, and admin metrics APIs.
+- `tomato_ai/reference_agent.py` — refund agent and mock order lookup tool.
+- `tomato_ai/dashboard.py` — embedded admin UI.
+
+## Run locally
+
+Requirements: Python 3.9+.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+```
+
+Set at least one real provider key and an admin token in `.env`; local startup loads it automatically. The `.env` file is ignored by Git. In deployments, configure these values using the host's secret manager.
+
+```powershell
+$env:GROQ_API_KEY = "..."
+$env:OPENAI_API_KEY = "..."
+$env:TOMATO_ADMIN_TOKEN = "use-a-long-random-secret"
+$env:TOMATO_EVAL_HOOKS_ENABLED = "true"
+uvicorn app:app --host 0.0.0.0 --port 8000
+```
+
+Open `http://localhost:8000`. Configure at least two provider secrets for provider fallback and chaos tests. Provider keys are read from the process environment; only configured providers are advertised by `/api/eval/providers`.
+
+## API quick start
+
+Create a team/key using the explicitly enabled evaluation hook:
+
+```powershell
+$team = Invoke-RestMethod -Method Post http://localhost:8000/api/eval/team `
+  -ContentType "application/json" -Body '{"rpm":60,"budget_inr":100,"blocked_topics":[]}'
+$key = $team.api_key
+```
+
+OpenAI-compatible chat request (set `stream` to `true` for SSE; tools are passed through):
+
+```powershell
+$headers = @{ Authorization = "Bearer $key"; "Content-Type" = "application/json" }
+$body = '{"model":"auto","messages":[{"role":"user","content":"Where is order T1001?"}]}'
+Invoke-RestMethod -Method Post http://localhost:8000/v1/chat/completions -Headers $headers -Body $body
+```
+
+For live prompt updates, promote a version through the admin API and reference it in a chat request; the gateway inserts the active rendered template without a redeploy:
+
+```json
+{
+  "model": "auto",
+  "tomato_prompt": {"name": "refund-resolution", "variables": {"input": "Where is order T1001?"}},
+  "messages": [{"role": "user", "content": "Where is order T1001?"}]
+}
+```
+
+Save reusable eval cases with `PUT /api/eval/datasets/{name}`, then submit `/api/evals` with `{"name":"refund-resolution","dataset":"refund-cases","versions":[1,2],"models":["groq","openai"]}`. The run is asynchronous; poll `/api/evals/{id}` for accuracy, latency, usage, and cost results.
+
+Chaos test: send `X-Tomato-Chaos: fail-provider=<name>` where `<name>` is returned by `/api/eval/providers`. The gateway skips that provider for that request and tries the team's remaining route candidates.
+
+The admin UI and `/api/teams`, `/api/prompts`, `/api/evals`, `/api/metrics`, and `/api/traces` require `Authorization: Bearer <TOMATO_ADMIN_TOKEN>`. The refund agent is at `POST /api/refund-agent`; pass a team API key in Authorization. It uses `lookup_order` on the mock orders `T1001` and `T1002`, then sends tool results back through the gateway.
+
+## Deployment
+
+For a native Python host, set the build command to `pip install -r requirements.txt` and the start command to `uvicorn app:app --host 0.0.0.0 --port $PORT`; the host builds and runs the service, so users need no Docker setup. Set `TOMATO_DB_PATH` to a writable persistent-volume path, and configure `TOMATO_ADMIN_TOKEN` and provider secrets in the host's secret manager. Set `TOMATO_EVAL_HOOKS_ENABLED=true` only on the evaluation deployment that needs the required test hook. Use `/healthz` for health checks. SQLite is single-instance storage; use one app instance and persistent storage. Do not mount or copy another project's `.env` into this project.
+
+The included [Dockerfile](./Dockerfile) is optional for hosts that prefer container builds.
+
+## Feature status
+
+| Requirement | Status |
+|---|---|
+| OpenAI-style chat, SSE streaming, tools | Implemented; depends on provider compatibility |
+| Team keys, `auto` policy routing, retries, breaker, chaos skip | Implemented; failover requires 2+ configured providers |
+| Per-key RPM, team INR/token budgets, provider usage accounting | Implemented; costs use configurable published-price estimates |
+| Team-isolated vector cache with TTL/threshold | Implemented using normalized local feature embeddings; tools and streams bypass cache |
+| PII redaction, blocked topics, JSON Schema repair attempt | Implemented |
+| Prompt versioning/promotion and background cross-model evals | Implemented; eval model calls need 2+ configured providers |
+| Async trace persistence and latency/spend dashboard | Implemented; SQLite and in-process queue/breaker are single-instance |
+| Refund resolution agent and mock order tool | Implemented through the gateway |
+| Live public deployment | Requires a connected hosting account, provider secrets, and persistent storage |
+
+## Test logins and secrets
+
+There are no committed default logins. Create a team key with the evaluation hook or the authenticated admin UI. Keep the one-time returned key private. Never use keys from an unrelated project's environment as Tomato deployment credentials.
+
+## AI usage log
+
+AI assistance was used to implement and review the gateway, control-plane APIs, dashboard, deployment configuration, and documentation. No third-party service was given source code or credentials. Provider calls are made only by the running gateway using secrets supplied by its operator.
+
+## Important limitations
+
+The local vectorizer is a sparse feature embedding rather than a hosted neural embedding model; conservative similarity thresholds and strict team/model/request-option isolation reduce cache risk. Circuit state and trace queue are process-local. SQLite is intended for a single instance. Configure two independent provider credentials and persistent storage before claiming production failover or multi-instance scaling.

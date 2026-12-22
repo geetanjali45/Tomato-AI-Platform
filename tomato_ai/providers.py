@@ -1,0 +1,120 @@
+import asyncio
+import json
+import os
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+import httpx
+
+from .config import MAX_RETRIES, PROVIDERS, PROVIDER_SPECS, PROVIDER_TIMEOUT, USD_TO_INR
+from .storage import db
+
+circuits: Dict[str, Dict[str, Any]] = {}
+provider_locks: Dict[str, asyncio.Lock] = {}
+
+def reserve_budget(
+    team: Dict[str, Any], ranked: List[str], payload: Dict[str, Any], input_estimate: int
+) -> Optional[Tuple[int, float]]:
+    output_limit = int(
+        payload.get("max_tokens") or payload.get("max_completion_tokens") or 512
+    )
+    reserved_tokens = input_estimate + output_limit
+    input_price = max(PROVIDERS[name]["input_price"] for name in ranked)
+    output_price = max(PROVIDERS[name]["output_price"] for name in ranked)
+    reserved_cost = (
+        input_estimate * input_price + output_limit * output_price
+    ) * USD_TO_INR / 1_000_000
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute(
+            "SELECT used_inr,used_tokens FROM teams WHERE id=?", (team["id"],)
+        ).fetchone()
+        if not row:
+            return None
+        if float(row["used_inr"]) + reserved_cost > float(team["budget_inr"]):
+            return None
+        token_cap = int(team["budget_tokens"])
+        if token_cap and int(row["used_tokens"]) + reserved_tokens > token_cap:
+            return None
+        c.execute(
+            "UPDATE teams SET used_inr=used_inr+?,used_tokens=used_tokens+? WHERE id=?",
+            (reserved_cost, reserved_tokens, team["id"]),
+        )
+    return reserved_tokens, reserved_cost
+
+def settle_budget(
+    team_id: int, reservation: Tuple[int, float], tokens: int, cost: float
+):
+    reserved_tokens, reserved_cost = reservation
+    with db() as c:
+        c.execute(
+            """UPDATE teams SET used_tokens=MAX(0,used_tokens-?)+?,
+               used_inr=MAX(0,used_inr-?)+? WHERE id=?""",
+            (reserved_tokens, tokens, reserved_cost, cost, team_id),
+        )
+
+def estimate_tokens(payload: Dict[str, Any]) -> int:
+    return max(1, len(json.dumps(payload, ensure_ascii=False)) // 4)
+
+def ranked_providers(policy: str) -> List[str]:
+    names = list(PROVIDERS)
+    if policy == "fastest":
+        return sorted(names, key=lambda name: PROVIDERS[name]["speed"])
+    if policy == "best_quality":
+        quality = {"openai": 5, "openrouter": 5, "deepseek": 4, "groq": 4, "together": 4, "cerebras": 3}
+        return sorted(names, key=lambda name: (-quality.get(name, 1), PROVIDERS[name]["speed"]))
+    return sorted(
+        names,
+        key=lambda name: PROVIDERS[name]["input_price"] + PROVIDERS[name]["output_price"],
+    )
+
+async def circuit_allows(provider: str) -> bool:
+    lock = provider_locks.setdefault(provider, asyncio.Lock())
+    async with lock:
+        state = circuits.setdefault(provider, {"failures": 0, "opened_until": 0.0, "probe": False})
+        if state["opened_until"] > time.monotonic():
+            return False
+        if state["opened_until"]:
+            if state["probe"]:
+                return False
+            state["probe"] = True
+        return True
+
+async def circuit_result(provider: str, success: bool):
+    lock = provider_locks.setdefault(provider, asyncio.Lock())
+    async with lock:
+        state = circuits.setdefault(provider, {"failures": 0, "opened_until": 0.0, "probe": False})
+        if success:
+            state.update(failures=0, opened_until=0.0, probe=False)
+        else:
+            state["failures"] += 1
+            state["probe"] = False
+            if state["failures"] >= 3:
+                state["opened_until"] = time.monotonic() + 15.0
+
+def provider_cost(provider: str, usage: Dict[str, Any]) -> float:
+    prompt = int(usage.get("prompt_tokens", 0) or 0)
+    completion = int(usage.get("completion_tokens", 0) or 0)
+    cfg = PROVIDERS[provider]
+    return (prompt * cfg["input_price"] + completion * cfg["output_price"]) * USD_TO_INR / 1_000_000
+
+async def call_provider(provider: str, payload: Dict[str, Any]) -> Tuple[httpx.Response, httpx.AsyncClient]:
+    cfg = PROVIDERS[provider]
+    client = httpx.AsyncClient(timeout=httpx.Timeout(PROVIDER_TIMEOUT, connect=8.0))
+    headers = {"Authorization": "Bearer " + cfg["key"], "Content-Type": "application/json"}
+    request_payload = dict(payload)
+    requested_model = str(request_payload.get("model", "auto"))
+    spec = PROVIDER_SPECS[provider]
+    default_model = os.getenv("TOMATO_" + provider.upper() + "_MODEL", spec[2])
+    known_models = {name for name in PROVIDERS}
+    known_models.update(config["model"] for config in PROVIDERS.values())
+    request_payload["model"] = default_model if requested_model == "auto" or requested_model not in known_models else requested_model
+    try:
+        request = client.build_request(
+            "POST", cfg["url"] + "/chat/completions", json=request_payload, headers=headers
+        )
+        response = await client.send(request, stream=bool(request_payload.get("stream")))
+        return response, client
+    except Exception:
+        await client.aclose()
+        raise
