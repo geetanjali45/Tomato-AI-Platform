@@ -90,9 +90,16 @@ function setPublicAppAccess(enabled){
  document.body.classList.toggle('public-demo',publicAppAccess);
  document.body.classList.toggle('admin-authenticated',Boolean(adminToken));
  $('adminAccess').textContent=adminToken?'Admin sign out':'Admin sign in';
- $('adminAccess').classList.remove('hidden');
+ $('adminAccess').classList.toggle('hidden',publicAppAccess);
  $('publicAccessModeNote').classList.toggle('hidden',!publicAppAccess);
  $('publicAccessModeNote').textContent=publicAppAccess?'Public application access is enabled by TOMATO_PUBLIC_APP_ACCESS=true. Team, key, prompt and evaluation operations are available; global emergency controls remain admin-only.':'';
+ const hasMcpAccess=publicAppAccess||Boolean(adminToken);
+ $('mcpAccessBadge').textContent=publicAppAccess?'PUBLIC APP ACCESS':adminToken?'ADMIN AUTHENTICATED':'ADMIN SIGN-IN REQUIRED';
+ $('mcpAccessNote').textContent=publicAppAccess
+  ?'Both read-only MCP tools are available anonymously under TOMATO_PUBLIC_APP_ACCESS.'
+  :adminToken?'MCP tools use the signed-in admin session.':'Sign in with the admin token to run MCP tools while public app access is disabled.';
+ $('mcpSpendButton').disabled=!hasMcpAccess;
+ $('mcpSummaryButton').disabled=!hasMcpAccess;
  $('teams-section').querySelector('th:last-child').textContent='Manage';
  $('promptRegistryNote').textContent=publicAppAccess?'Create and promote prompt versions, and run evaluations across configured providers. Global emergency controls remain admin-only.':'Version prompts, promote them instantly, and compare versions across configured providers.';
  $('promptVersionsTitle').textContent='Versions, diff & promotion';
@@ -218,6 +225,23 @@ function renderShadowReport(data){
  const summary=`<p>${state}</p><p>${Number(data.comparisons_24h)} comparisons · mean similarity ${data.mean_similarity===null?'—':Number(data.mean_similarity).toFixed(4)} · shadow spend ₹${Number(data.shadow_spend_inr_24h).toFixed(5)} (24h)</p>`;
  const rows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>₹${Number(item.cost_inr).toFixed(5)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:'<p>No shadow comparisons recorded.</p>';
  $('shadowReport').innerHTML=summary+rows
+}
+async function callMcpTool(name){
+ const buttons=[$('mcpSpendButton'),$('mcpSummaryButton')];
+ buttons.forEach(button=>button.disabled=true);
+ $('mcpResult').textContent='Calling read-only MCP tool…';
+ try{
+  const request={jsonrpc:'2.0',id:Date.now(),method:'tools/call',params:{name,arguments:{}}};
+  const data=await responseData(await api('/mcp',{method:'POST',body:JSON.stringify(request)}));
+  if(data.error)throw new Error(data.error.message||'MCP request failed.');
+  const text=data.result?.content?.find(item=>item.type==='text')?.text||JSON.stringify(data.result);
+  try{$('mcpResult').textContent=JSON.stringify(JSON.parse(text),null,2)}
+  catch(error){$('mcpResult').textContent=text}
+ }catch(error){$('mcpResult').textContent=`MCP request failed: ${error.message}`}
+ finally{
+  const enabled=publicAppAccess||Boolean(adminToken);
+  buttons.forEach(button=>button.disabled=!enabled)
+ }
 }
 function renderTraces(traces){
  if(!traces.length){traceRecords.clear();$('traceRows').innerHTML='<tr><td colspan="9" class="muted">No traces yet. Run the refund agent or call the gateway to populate this view.</td></tr>';return}
@@ -480,6 +504,7 @@ function getCommandCatalog(){
   {label:'Trace explorer',detail:'Request metadata',action:()=>jumpToSection('traces-section')},
   {label:'Refund sandbox',detail:'Run the reference agent',action:()=>jumpToSection('agent-section')},
   {label:'Providers and routing',detail:'Configured provider names',action:()=>jumpToSection('providers-section')},
+  {label:'MCP platform tools',detail:'Yesterday spend and 24-hour summary',action:()=>jumpToSection('mcp-section')},
  ];
  teamsData.forEach(team=>commands.push({
    label:`Manage keys and quotas · ${team.name}`,
@@ -616,6 +641,8 @@ $('adminAccess').addEventListener('click',()=>{
  $('adminLoginStatus').textContent='';$('adminTokenInput').value='';$('adminLoginDialog').showModal();$('adminTokenInput').focus()
 });
 $('adminLoginForm').addEventListener('submit',signInAdmin);
+$('mcpSpendButton').addEventListener('click',()=>callMcpTool('tomato_top_spending_team'));
+$('mcpSummaryButton').addEventListener('click',()=>callMcpTool('tomato_platform_summary'));
 $('adminLoginCancel').addEventListener('click',()=>$('adminLoginDialog').close());
 $('adminLoginDialog').addEventListener('cancel',event=>{
  if(!publicAppAccessConfigured)event.preventDefault()
@@ -683,7 +710,7 @@ if('IntersectionObserver' in window){
    if(entry.isIntersecting)document.querySelectorAll('.primary-nav a').forEach(link=>link.classList.toggle('active',link.hash===`#${entry.target.id}`))
   })
  },{rootMargin:'-15% 0px -70% 0px'});
- ['overview','teams-section','prompts-section','traces-section','agent-section','providers-section'].forEach(id=>sectionObserver.observe($(id)))
+ ['overview','teams-section','prompts-section','traces-section','agent-section','providers-section','mcp-section'].forEach(id=>sectionObserver.observe($(id)))
 }
 if(publicAppAccessConfigured){
  setPublicAppAccess(true);refresh();loadPrompts()
