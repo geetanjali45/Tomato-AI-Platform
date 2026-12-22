@@ -50,6 +50,7 @@ def health():
         "configured_providers": list(PROVIDERS),
         "database_backend": "postgresql" if DATABASE_URL else "sqlite",
         "database_schema": DB_SCHEMA if DATABASE_URL else None,
+        "single_instance_fast_path": SINGLE_INSTANCE_FAST_PATH,
     }
 
 
