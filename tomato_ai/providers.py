@@ -103,6 +103,9 @@ async def call_provider(provider: str, payload: Dict[str, Any]) -> Tuple[httpx.R
     cfg = PROVIDERS[provider]
     client = httpx.AsyncClient(timeout=httpx.Timeout(PROVIDER_TIMEOUT, connect=8.0))
     headers = {"Authorization": "Bearer " + cfg["key"], "Content-Type": "application/json"}
+    if provider == "openrouter":
+        headers["HTTP-Referer"] = cfg["http_referer"]
+        headers["X-Title"] = cfg["app_name"]
     request_payload = dict(payload)
     requested_model = str(request_payload.get("model", "auto"))
     configured_model = cfg["model"]

@@ -30,7 +30,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Set at least one real provider key and an admin token in `.env`; local startup loads it automatically. The `.env` file is ignored by Git. In deployments, configure these values using the host's secret manager.
+Set at least one real provider key and an admin token in `.env`; local startup loads it automatically. The `.env` file is ignored by Git. For the OpenRouter free route, paste your key into `OPENROUTER_API_KEY` in this root `.env` file. The default model is `openrouter/free`; free routes are accounted at zero provider cost. In deployments, configure secrets using the host's secret manager instead of committing them.
 Set `TOMATO_ENVIRONMENT` to `development`, `staging`, or `production` to label the dashboard and apply the matching environment warning color. It defaults to `production` on Render and `development` elsewhere.
 
 ```powershell
@@ -62,6 +62,8 @@ $headers = @{ Authorization = "Bearer $key"; "Content-Type" = "application/json"
 $body = '{"model":"auto","messages":[{"role":"user","content":"Where is order T1001?"}]}'
 Invoke-RestMethod -Method Post http://localhost:8000/v1/chat/completions -Headers $headers -Body $body
 ```
+
+On Render, open the service's **Environment** page and add `OPENROUTER_API_KEY` with your `sk-...` key. Keep `TOMATO_OPENROUTER_MODEL=openrouter/free`; Render will use the key after the environment change is applied. Never put the key in source code or paste it into chat.
 
 For live prompt updates, promote a version through the admin API and reference it in a chat request; the gateway inserts the active rendered template without a redeploy:
 
