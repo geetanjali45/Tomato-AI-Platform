@@ -8,6 +8,11 @@ let agentApiKey='';
 let revealKey='';
 let pendingRevocation=null;
 let traceRecords=new Map();
+const dirtyForms=new Set();
+const dirtySnapshots=new Map();
+let commandItems=[];
+let visibleCommands=[];
+let activeCommandIndex=0;
 async function responseData(response){
  const text=await response.text();let data={};
  if(text){try{data=JSON.parse(text)}catch(error){throw new Error(`Server returned invalid JSON (HTTP ${response.status}).`)}}
@@ -16,6 +21,54 @@ async function responseData(response){
 }
 function setMessage(id,message,kind=''){
  const element=$(id);element.textContent=message;element.classList.toggle('status-error',kind==='error');element.classList.toggle('status-ok',kind==='ok')
+}
+function formValue(name){
+ if(name==='team')return Array.from($('teamSettingsFields').querySelectorAll('input,select,textarea')).map(field=>[field.id,field.value]);
+ if(name==='prompt')return {name:$('promptName').value,template:$('template').value};
+ if(name==='dataset')return {name:$('evalDatasetName').value,cases:readEvalCases()};
+ throw new Error(`Unknown editable form: ${name}`);
+}
+function setFormSnapshot(name){
+ dirtySnapshots.set(name,JSON.stringify(formValue(name)));dirtyForms.delete(name);renderUnsavedBar()
+}
+function updateFormDirtyState(name){
+ const snapshot=dirtySnapshots.get(name);
+ if(snapshot===undefined)return;
+ if(JSON.stringify(formValue(name))===snapshot)dirtyForms.delete(name);else dirtyForms.add(name);
+ renderUnsavedBar()
+}
+function markDirtyFromTarget(target){
+ if(target.closest('#teamSettingsFields'))updateFormDirtyState('team');
+ else if(target.closest('#promptEditor'))updateFormDirtyState('prompt');
+ else if(target.id==='evalDatasetName'||target.closest('#evalCaseRows'))updateFormDirtyState('dataset')
+}
+function renderUnsavedBar(){
+ const names={team:'team settings',prompt:'prompt version',dataset:'evaluation dataset'};
+ const dirtyNames=Array.from(dirtyForms).map(name=>names[name]);
+ const teamBarVisible=$('teamManager').open&&dirtyNames.length>0;
+ $('unsavedBar').classList.toggle('hidden',dirtyNames.length===0||teamBarVisible);
+ $('unsavedSummary').textContent=dirtyNames.join(' · ');
+ $('teamUnsavedBar').classList.toggle('hidden',!teamBarVisible);
+ $('teamUnsavedSummary').textContent=dirtyNames.join(' · ');
+}
+function restoreFormSnapshot(name){
+ const snapshot=dirtySnapshots.get(name);if(snapshot===undefined)return;
+ const value=JSON.parse(snapshot);
+ if(name==='team')value.forEach(([id,current])=>{if($(id))$(id).value=current});
+ else if(name==='prompt'){$('promptName').value=value.name;$('template').value=value.template}
+ else if(name==='dataset'){$('evalDatasetName').value=value.name;$('evalCaseRows').replaceChildren();value.cases.forEach(item=>addEvalCase(item.prompt,item.expected))}
+}
+function discardDirtyChanges(){
+ Array.from(dirtyForms).forEach(restoreFormSnapshot);dirtyForms.clear();renderUnsavedBar()
+}
+async function saveDirtyChanges(){
+ const saves={team:saveTeamSettings,prompt:createPrompt,dataset:saveEvalDataset};
+ for(const name of ['team','prompt','dataset']){
+  if(dirtyForms.has(name)&&!(await saves[name]()))return
+ }
+}
+function clearMetricLoading(){
+ document.querySelectorAll('#overview .card.is-loading').forEach(card=>card.classList.remove('is-loading'))
 }
 function setAgentKey(key,teamId){
  agentApiKey=key;$('runAgentButton').disabled=!key;
@@ -65,7 +118,7 @@ async function refresh(){
  try{
   const [providerResponse,metricResponse,teamResponse]=await Promise.all([fetch('/api/eval/providers'),api('/api/metrics'),api('/api/teams')]);
   const providerData=await responseData(providerResponse),metrics=await responseData(metricResponse),teams=await responseData(teamResponse);
-  renderProviders(providerData);renderTeams(teams);
+  clearMetricLoading();renderProviders(providerData);renderTeams(teams);
   $('requests').textContent=Number(metrics.requests_24h).toLocaleString();
   $('p50').textContent=(metrics.p50_ms===null?'—':metrics.p50_ms)+' ms';
   $('p95').textContent=(metrics.p95_ms===null?'—':metrics.p95_ms)+' ms';
@@ -74,10 +127,17 @@ async function refresh(){
   $('cacheRate').textContent=(Number(metrics.cache_hit_rate)*100).toFixed(1)+'%';
   $('traceDrops').textContent=Number(metrics.trace_queue_drops).toLocaleString();
   setMessage('status','');await loadTraces()
- }catch(error){setMessage('status',error.message,'error')}
+ }catch(error){
+  clearMetricLoading();setMessage('status',error.message,'error');
+  if($('teams').textContent.includes('Loading teams'))$('teams').innerHTML='<tr><td colspan="4" class="muted">Team data could not be loaded. Use Refresh after the service recovers.</td></tr>';
+  if($('traceRows').textContent.includes('Loading traces'))loadTraces()
+ }
 }
 function parseTopics(value){return value.split(',').map(topic=>topic.trim()).filter(Boolean)}
-function openTeamProvision(){if(!$('teamProvisionDialog').open)$('teamProvisionDialog').showModal();$('teamName').focus()}
+function openTeamProvision(){
+ if(dirtyForms.has('team')){setMessage('teamStatus','Save or discard team edits before provisioning another team.','error');return}
+ if(!$('teamProvisionDialog').open)$('teamProvisionDialog').showModal();$('teamName').focus()
+}
 function closeTeamProvision(){$('teamProvisionDialog').close()}
 function showKeyReveal(key,description){
  revealKey=key;$('revealKeyValue').value=key;$('revealKeyValue').type='password';
@@ -100,30 +160,38 @@ async function createTeam(nameOverride=''){
   const body={name:nameOverride||$('teamName').value.trim(),rpm:Number($('rpm').value),budget_inr:Number($('budget').value),budget_tokens:Number($('tokenBudget').value),routing:$('routing').value,blocked_topics:parseTopics($('blockedTopics').value),cache_threshold:Number($('cacheThreshold').value),cache_ttl:Number($('cacheTtl').value)};
   const data=await responseData(await api('/api/teams',{method:'POST',body:JSON.stringify(body)}));
   setMessage('newKey',`Team #${data.team_id} created; save the key from the one-time reveal dialog.`,'ok');
-  closeTeamProvision();setAgentKey(data.api_key,data.team_id);await refresh();await openTeamManager(data.team_id,false);
+  closeTeamProvision();setAgentKey(data.api_key,data.team_id);await refresh();await openTeamManager(data.team_id);
   showKeyReveal(data.api_key,`Team #${data.team_id} API key. Copy it now; it cannot be retrieved again.`);
   setMessage('teamStatus','Team created. Key linked to the refund agent.','ok');return data
  }catch(error){openTeamProvision();setMessage('newKey',error.message,'error');return null}
 }
 async function createAgentTeam(){await createTeam(`refund-demo-${Date.now()}`)}
-function closeTeamManager(){$('teamManager').classList.add('hidden');selectedTeamId=null}
-async function openTeamManager(id,scroll=true){
+function closeTeamManager(){
+ if(dirtyForms.has('team')){setMessage('teamStatus','Save or discard team edits before closing this drawer.','error');return}
+ $('teamManager').close();selectedTeamId=null
+}
+async function openTeamManager(id){
+ id=Number(id);
+ if(dirtyForms.has('team')){
+  setMessage('teamStatus','Save or discard current team edits before switching teams.','error');return
+ }
  const team=teamsData.find(item=>Number(item.id)===Number(id));if(!team){setMessage('status','Team data is stale; refresh and try again.','error');return}
  selectedTeamId=Number(id);$('teamManagerTitle').textContent=`${team.name} · #${team.id}`;
  $('editTeamName').value=team.name;$('editRpm').value=team.rpm;$('editBudget').value=team.budget_inr;$('editTokenBudget').value=team.budget_tokens;
  $('editRouting').value=team.routing;$('editCacheThreshold').value=team.cache_threshold;$('editCacheTtl').value=team.cache_ttl;
  let topics=[];try{topics=JSON.parse(team.blocked_topics||'[]')}catch(error){setMessage('teamStatus','Stored blocked-topic policy is invalid.','error')}
  $('editBlockedTopics').value=Array.isArray(topics)?topics.join(', '):'';
- $('teamManager').classList.remove('hidden');
- await loadTeamKeys(selectedTeamId);if(scroll)$('teamManager').scrollIntoView({behavior:'smooth',block:'center'})
+ setFormSnapshot('team');
+ if(!$('teamManager').open)$('teamManager').showModal();
+ await loadTeamKeys(selectedTeamId)
 }
 async function saveTeamSettings(){
- if(!selectedTeamId)return;
+ if(!selectedTeamId)return false;
  try{
   const body={name:$('editTeamName').value.trim(),rpm:Number($('editRpm').value),budget_inr:Number($('editBudget').value),budget_tokens:Number($('editTokenBudget').value),routing:$('editRouting').value,cache_threshold:Number($('editCacheThreshold').value),cache_ttl:Number($('editCacheTtl').value),blocked_topics:parseTopics($('editBlockedTopics').value)};
   await responseData(await api(`/api/teams/${selectedTeamId}`,{method:'PATCH',body:JSON.stringify(body)}));
-  setMessage('teamStatus','Team limits and policy saved.','ok');await refresh();await openTeamManager(selectedTeamId,false)
- }catch(error){setMessage('teamStatus',error.message,'error')}
+  setFormSnapshot('team');setMessage('teamStatus','Team limits and policy saved.','ok');await refresh();await openTeamManager(selectedTeamId);return true
+ }catch(error){setMessage('teamStatus',error.message,'error');return false}
 }
 async function loadTeamKeys(id){
  try{
@@ -159,8 +227,8 @@ async function revokeTeamKey(){
 async function createPrompt(){
  try{
   const name=$('promptName').value.trim();const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name),{method:'POST',body:JSON.stringify({template:$('template').value})}));
-  $('promoteName').value=name;setMessage('promptStatus',`Saved version ${data.version}.`,'ok');await loadPrompts()
- }catch(error){setMessage('promptStatus',error.message,'error')}
+  $('promoteName').value=name;setFormSnapshot('prompt');setMessage('promptStatus',`Saved version ${data.version}.`,'ok');await loadPrompts();return true
+ }catch(error){setMessage('promptStatus',error.message,'error');return false}
 }
 async function loadPrompts(){
  try{
@@ -176,8 +244,8 @@ async function saveEvalDataset(){
  try{
   const name=$('evalDatasetName').value.trim(),cases=collectEvalCases();
   const data=await responseData(await api('/api/eval/datasets/'+encodeURIComponent(name),{method:'PUT',body:JSON.stringify({cases})}));
-  setMessage('evalStatus',`Saved dataset "${data.name}" with ${data.cases} case(s).`,'ok')
- }catch(error){setMessage('evalStatus',error.message,'error')}
+  setFormSnapshot('dataset');setMessage('evalStatus',`Saved dataset "${data.name}" with ${data.cases} case(s).`,'ok');return true
+ }catch(error){setMessage('evalStatus',error.message,'error');return false}
 }
 function addEvalCase(prompt='',expected=''){
  const row=document.createElement('tr');
@@ -185,15 +253,21 @@ function addEvalCase(prompt='',expected=''){
  const promptInput=document.createElement('textarea');promptInput.rows=2;promptInput.value=prompt;promptInput.setAttribute('aria-label','Evaluation prompt');
  const expectedInput=document.createElement('input');expectedInput.value=expected;expectedInput.setAttribute('aria-label','Expected answer');
  const removeButton=document.createElement('button');removeButton.type='button';removeButton.className='remove-case';removeButton.textContent='Remove';
- removeButton.addEventListener('click',()=>row.remove());
+ removeButton.addEventListener('click',()=>{row.remove();updateFormDirtyState('dataset')});
  promptCell.append(promptInput);expectedCell.append(expectedInput);actionCell.append(removeButton);
- row.append(promptCell,expectedCell,actionCell);$('evalCaseRows').append(row)
+ row.append(promptCell,expectedCell,actionCell);$('evalCaseRows').append(row);updateFormDirtyState('dataset')
+}
+function readEvalCases(){
+ return Array.from($('evalCaseRows').querySelectorAll('tr')).map(row=>({
+  prompt:row.querySelector('textarea').value,
+  expected:row.querySelector('input').value,
+ }))
 }
 function collectEvalCases(){
- const rows=Array.from($('evalCaseRows').querySelectorAll('tr'));
+ const rows=readEvalCases();
  if(!rows.length)throw new Error('Add at least one evaluation case.');
- return rows.map((row,index)=>{
-  const prompt=row.querySelector('textarea').value.trim(),expected=row.querySelector('input').value.trim();
+ return rows.map((item,index)=>{
+  const prompt=item.prompt.trim(),expected=item.expected.trim();
   if(!prompt||!expected)throw new Error(`Complete both fields for evaluation case ${index+1}.`);
   return {prompt,expected}
  })
@@ -225,6 +299,72 @@ function renderEvalResults(results){
  const rows=Object.values(groups).map(group=>`<tr><td>v${Number(group.version)}</td><td>${escapeHtml(group.provider)}</td><td>${(100*group.correct/group.cases).toFixed(0)}%</td><td>${(group.latency/group.cases).toFixed(0)} ms</td><td>₹${group.cost.toFixed(5)}</td><td>${group.cases}</td></tr>`).join('');
  $('evalResult').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Version</th><th>Provider</th><th>Accuracy</th><th>Avg latency</th><th>Cost</th><th>Cases</th></tr></thead><tbody>${rows||'<tr><td colspan="6">No evaluation results.</td></tr>'}</tbody></table></div>`
 }
+function jumpToSection(id){
+ const section=$(id);if(!section)return;
+ location.hash=id;section.scrollIntoView({behavior:'smooth',block:'start'});closeNavigation()
+}
+function getCommandCatalog(){
+ const commands=[
+  {label:'Overview',detail:'Dashboard metrics',action:()=>jumpToSection('overview')},
+  {label:'Teams, budgets, and keys',detail:'Open team directory',action:()=>jumpToSection('teams-section')},
+  {label:'Prompts and versions',detail:'Prompt registry',action:()=>jumpToSection('prompts-section')},
+  {label:'Evaluation datasets',detail:$('evalDatasetName').value||'Create or edit dataset',action:()=>jumpToSection('prompts-section')},
+  {label:'Trace explorer',detail:'Request metadata',action:()=>jumpToSection('traces-section')},
+  {label:'Refund sandbox',detail:'Run the reference agent',action:()=>jumpToSection('agent-section')},
+  {label:'Providers and routing',detail:'Configured provider names',action:()=>jumpToSection('providers-section')},
+ ];
+ teamsData.forEach(team=>commands.push({
+  label:`Manage keys and quotas · ${team.name}`,
+  detail:`Team #${Number(team.id)} · ${team.routing}`,
+  action:()=>openTeamManager(team.id),
+ }));
+ configuredProviders.forEach(provider=>commands.push({
+  label:`Provider · ${provider}`,detail:'Configured route',action:()=>jumpToSection('providers-section'),
+ }));
+ Array.from(traceRecords.values()).slice(0,40).forEach(trace=>commands.push({
+  label:`Trace · ${trace.id}`,
+  detail:`${trace.provider||'unknown provider'} · ${trace.route||'auto'}`,
+  action:()=>openTraceDetails(trace),
+ }));
+ return commands
+}
+function selectCommand(index){
+ if(!visibleCommands.length)return;
+ activeCommandIndex=(index+visibleCommands.length)%visibleCommands.length;
+ $('commandResults').querySelectorAll('.command-option').forEach((item,itemIndex)=>{
+  const active=itemIndex===activeCommandIndex;item.setAttribute('aria-selected',String(active));
+  if(active){$('commandSearch').setAttribute('aria-activedescendant',item.id);item.scrollIntoView({block:'nearest'})}
+ })
+}
+function executeCommand(index){
+ const command=visibleCommands[index];if(!command)return;
+ $('commandPalette').close();setTimeout(command.action,0)
+}
+function renderCommandResults(){
+ const query=$('commandSearch').value.trim().toLowerCase();
+ commandItems=getCommandCatalog();
+ visibleCommands=commandItems.filter(item=>(item.label+' '+item.detail).toLowerCase().includes(query));
+ activeCommandIndex=0;
+ const results=$('commandResults');results.replaceChildren();$('commandSearch').removeAttribute('aria-activedescendant');
+ if(!visibleCommands.length){const empty=document.createElement('p');empty.className='command-empty';empty.textContent='No matching teams, prompts, traces, or providers.';results.append(empty);return}
+ visibleCommands.forEach((command,index)=>{
+  const button=document.createElement('button');button.type='button';button.className='command-option';button.id=`command-option-${index}`;
+  button.setAttribute('role','option');button.setAttribute('aria-selected',String(index===0));
+  const label=document.createElement('span');label.className='command-option-label';label.textContent=command.label;
+  const detail=document.createElement('span');detail.className='command-option-detail';detail.textContent=command.detail;
+  button.append(label,detail);button.addEventListener('mouseenter',()=>selectCommand(index));button.addEventListener('click',()=>executeCommand(index));results.append(button)
+ });
+ $('commandSearch').setAttribute('aria-activedescendant','command-option-0')
+}
+function openCommandPalette(){
+ $('commandSearch').value='';renderCommandResults();
+ if(!$('commandPalette').open)$('commandPalette').showModal();
+ $('commandSearch').focus()
+}
+function toggleDensity(){
+ const density=document.body.dataset.density==='compact'?'comfortable':'compact';
+ document.body.dataset.density=density;$('densityToggle').textContent=density==='compact'?'Comfortable rows':'Compact rows'
+}
 function toggleNavigation(){
  const open=!$('sidebar').classList.contains('open');
  $('sidebar').classList.toggle('open',open);$('sidebarBackdrop').classList.toggle('open',open);
@@ -248,6 +388,44 @@ async function askAgent(){
  finally{$('runAgentButton').disabled=!agentApiKey}
 }
 document.querySelectorAll('.primary-nav a').forEach(link=>link.addEventListener('click',closeNavigation));
+$('environmentBadge').textContent=({production:'PROD',staging:'STAGING',development:'DEV'})[document.body.dataset.environment];
+$('environmentBadge').title=document.body.dataset.environment==='production'
+ ?'Production environment: changes affect live traffic.'
+ :`${document.body.dataset.environment} environment.`;
+$('environmentBadge').setAttribute('aria-label',`${document.body.dataset.environment} environment`);
+document.body.dataset.density='comfortable';$('densityToggle').textContent='Compact rows';
+setFormSnapshot('prompt');
+$('commandPaletteOpen').addEventListener('click',openCommandPalette);
+$('commandPaletteClose').addEventListener('click',()=>$('commandPalette').close());
+$('commandPalette').addEventListener('close',()=>$('commandPaletteOpen').focus());
+$('commandSearch').addEventListener('input',renderCommandResults);
+$('commandSearch').addEventListener('keydown',event=>{
+ if(event.key==='ArrowDown'){event.preventDefault();selectCommand(activeCommandIndex+1)}
+ else if(event.key==='ArrowUp'){event.preventDefault();selectCommand(activeCommandIndex-1)}
+ else if(event.key==='Enter'){event.preventDefault();executeCommand(activeCommandIndex)}
+});
+$('densityToggle').addEventListener('click',toggleDensity);
+$('discardChanges').addEventListener('click',discardDirtyChanges);
+$('saveChanges').addEventListener('click',saveDirtyChanges);
+$('teamDiscardChanges').addEventListener('click',discardDirtyChanges);
+$('teamSaveChanges').addEventListener('click',saveDirtyChanges);
+document.addEventListener('input',event=>markDirtyFromTarget(event.target));
+document.addEventListener('change',event=>markDirtyFromTarget(event.target));
+window.addEventListener('beforeunload',event=>{
+ if(!dirtyForms.size)return;
+ event.preventDefault();event.returnValue=''
+});
+$('teamManager').addEventListener('cancel',event=>{
+ if(dirtyForms.has('team')){event.preventDefault();setMessage('teamStatus','Save or discard team edits before closing this drawer.','error')}
+});
+$('teamManager').addEventListener('close',()=>{selectedTeamId=null});
+document.addEventListener('keydown',event=>{
+ if(event.key==='Escape'&&$('commandPalette').open){event.preventDefault();$('commandPalette').close();return}
+ if(event.key==='Escape'&&$('sidebar').classList.contains('open')){event.preventDefault();closeNavigation();return}
+ if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
+  event.preventDefault();if($('commandPalette').open)$('commandPalette').close();else openCommandPalette()
+ }
+});
 $('keySavedCheckbox').addEventListener('change',()=>{$('keyDoneButton').disabled=!$('keySavedCheckbox').checked});
 $('keyDoneButton').addEventListener('click',finishKeyReveal);
 $('toggleRevealButton').addEventListener('click',()=>{
@@ -263,6 +441,7 @@ $('revokeDialog').addEventListener('close',()=>{pendingRevocation=null;$('revoke
 $('closeTraceDrawer').addEventListener('click',()=>$('traceDrawer').close());
 $('navToggle').addEventListener('keydown',event=>{if(event.key==='Escape')closeNavigation()});
 addEvalCase('Where is order T1001?','delivered');
+setFormSnapshot('dataset');
 if('IntersectionObserver' in window){
  const sectionObserver=new IntersectionObserver(entries=>{
   entries.forEach(entry=>{

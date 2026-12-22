@@ -17,6 +17,8 @@ An OpenAI-compatible multi-provider gateway and lightweight control plane for To
 - `tomato_ai/templates/dashboard.html` — dashboard structure.
 - `tomato_ai/static/dashboard.css` and `dashboard.js` — modular dashboard styling and interactions.
 
+The dashboard includes responsive navigation, a `Ctrl/Cmd+K` command palette, compact row density, loading and empty states, side drawers, and save/discard protection for editable forms.
+
 ## Run locally
 
 Requirements: Python 3.9+.
@@ -29,12 +31,14 @@ Copy-Item .env.example .env
 ```
 
 Set at least one real provider key and an admin token in `.env`; local startup loads it automatically. The `.env` file is ignored by Git. In deployments, configure these values using the host's secret manager.
+Set `TOMATO_ENVIRONMENT` to `development`, `staging`, or `production` to label the dashboard and apply the matching environment warning color. It defaults to `production` on Render and `development` elsewhere.
 
 ```powershell
 $env:GROQ_API_KEY = "..."
 $env:OPENAI_API_KEY = "..."
 $env:TOMATO_ADMIN_TOKEN = "use-a-long-random-secret"
 $env:TOMATO_EVAL_HOOKS_ENABLED = "true"
+$env:TOMATO_ENVIRONMENT = "development"
 uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 

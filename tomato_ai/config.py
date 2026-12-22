@@ -44,6 +44,15 @@ EVAL_HOOKS_ENABLED = os.getenv("TOMATO_EVAL_HOOKS_ENABLED", "false").lower() in 
 
 ADMIN_TOKEN = os.getenv("TOMATO_ADMIN_TOKEN", "")
 
+_environment = os.getenv("TOMATO_ENVIRONMENT")
+ENVIRONMENT = (
+    _environment.strip().lower()
+    if _environment is not None
+    else "production" if os.getenv("RENDER", "").lower() == "true" else "development"
+)
+if ENVIRONMENT not in {"production", "staging", "development"}:
+    raise ValueError("TOMATO_ENVIRONMENT must be production, staging, or development.")
+
 PROVIDER_TIMEOUT = float(os.getenv("TOMATO_PROVIDER_TIMEOUT_SECONDS", "35"))
 
 MAX_RETRIES = max(1, int(os.getenv("TOMATO_PROVIDER_RETRIES", "2")))
