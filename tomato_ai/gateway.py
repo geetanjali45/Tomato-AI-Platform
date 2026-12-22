@@ -21,6 +21,25 @@ from .telemetry import enqueue_trace
 from .security import utc_now
 from .storage import run_write
 
+
+def gateway_timing_headers(
+    started: float, gateway_started: float, provider_elapsed: float
+) -> Dict[str, str]:
+    overhead_ms = max(0.0, (time.monotonic() - started - provider_elapsed) * 1000)
+    route_setup_ms = min(
+        overhead_ms, max(0.0, (gateway_started - started) * 1000)
+    )
+    gateway_ms = max(0.0, overhead_ms - route_setup_ms)
+    return {
+        "X-Tomato-Gateway-Overhead-Ms": f"{overhead_ms:.2f}",
+        "Server-Timing": (
+            f"route_setup;dur={route_setup_ms:.2f}, "
+            f"gateway;dur={gateway_ms:.2f}, "
+            f"provider;dur={provider_elapsed * 1000:.2f}"
+        ),
+    }
+
+
 async def repair_json_output(
     provider: str, payload: Dict[str, Any], response_data: Dict[str, Any], schema: Dict[str, Any]
 ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], float]:
@@ -108,6 +127,7 @@ async def gateway_completion(
 ):
     trace_id = str(uuid.uuid4())
     started = request_started if request_started is not None else time.monotonic()
+    gateway_started = time.monotonic()
     route = str(payload.get("model", "auto"))
     reservation = None
     selected = None
@@ -336,7 +356,7 @@ async def gateway_completion(
             relay(), media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
                      "X-Request-Id": trace_id, "X-Tomato-Provider": selected,
-                     "X-Tomato-Gateway-Overhead-Ms": f"{max(0.0, (time.monotonic() - started - provider_elapsed) * 1000):.2f}"},
+                     **gateway_timing_headers(started, gateway_started, provider_elapsed)},
         )
 
     try:
@@ -371,9 +391,7 @@ async def gateway_completion(
             headers={
                 "X-Request-Id": trace_id,
                 "X-Tomato-Provider": selected,
-                "X-Tomato-Gateway-Overhead-Ms": (
-                    f"{max(0.0, (time.monotonic() - started - provider_elapsed) * 1000):.2f}"
-                ),
+                **gateway_timing_headers(started, gateway_started, provider_elapsed),
             },
         )
     except (ValueError, KeyError, TypeError):
