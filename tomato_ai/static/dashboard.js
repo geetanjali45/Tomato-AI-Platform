@@ -77,6 +77,7 @@ function setAgentKey(key,teamId){
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
+ if($('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
  $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">Health check pending</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
 }
 async function checkProviderHealth(){
@@ -116,9 +117,9 @@ function renderTraces(traces){
  if(!traces.length){traceRecords.clear();$('traceRows').innerHTML='<tr><td colspan="9" class="muted">No traces yet. Run the refund agent or call the gateway to populate this view.</td></tr>';return}
  traceRecords=new Map(traces.map(trace=>[String(trace.id),trace]));
  $('traceRows').innerHTML=traces.map(trace=>{
-  const result=trace.error?`<span class="trace-error">${escapeHtml(trace.error)}</span>`:`<span class="trace-ok">${trace.cache_hit?'Cache hit':trace.fallback?'Fallback':'Success'}</span>`;
-  const flags=[trace.cache_hit?'cache':'',trace.fallback?'fallback':''].filter(Boolean).join(' · ');
-  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td>${escapeHtml(trace.provider||'—')}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>₹${Number(trace.cost_inr).toFixed(5)}</td><td>${Number(trace.latency_ms).toFixed(0)} ms</td><td>${result}${flags?`<span class="subline">${escapeHtml(flags)}</span>`:''}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
+  const errorLabels={blocked_topic:'Blocked by policy',rate_limit_exceeded:'Rate limited',budget_exceeded:'Budget exceeded',token_budget_exceeded:'Token budget exceeded',provider_unavailable:'Provider unavailable'};
+  const result=trace.error?`<span class="trace-error">${escapeHtml(errorLabels[trace.error]||trace.error.replace(/_/g,' '))}</span>`:`<span class="trace-ok">${trace.cache_hit?'Cached':trace.fallback?'Fallback OK':'OK'}</span>`;
+  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td>${escapeHtml(trace.provider||'—')}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>₹${Number(trace.cost_inr).toFixed(5)}</td><td>${Number(trace.latency_ms).toFixed(0)} ms</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
  }).join('')
  document.querySelectorAll('.trace-open').forEach(button=>button.addEventListener('click',()=>openTraceDetails(traceRecords.get(button.dataset.traceId))))
 }

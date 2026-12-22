@@ -17,7 +17,7 @@ An OpenAI-compatible multi-provider gateway and lightweight control plane for To
 - `tomato_ai/templates/dashboard.html` — dashboard structure.
 - `tomato_ai/static/dashboard.css` and `dashboard.js` — modular dashboard styling and interactions.
 
-The dashboard includes responsive navigation, a `Ctrl/Cmd+K` command palette, compact row density, loading and empty states, side drawers, and save/discard protection for editable forms. Provider status uses a bounded authenticated `GET /models` probe and reports API reachability separately from the gateway's in-memory circuit state. A default active `refund-resolution` prompt v1 is seeded on first initialization; subsequent versions remain immutable and can be promoted through the dashboard.
+The dashboard includes responsive navigation, a `Ctrl/Cmd+K` command palette, compact row density, loading and empty states, side drawers, and save/discard protection for editable forms. Provider status uses a bounded authenticated `GET /models` probe and reports API reachability separately from the gateway's in-memory circuit state. Initialization seeds `refund-resolution` v1 as active, v2 as an unpromoted candidate, and a `refund-smoke` dataset; existing prompt versions and active promotions are preserved.
 
 ## Run locally
 
@@ -30,7 +30,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Set at least one real provider key and an admin token in `.env`; local startup loads it automatically. The `.env` file is ignored by Git. For the OpenRouter free route, paste your key into `OPENROUTER_API_KEY` in this root `.env` file. The default model is `openrouter/free`; free routes are accounted at zero provider cost. In deployments, configure secrets using the host's secret manager instead of committing them.
+Set at least one real provider key and an admin token in `.env`; local startup loads it automatically. The `.env` file is ignored by Git. For the OpenRouter free route, paste your key into `OPENROUTER_API_KEY` in this root `.env` file. The default model is `openrouter/free`; free routes are accounted at zero provider cost. For durable PostgreSQL storage, set `TOMATO_DATABASE_URL` to a Postgres connection URL; `SUPABASE_DATABASE_URL` is also accepted. The app creates/uses the isolated `tomato_ai` schema by default (`TOMATO_DB_SCHEMA` can change it). For a restricted DB role, pre-create the schema, grant that role `USAGE` and `CREATE` on it, and set `TOMATO_DB_CREATE_SCHEMA=false`. Do not point Tomato at an Aegis database using an owner/service-role credential; use a separate Supabase project or a restricted database role/schema.
 Set `TOMATO_ENVIRONMENT` to `development`, `staging`, or `production` to label the dashboard and apply the matching environment warning color. It defaults to `production` on Render and `development` elsewhere.
 
 ```powershell
@@ -83,7 +83,7 @@ The dashboard at `/` is temporarily open through Feb 28, 2027 (IST) for the publ
 
 ## Deployment
 
-For a native Python host, set the build command to `pip install -r requirements.txt` and the start command to `uvicorn app:app --host 0.0.0.0 --port $PORT`; the host builds and runs the service, so users need no Docker setup. Set `TOMATO_DB_PATH` to a writable persistent-volume path, and configure `TOMATO_ADMIN_TOKEN` and provider secrets in the host's secret manager. Set `TOMATO_EVAL_HOOKS_ENABLED=true` only on the evaluation deployment that needs the required test hook. Use `/healthz` for health checks. SQLite is single-instance storage; use one app instance and persistent storage. Do not mount or copy another project's `.env` into this project.
+For a native Python host, set the build command to `pip install -r requirements.txt` and the start command to `uvicorn app:app --host 0.0.0.0 --port $PORT`; the host builds and runs the service, so users need no Docker setup. For a Render Free deployment, use a persistent external PostgreSQL database by setting `TOMATO_DATABASE_URL` in the service's **Environment** settings. Render Free does not support persistent disks; SQLite fallback remains ephemeral there. Supabase URLs can be supplied as `TOMATO_DATABASE_URL` (recommended) or `SUPABASE_DATABASE_URL`. For least privilege, use a separate project or a restricted Tomato-only role/schema; never use an Aegis owner/service-role credential. With a pre-created restricted schema, set `TOMATO_DB_CREATE_SCHEMA=false`; the role needs `USAGE` and `CREATE` on that schema. Do not expose the database URL in chat, logs, or source control. For other hosts without PostgreSQL, set `TOMATO_DB_PATH` to a writable persistent-volume path. Configure `TOMATO_ADMIN_TOKEN` and provider secrets in the host's secret manager. Set `TOMATO_EVAL_HOOKS_ENABLED=true` only on the evaluation deployment that needs the required test hook. Use `/healthz` for health checks. SQLite is single-instance storage; the trace queue and circuit breakers remain process-local. Do not mount or copy another project's `.env` into this project.
 
 The included [Dockerfile](./Dockerfile) is optional for hosts that prefer container builds.
 
@@ -96,7 +96,7 @@ The included [Dockerfile](./Dockerfile) is optional for hosts that prefer contai
 | Per-key RPM, team INR/token budgets, provider usage accounting | Implemented; costs use configurable published-price estimates |
 | Team-isolated vector cache with TTL/threshold | Implemented using normalized local feature embeddings; tools and streams bypass cache |
 | PII redaction, blocked topics, JSON Schema repair attempt | Implemented |
-| Prompt versioning/promotion and background cross-model evals | Implemented; eval model calls need 2+ configured providers |
+| Prompt versioning/promotion and background cross-model evals | Implemented; seeded v1/v2 and refund-smoke dataset; eval model calls need 2+ configured providers |
 | Async trace persistence and latency/spend dashboard | Implemented; SQLite and in-process queue/breaker are single-instance |
 | Refund resolution agent and mock order tool | Implemented through the gateway |
 | Live public deployment | Requires a connected hosting account, provider secrets, and persistent storage |
@@ -111,4 +111,4 @@ AI assistance was used to implement and review the gateway, control-plane APIs, 
 
 ## Important limitations
 
-The local vectorizer is a sparse feature embedding rather than a hosted neural embedding model; conservative similarity thresholds and strict team/model/request-option isolation reduce cache risk. Circuit state and trace queue are process-local. SQLite is intended for a single instance. Configure two independent provider credentials and persistent storage before claiming production failover or multi-instance scaling.
+The local vectorizer is a sparse feature embedding rather than a hosted neural embedding model; conservative similarity thresholds and strict team/model/request-option isolation reduce cache risk. Circuit state and trace queue are process-local. SQLite is intended for a single instance; configure `TOMATO_DATABASE_URL` for durable Postgres state across Render Free deploys. Configure two independent provider credentials before claiming production failover.

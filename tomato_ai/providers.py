@@ -5,8 +5,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from .config import MAX_RETRIES, PROVIDERS, PROVIDER_TIMEOUT, USD_TO_INR
-from .storage import db
+from .config import DATABASE_URL, MAX_RETRIES, PROVIDERS, PROVIDER_TIMEOUT, USD_TO_INR
+from .storage import begin_write, db
 
 circuits: Dict[str, Dict[str, Any]] = {}
 provider_locks: Dict[str, asyncio.Lock] = {}
@@ -26,9 +26,11 @@ def reserve_budget(
         (input_estimate * input_price + output_limit * output_price) * attempts
     ) * USD_TO_INR / 1_000_000
     with db() as c:
-        c.execute("BEGIN IMMEDIATE")
+        begin_write(c)
         row = c.execute(
-            "SELECT used_inr,used_tokens FROM teams WHERE id=?", (team["id"],)
+            "SELECT used_inr,used_tokens FROM teams WHERE id=?"
+            + (" FOR UPDATE" if DATABASE_URL else ""),
+            (team["id"],),
         ).fetchone()
         if not row:
             return None
@@ -48,11 +50,18 @@ def settle_budget(
 ):
     reserved_tokens, reserved_cost = reservation
     with db() as c:
-        c.execute(
-            """UPDATE teams SET used_tokens=MAX(0,used_tokens-?)+?,
-               used_inr=MAX(0,used_inr-?)+? WHERE id=?""",
-            (reserved_tokens, tokens, reserved_cost, cost, team_id),
-        )
+        if DATABASE_URL:
+            c.execute(
+                """UPDATE teams SET used_tokens=GREATEST(0,used_tokens-%s)+%s,
+                   used_inr=GREATEST(0,used_inr-%s)+%s WHERE id=%s""",
+                (reserved_tokens, tokens, reserved_cost, cost, team_id),
+            )
+        else:
+            c.execute(
+                """UPDATE teams SET used_tokens=MAX(0,used_tokens-?)+?,
+                   used_inr=MAX(0,used_inr-?)+? WHERE id=?""",
+                (reserved_tokens, tokens, reserved_cost, cost, team_id),
+            )
 
 def estimate_tokens(payload: Dict[str, Any]) -> int:
     return max(1, len(json.dumps(payload, ensure_ascii=False)) // 4)

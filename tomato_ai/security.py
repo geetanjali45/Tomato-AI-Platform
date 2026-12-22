@@ -12,8 +12,8 @@ from typing import Any, Dict, Optional
 from fastapi import Header, HTTPException
 from fastapi.responses import JSONResponse
 
-from .config import ADMIN_TOKEN
-from .storage import db
+from .config import ADMIN_TOKEN, DATABASE_URL
+from .storage import begin_write, db
 
 PUBLIC_ADMIN_ACCESS_UNTIL = datetime(2027, 2, 28, 18, 30, tzinfo=timezone.utc)
 
@@ -140,7 +140,11 @@ def get_team_key(authorization: Optional[str] = Header(default=None)):
 def check_rate_limit(team: Dict[str, Any], key_id: int):
     now = time.time()
     with db() as c:
-        c.execute("BEGIN IMMEDIATE")
+        begin_write(c)
+        if DATABASE_URL:
+            c.execute(
+                "SELECT id FROM api_keys WHERE id=? FOR UPDATE", (key_id,)
+            ).fetchone()
         c.execute("DELETE FROM rate_hits WHERE hit_at < ?", (now - 60,))
         count = c.execute("SELECT COUNT(*) FROM rate_hits WHERE key_id=?", (key_id,)).fetchone()[0]
         limit = min(int(team["rpm"]), int(team["key_rpm"]))

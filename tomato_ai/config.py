@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -42,9 +43,29 @@ for _name, _spec in PROVIDER_SPECS.items():
                 "TOMATO_OPENROUTER_APP_NAME", "Tomato AI Platform"
             )
 
-DB_PATH = Path(os.getenv("TOMATO_DB_PATH", str(Path(__file__).with_name("tomato.sqlite3"))))
+DATABASE_URL = (
+    os.getenv("TOMATO_DATABASE_URL") or os.getenv("SUPABASE_DATABASE_URL") or ""
+).strip()
+DB_SCHEMA = os.getenv("TOMATO_DB_SCHEMA", "tomato_ai").strip()
+if not re.fullmatch(r"[a-z_][a-z0-9_]*", DB_SCHEMA):
+    raise ValueError("TOMATO_DB_SCHEMA must be a lowercase PostgreSQL identifier.")
+DB_CREATE_SCHEMA = os.getenv("TOMATO_DB_CREATE_SCHEMA", "true").lower() in (
+    "1", "true", "yes"
+)
 
-DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+_is_render = os.getenv("RENDER", "").lower() == "true"
+_default_db_path = (
+    Path("/var/data/tomato.sqlite3")
+    if _is_render
+    else Path(__file__).with_name("tomato.sqlite3")
+)
+_configured_db_path = os.getenv("TOMATO_DB_PATH")
+DB_PATH = Path(_configured_db_path) if _configured_db_path else _default_db_path
+if _is_render and not DB_PATH.is_absolute():
+    DB_PATH = Path("/var/data") / DB_PATH
+
+if not DATABASE_URL:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 USD_TO_INR = float(os.getenv("TOMATO_USD_TO_INR", "83.0"))
 

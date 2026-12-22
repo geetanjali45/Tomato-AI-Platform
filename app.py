@@ -5,7 +5,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from typing import Any, Dict
 
-from tomato_ai.config import PROVIDERS
+from tomato_ai.config import DATABASE_URL, DB_SCHEMA, PROVIDERS
 from tomato_ai.control_plane import router as control_plane_router
 from tomato_ai.dashboard import DASHBOARD_HTML
 from tomato_ai.gateway import gateway_completion
@@ -35,7 +35,12 @@ def dashboard():
 
 @app.get("/healthz")
 def health():
-    return {"status": "ok", "configured_providers": list(PROVIDERS)}
+    return {
+        "status": "ok",
+        "configured_providers": list(PROVIDERS),
+        "database_backend": "postgresql" if DATABASE_URL else "sqlite",
+        "database_schema": DB_SCHEMA if DATABASE_URL else None,
+    }
 
 
 @app.post("/v1/chat/completions")

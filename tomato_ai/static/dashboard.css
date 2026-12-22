@@ -97,6 +97,8 @@ main{width:min(1500px,100%);max-width:1500px;margin:0 auto;padding:26px 30px 60p
 .inline-status{overflow-wrap:anywhere}
 .table-wrap{border-color:var(--line)}
 .trace-table{min-width:900px}
+.trace-table td:nth-child(1),.trace-table td:nth-child(5),.trace-table td:nth-child(6),.trace-table td:nth-child(7){white-space:nowrap}
+.trace-ok{white-space:nowrap}
 .trace-open{padding:6px 9px;background:#171d2a;border-color:#333c52;color:#cdd5e5;font-size:11px;box-shadow:none}
 .trace-open:hover{border-color:var(--violet)}
 .trace-error{display:inline-block;max-width:260px;overflow-wrap:anywhere}
