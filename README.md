@@ -13,7 +13,9 @@ An OpenAI-compatible multi-provider gateway and lightweight control plane for To
 - `tomato_ai/gateway.py` — OpenAI-compatible request orchestration and streaming.
 - `tomato_ai/control_plane.py` — teams, keys, prompts, evals, and admin metrics APIs.
 - `tomato_ai/reference_agent.py` — refund agent and mock order lookup tool.
-- `tomato_ai/dashboard.py` — embedded admin UI.
+- `tomato_ai/dashboard.py` — dashboard template loader.
+- `tomato_ai/templates/dashboard.html` — dashboard structure.
+- `tomato_ai/static/dashboard.css` and `dashboard.js` — modular dashboard styling and interactions.
 
 ## Run locally
 

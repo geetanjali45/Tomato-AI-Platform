@@ -1,5 +1,8 @@
+from pathlib import Path
+
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from typing import Any, Dict
 
 from tomato_ai.config import PROVIDERS
@@ -13,6 +16,11 @@ from tomato_ai.storage import db, init_db
 from tomato_ai.telemetry import start_trace_worker, stop_trace_worker
 
 app = FastAPI(title="Tomato AI Gateway", version="1.0.0")
+app.mount(
+    "/static",
+    StaticFiles(directory=Path(__file__).parent / "tomato_ai" / "static"),
+    name="static",
+)
 init_db()
 app.add_event_handler("startup", start_trace_worker)
 app.add_event_handler("shutdown", stop_trace_worker)
