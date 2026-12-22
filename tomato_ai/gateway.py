@@ -8,7 +8,7 @@ import httpx
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from .cache import cache_embedding, find_cache, save_cache
-from .config import MAX_RETRIES, PROVIDERS
+from .config import MAX_RETRIES, PROVIDERS, SINGLE_INSTANCE_FAST_PATH
 from .providers import (
     call_provider, circuit_allows, circuit_result, estimate_tokens,
     provider_cost, ranked_providers, reserve_budget, settle_budget,
@@ -121,7 +121,11 @@ async def gateway_completion(
     if int(team["budget_tokens"]) and int(team["used_tokens"]) + estimate > int(team["budget_tokens"]):
         await trace_rejection(trace_id, team["id"], route, started, "token_budget_exceeded")
         return openai_error("Team token budget exceeded.", "token_budget_exceeded", 429)
-    allowed, rpm = await run_write(check_rate_limit, team, key_id)
+    allowed, rpm = (
+        check_rate_limit(team, key_id)
+        if SINGLE_INSTANCE_FAST_PATH
+        else await run_write(check_rate_limit, team, key_id)
+    )
     if not allowed:
         await trace_rejection(trace_id, team["id"], route, started, "rate_limit_exceeded")
         return JSONResponse(
@@ -197,8 +201,10 @@ async def gateway_completion(
             cached["x_tomato_cache"] = "hit"
             return JSONResponse(cached, headers={"X-Tomato-Cache": "HIT", "X-Request-Id": trace_id})
 
-    reservation = await run_write(
-        reserve_budget, team, ranked, safe_payload, estimate
+    reservation = (
+        reserve_budget(team, ranked, safe_payload, estimate)
+        if SINGLE_INSTANCE_FAST_PATH
+        else await run_write(reserve_budget, team, ranked, safe_payload, estimate)
     )
     if reservation is None:
         await trace_rejection(trace_id, team["id"], route, started, "budget_exceeded")

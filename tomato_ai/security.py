@@ -5,15 +5,25 @@ import hmac
 import json
 import math
 import re
+import threading
 import time
+from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from .config import ADMIN_TOKEN, DATABASE_URL
+from .config import ADMIN_TOKEN, DATABASE_URL, PUBLIC_DEMO_READ_ONLY, SINGLE_INSTANCE_FAST_PATH
 from .storage import begin_write, db
+
+_team_key_cache: Dict[str, Dict[str, Any]] = {}
+_team_key_locks: Dict[str, threading.Lock] = {}
+_team_key_guard = threading.Lock()
+_rate_windows: Dict[int, deque] = {}
+_rate_locks: Dict[int, threading.Lock] = {}
+_rate_guard = threading.Lock()
+
 
 def utc_now():
     return datetime.now(timezone.utc).isoformat()
@@ -47,6 +57,47 @@ def require_admin(authorization: Optional[str] = Header(default=None)):
             detail="Invalid admin credentials.",
             headers={"WWW-Authenticate": 'Basic realm="Tomato Admin", charset="UTF-8"'},
         )
+
+
+def require_public_read(
+    request: Request, authorization: Optional[str] = Header(default=None)
+):
+    if PUBLIC_DEMO_READ_ONLY and request.method == "GET":
+        return
+    require_admin(authorization)
+
+
+def invalidate_team_key_cache(team_id: Optional[int] = None, key_id: Optional[int] = None):
+    with _team_key_guard:
+        stale = [
+            digest
+            for digest, team in _team_key_cache.items()
+            if (team_id is None and key_id is None)
+            or (team_id is not None and int(team["id"]) == team_id)
+            or (key_id is not None and int(team["key_id"]) == key_id)
+        ]
+        for digest in stale:
+            _team_key_cache.pop(digest, None)
+
+
+def clear_rate_limit(key_id: Optional[int] = None):
+    with _rate_guard:
+        if key_id is None:
+            _rate_windows.clear()
+            _rate_locks.clear()
+        else:
+            _rate_windows.pop(key_id, None)
+            _rate_locks.pop(key_id, None)
+
+
+def cached_team_key(authorization: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not SINGLE_INSTANCE_FAST_PATH or not authorization or not authorization.startswith("Bearer "):
+        return None
+    digest = key_digest(authorization[7:])
+    with _team_key_guard:
+        cached = _team_key_cache.get(digest)
+    return dict(cached) if cached is not None else None
+
 
 def redact_text(value: str) -> str:
     value = re.sub(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b", "[REDACTED_PAN]", value, flags=re.I)
@@ -124,16 +175,52 @@ def get_team_key(authorization: Optional[str] = Header(default=None)):
     token = authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
     if not token:
         raise HTTPException(status_code=401, detail="Provide an API key in Authorization: Bearer <key>.")
+    digest = key_digest(token)
+    if SINGLE_INSTANCE_FAST_PATH:
+        cached = cached_team_key(authorization)
+        if cached is not None:
+            return cached
+        with _team_key_guard:
+            key_lock = _team_key_locks.setdefault(digest, threading.Lock())
+        with key_lock:
+            cached = cached_team_key(authorization)
+            if cached is not None:
+                return cached
+            with db() as c:
+                row = c.execute(
+                    "SELECT k.id AS key_id, k.rpm AS key_rpm, t.* FROM api_keys k JOIN teams t ON t.id=k.team_id WHERE k.key_hash=? AND k.active=1",
+                    (digest,),
+                ).fetchone()
+            if not row:
+                raise HTTPException(status_code=401, detail="Invalid API key.")
+            team = dict(row)
+            with _team_key_guard:
+                _team_key_cache[digest] = team
+            return dict(team)
     with db() as c:
         row = c.execute(
             "SELECT k.id AS key_id, k.rpm AS key_rpm, t.* FROM api_keys k JOIN teams t ON t.id=k.team_id WHERE k.key_hash=? AND k.active=1",
-            (key_digest(token),),
+            (digest,),
         ).fetchone()
     if not row:
         raise HTTPException(status_code=401, detail="Invalid API key.")
     return dict(row)
 
 def check_rate_limit(team: Dict[str, Any], key_id: int):
+    limit = min(int(team["rpm"]), int(team["key_rpm"]))
+    if SINGLE_INSTANCE_FAST_PATH:
+        with _rate_guard:
+            key_lock = _rate_locks.setdefault(key_id, threading.Lock())
+        with key_lock:
+            now = time.time()
+            hits = _rate_windows.setdefault(key_id, deque())
+            while hits and hits[0] <= now - 60:
+                hits.popleft()
+            if len(hits) >= limit:
+                return False, limit
+            hits.append(now)
+        return True, limit
+
     now = time.time()
     with db() as c:
         begin_write(c)
@@ -146,7 +233,6 @@ def check_rate_limit(team: Dict[str, Any], key_id: int):
             (key_id, now - 60),
         )
         count = c.execute("SELECT COUNT(*) FROM rate_hits WHERE key_id=?", (key_id,)).fetchone()[0]
-        limit = min(int(team["rpm"]), int(team["key_rpm"]))
         if count >= limit:
             return False, limit
         c.execute("INSERT INTO rate_hits(key_id,hit_at) VALUES(?,?)", (key_id, now))

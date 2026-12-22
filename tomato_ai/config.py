@@ -81,6 +81,12 @@ TRACE_QUEUE_LIMIT = int(os.getenv("TOMATO_TRACE_QUEUE_LIMIT", "10000"))
 EVAL_HOOKS_ENABLED = os.getenv("TOMATO_EVAL_HOOKS_ENABLED", "false").lower() in ("1", "true", "yes")
 
 ADMIN_TOKEN = os.getenv("TOMATO_ADMIN_TOKEN", "")
+PUBLIC_DEMO_READ_ONLY = os.getenv("TOMATO_PUBLIC_DEMO_READ_ONLY", "false").lower() in (
+    "1", "true", "yes"
+)
+SINGLE_INSTANCE_FAST_PATH = os.getenv("TOMATO_SINGLE_INSTANCE_FAST_PATH", "false").lower() in (
+    "1", "true", "yes"
+)
 GATEWAY_ENABLED_ENV = os.getenv("TOMATO_GATEWAY_ENABLED", "true").lower() in (
     "1", "true", "yes"
 )

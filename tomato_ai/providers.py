@@ -1,15 +1,25 @@
 import asyncio
 import json
 import time
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from .config import DATABASE_URL, MAX_RETRIES, PROVIDERS, PROVIDER_TIMEOUT, USD_TO_INR
+from .config import (
+    DATABASE_URL,
+    MAX_RETRIES,
+    PROVIDERS,
+    PROVIDER_TIMEOUT,
+    SINGLE_INSTANCE_FAST_PATH,
+    USD_TO_INR,
+)
 from .storage import db
 
 circuits: Dict[str, Dict[str, Any]] = {}
 provider_locks: Dict[str, asyncio.Lock] = {}
+_budget_state: Dict[int, Dict[str, float]] = {}
+_budget_state_lock = threading.Lock()
 
 def reserve_budget(
     team: Dict[str, Any], ranked: List[str], payload: Dict[str, Any], input_estimate: int
@@ -25,6 +35,35 @@ def reserve_budget(
     reserved_cost = (
         (input_estimate * input_price + output_limit * output_price) * attempts
     ) * USD_TO_INR / 1_000_000
+    if SINGLE_INSTANCE_FAST_PATH:
+        team_id = int(team["id"])
+        with _budget_state_lock:
+            state = _budget_state.setdefault(
+                team_id,
+                {
+                    "used_tokens": int(team["used_tokens"]),
+                    "used_inr": float(team["used_inr"]),
+                    "reserved_tokens": 0,
+                    "reserved_inr": 0,
+                },
+            )
+            if (
+                float(team["budget_inr"])
+                and state["used_inr"] + state["reserved_inr"] + reserved_cost
+                > float(team["budget_inr"])
+            ):
+                return None
+            token_budget = int(team["budget_tokens"])
+            if (
+                token_budget
+                and state["used_tokens"] + state["reserved_tokens"] + reserved_tokens
+                > token_budget
+            ):
+                return None
+            state["reserved_tokens"] += reserved_tokens
+            state["reserved_inr"] += reserved_cost
+        return reserved_tokens, reserved_cost
+
     with db() as c:
         cursor = c.execute(
             """UPDATE teams SET used_inr=used_inr+?,used_tokens=used_tokens+?
@@ -43,6 +82,31 @@ def settle_budget(
     team_id: int, reservation: Tuple[int, float], tokens: int, cost: float
 ):
     reserved_tokens, reserved_cost = reservation
+    if SINGLE_INSTANCE_FAST_PATH:
+        with db() as c:
+            if DATABASE_URL:
+                c.execute(
+                    "UPDATE teams SET used_tokens=used_tokens+%s,used_inr=used_inr+%s WHERE id=%s",
+                    (tokens, cost, team_id),
+                )
+            else:
+                c.execute(
+                    "UPDATE teams SET used_tokens=used_tokens+?,used_inr=used_inr+? WHERE id=?",
+                    (tokens, cost, team_id),
+                )
+        with _budget_state_lock:
+            state = _budget_state.get(team_id)
+            if state is not None:
+                state["reserved_tokens"] = max(
+                    0, state["reserved_tokens"] - reserved_tokens
+                )
+                state["reserved_inr"] = max(
+                    0, state["reserved_inr"] - reserved_cost
+                )
+                state["used_tokens"] += tokens
+                state["used_inr"] += cost
+        return
+
     with db() as c:
         if DATABASE_URL:
             c.execute(

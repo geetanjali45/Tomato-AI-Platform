@@ -3,6 +3,7 @@ const escapeHtml=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<'
 async function api(url,opts={}){return fetch(url,{...opts,credentials:'same-origin',headers:{'Content-Type':'application/json',...(opts.headers||{})}})}
 let configuredProviders=[];
 let teamsData=[];
+let publicDemo=false;
 let selectedTeamId=null;
 let agentApiKey='';
 let revealKey='';
@@ -74,14 +75,27 @@ function clearMetricLoading(){
 function setAgentKey(key,teamId){
  agentApiKey=key;$('runAgentButton').disabled=!key;
  const state=$('agentKeyState');state.classList.toggle('ready',Boolean(key));
- state.querySelector('span').textContent=key?`Connected to team #${teamId}; key remains in this browser session.`:'No team key linked yet.'
+ state.querySelector('span').textContent=key?(publicDemo?'Connected to a temporary evaluation team; key remains in this browser session.':`Connected to team #${teamId}; key remains in this browser session.`):'No team key linked yet.'
+}
+function setPublicDemoMode(enabled){
+ publicDemo=Boolean(enabled);
+ document.body.classList.remove('access-pending');
+ document.body.classList.toggle('public-demo',publicDemo);
+ $('publicDemoBanner').classList.toggle('hidden',!publicDemo);
+ $('teams-section').querySelector('th:last-child').textContent=publicDemo?'Access':'Manage';
+ $('promptRegistryNote').textContent=publicDemo?'Inspect active prompt versions and aggregate evaluation activity. Templates, datasets, and evaluation controls remain private.':'Version prompts, promote them instantly, and compare versions across configured providers.';
+ $('promptVersionsTitle').textContent=publicDemo?'Prompt versions · read-only':'Versions & promotion';
+ $('promoteName').readOnly=publicDemo;
+ $('providerHealthNote').textContent=publicDemo?'Live provider probes are disabled in the public demo. Provider credentials remain private.':'Health checks make a bounded authenticated GET to each provider’s models endpoint. They confirm API reachability and credentials, not model-generation quality. Provider API keys belong in the deployment secret manager, not this dashboard.';
+ if(publicDemo&&!agentApiKey)$('agentResult').textContent='Create a temporary evaluation team to enable the reference agent. Its key stays in this browser session and is sent only to the Tomato gateway.';
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
  if($('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
- $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">Health check pending</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
+ $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">${publicDemo?'Health probe restricted to admins':'Health check pending'}</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
 }
 function renderSystemStatus(data){
+ setPublicDemoMode(data.read_only);
  $('gatewayState').textContent=data.enabled?'GATEWAY ENABLED':data.environment_allows?'GATEWAY PAUSED':'FORCED OFF BY ENV';
  $('gatewayState').classList.toggle('status-error',!data.enabled);
  $('activeKeyCount').textContent=`${Number(data.active_api_keys).toLocaleString()} active API keys`;
@@ -161,14 +175,15 @@ async function checkProviderHealth(){
 }
 function renderTeams(teams){
  teamsData=teams;
- if(!teams.length){$('teams').innerHTML='<tr><td colspan="4" class="muted">No teams yet. Create one to provision a key.</td></tr>';return}
+ if(!teams.length){$('teams').innerHTML=`<tr><td colspan="4" class="muted">${publicDemo?'No teams are available.':'No teams yet. Create one to provision a key.'}</td></tr>`;return}
  $('teams').innerHTML=teams.map(team=>{
   const id=Number(team.id),tokenLimit=Number(team.budget_tokens)>0?Number(team.budget_tokens).toLocaleString():'Unlimited';
   const spendPercent=Math.max(0,Math.min(100,Math.round(Number(team.used_inr)/Number(team.budget_inr)*100)));
   const tokenPercent=Number(team.budget_tokens)>0?Math.max(0,Math.min(100,Math.round(Number(team.used_tokens)/Number(team.budget_tokens)*100))):0;
   const spendState=spendPercent>=95?'danger':spendPercent>=80?'warning':'';
   const tokenState=tokenPercent>=95?'danger':tokenPercent>=80?'warning':'';
-  return `<tr><td><span class="team-name">${escapeHtml(team.name)}</span><span class="subline">Team #${id} · ${Number(team.rpm)} req/min</span></td><td>${escapeHtml(team.routing)}</td><td><div class="usage-stack"><span>₹${Number(team.used_inr).toFixed(2)} / ₹${Number(team.budget_inr).toFixed(2)}</span><div class="budget-track ${spendState}" role="progressbar" aria-label="INR budget usage" aria-valuenow="${spendPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${spendPercent}%"></i></div><span class="subline">${Number(team.used_tokens).toLocaleString()} / ${tokenLimit} tokens</span>${Number(team.budget_tokens)>0?`<div class="budget-track ${tokenState}" role="progressbar" aria-label="Token budget usage" aria-valuenow="${tokenPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${tokenPercent}%"></i></div>`:''}</div></td><td><button class="secondary" onclick="openTeamManager(${id})">Manage</button></td></tr>`
+  const action=publicDemo?'<span class="muted">Read only</span>':`<button class="secondary" onclick="openTeamManager(${id})">Manage</button>`;
+  return `<tr><td><span class="team-name">${escapeHtml(team.name)}</span><span class="subline">Team #${id} · ${Number(team.rpm)} req/min</span></td><td>${escapeHtml(team.routing)}</td><td><div class="usage-stack"><span>₹${Number(team.used_inr).toFixed(2)} / ₹${Number(team.budget_inr).toFixed(2)}</span><div class="budget-track ${spendState}" role="progressbar" aria-label="INR budget usage" aria-valuenow="${spendPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${spendPercent}%"></i></div><span class="subline">${Number(team.used_tokens).toLocaleString()} / ${tokenLimit} tokens</span>${Number(team.budget_tokens)>0?`<div class="budget-track ${tokenState}" role="progressbar" aria-label="Token budget usage" aria-valuenow="${tokenPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${tokenPercent}%"></i></div>`:''}</div></td><td>${action}</td></tr>`
  }).join('')
 }
 function renderTraces(traces){
@@ -198,9 +213,11 @@ async function refresh(){
  try{
   const [providerResponse,metricResponse,teamResponse,systemResponse]=await Promise.all([fetch('/api/eval/providers'),api('/api/metrics'),api('/api/teams'),api('/api/system/status')]);
   const providerData=await responseData(providerResponse),metrics=await responseData(metricResponse),teams=await responseData(teamResponse),system=await responseData(systemResponse);
+  setPublicDemoMode(system.read_only);
+  await loadPrompts();
   clearMetricLoading();renderProviders(providerData);renderTeams(teams);
   renderSystemStatus(system);
-  checkProviderHealth();
+  if(!publicDemo)checkProviderHealth();
   $('requests').textContent=Number(metrics.requests_24h).toLocaleString();
   $('p50').textContent=(metrics.p50_ms===null?'—':metrics.p50_ms)+' ms';
   $('p95').textContent=(metrics.p95_ms===null?'—':metrics.p95_ms)+' ms';
@@ -247,7 +264,17 @@ async function createTeam(nameOverride=''){
   setMessage('teamStatus','Team created. Key linked to the refund agent.','ok');return data
  }catch(error){openTeamProvision();setMessage('newKey',error.message,'error');return null}
 }
-async function createAgentTeam(){await createTeam(`refund-demo-${Date.now()}`)}
+async function createAgentTeam(){
+ if(!publicDemo){await createTeam(`refund-demo-${Date.now()}`);return}
+ try{
+  setMessage('agentStatus','Creating a temporary evaluation team…');
+  const data=await responseData(await api('/api/eval/team',{method:'POST',body:JSON.stringify({rpm:30,budget_inr:10})}));
+  setAgentKey(data.api_key,'evaluation');
+  $('agentResult').textContent='Evaluation team connected. Ask a question to run the refund-resolution agent through the gateway.';
+  setMessage('agentStatus','Temporary team connected. Its key is held only in this page session.','ok');
+  await refresh()
+ }catch(error){setMessage('agentStatus',error.message,'error')}
+}
 function closeTeamManager(){
  if(dirtyForms.has('team')){setMessage('teamStatus','Save or discard team edits before closing this drawer.','error');return}
  $('teamManager').close();selectedTeamId=null
@@ -315,7 +342,7 @@ async function createPrompt(){
 async function loadPrompts(){
  try{
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent($('promoteName').value.trim())));
-  $('prompts').innerHTML=data.length?data.map(prompt=>`<p><strong>Version ${Number(prompt.version)}</strong> ${prompt.active?'<span class="trace-ok">· Active</span>':''}<button class="secondary" style="float:right" onclick="promote(${Number(prompt.version)})">Promote</button></p>`).join(''):'<p class="muted">No versions yet. Save a prompt above.</p>'
+  $('prompts').innerHTML=data.length?data.map(prompt=>`<p><strong>Version ${Number(prompt.version)}</strong> ${prompt.active?'<span class="trace-ok">· Active</span>':''}${publicDemo?'<span class="subline">Template hidden in public demo</span>':`<button class="secondary" style="float:right" onclick="promote(${Number(prompt.version)})">Promote</button>`}</p>`).join(''):'<p class="muted">No versions yet.</p>'
  }catch(error){$('prompts').textContent=error.message}
 }
 async function promote(version){
@@ -395,10 +422,10 @@ function getCommandCatalog(){
   {label:'Refund sandbox',detail:'Run the reference agent',action:()=>jumpToSection('agent-section')},
   {label:'Providers and routing',detail:'Configured provider names',action:()=>jumpToSection('providers-section')},
  ];
- teamsData.forEach(team=>commands.push({
-  label:`Manage keys and quotas · ${team.name}`,
-  detail:`Team #${Number(team.id)} · ${team.routing}`,
-  action:()=>openTeamManager(team.id),
+ if(!publicDemo)teamsData.forEach(team=>commands.push({
+   label:`Manage keys and quotas · ${team.name}`,
+   detail:`Team #${Number(team.id)} · ${team.routing}`,
+   action:()=>openTeamManager(team.id),
  }));
  configuredProviders.forEach(provider=>commands.push({
   label:`Provider · ${provider}`,detail:'Configured route',action:()=>jumpToSection('providers-section'),

@@ -44,6 +44,8 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--cyan);outline-offse
 .system-control-actions{display:flex;align-items:center;justify-content:space-between;gap:18px}
 .system-control-actions p{margin:4px 0 0}
 .system-controls .environment-badge.status-error{border-color:#9c4a4b;background:#351c22;color:#ffb1a8}
+.public-demo-banner{margin:0 0 18px;padding:13px 16px;border:1px solid #347e87;border-radius:10px;background:#15282d;color:#c7f7f7;font-size:13px}
+body.public-demo [data-admin-only],body.access-pending [data-admin-only]{display:none!important}
 @media(max-width:600px){.system-control-actions{align-items:flex-start;flex-direction:column}.system-control-actions .button-row{width:100%}.system-control-actions button{flex:1}}
 
 :root{--bg:#0b0d12;--surface:#121620;--raised:#171d2a;--line:#232a3b;--muted:#9ba5b6;--text:#f2f4f8;--violet:#8b78ff;--cyan:#5bd9e8;--yellow:#ffcf5a;--orange:#ff705e;color-scheme:dark}

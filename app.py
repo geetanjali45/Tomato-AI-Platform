@@ -6,13 +6,18 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from tomato_ai.config import DATABASE_URL, DB_SCHEMA, PROVIDERS
+from tomato_ai.config import (
+    DATABASE_URL,
+    DB_SCHEMA,
+    PROVIDERS,
+    SINGLE_INSTANCE_FAST_PATH,
+)
 from tomato_ai.control_plane import router as control_plane_router
 from tomato_ai.dashboard import DASHBOARD_HTML
 from tomato_ai.gateway import gateway_completion
 from tomato_ai.prompts import expand_registered_prompt
 from tomato_ai.reference_agent import router as reference_agent_router
-from tomato_ai.security import get_team_key, openai_error, require_admin
+from tomato_ai.security import cached_team_key, get_team_key, openai_error, require_public_read
 from tomato_ai.service_state import gateway_status
 from tomato_ai.storage import close_db_pool, init_db
 from tomato_ai.telemetry import start_trace_worker, stop_trace_worker
@@ -24,6 +29,8 @@ app.mount(
     name="static",
 )
 init_db()
+if SINGLE_INSTANCE_FAST_PATH:
+    gateway_status()
 app.add_event_handler("startup", start_trace_worker)
 app.add_event_handler("shutdown", stop_trace_worker)
 app.add_event_handler("shutdown", close_db_pool)
@@ -31,7 +38,7 @@ app.include_router(control_plane_router)
 app.include_router(reference_agent_router)
 
 
-@app.get("/", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+@app.get("/", response_class=HTMLResponse, dependencies=[Depends(require_public_read)])
 def dashboard():
     return HTMLResponse(DASHBOARD_HTML)
 
@@ -49,10 +56,14 @@ def health():
 @app.post("/v1/chat/completions")
 async def completion(request: Request):
     request_started = time.monotonic()
-    if not (await asyncio.to_thread(gateway_status))["enabled"]:
+    status = gateway_status() if SINGLE_INSTANCE_FAST_PATH else await asyncio.to_thread(gateway_status)
+    if not status["enabled"]:
         return openai_error("The Tomato gateway is temporarily disabled.", "gateway_disabled", 503)
     try:
-        team = await asyncio.to_thread(get_team_key, request.headers.get("authorization"))
+        authorization = request.headers.get("authorization")
+        team = cached_team_key(authorization)
+        if team is None:
+            team = await asyncio.to_thread(get_team_key, authorization)
     except HTTPException as error:
         return openai_error(str(error.detail), "invalid_api_key", error.status_code)
     try:

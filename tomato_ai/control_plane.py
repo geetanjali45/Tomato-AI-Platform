@@ -10,9 +10,24 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import telemetry
-from .config import CACHE_THRESHOLD, CACHE_TTL_SECONDS, EVAL_HOOKS_ENABLED, PROVIDERS
+from .config import (
+    CACHE_THRESHOLD,
+    CACHE_TTL_SECONDS,
+    EVAL_HOOKS_ENABLED,
+    PROVIDERS,
+    PUBLIC_DEMO_READ_ONLY,
+)
 from .providers import call_provider, circuits, provider_cost
-from .security import key_digest, redact_text, require_admin, utc_now
+from .security import (
+    clear_rate_limit,
+    get_team_key,
+    invalidate_team_key_cache,
+    key_digest,
+    redact_text,
+    require_admin,
+    require_public_read,
+    utc_now,
+)
 from .service_state import (
     gateway_status,
     key_issuance_enabled,
@@ -31,13 +46,14 @@ class GatewayToggleRequest(BaseModel):
 
 
 @router.get("/api/system/status")
-def system_status(_: Any = Depends(require_admin)):
+def system_status(_: Any = Depends(require_public_read)):
     with db() as c:
         active_keys = c.execute(
             "SELECT COUNT(*) FROM api_keys WHERE active=1"
         ).fetchone()[0]
     return {
         **gateway_status(),
+        "read_only": PUBLIC_DEMO_READ_ONLY,
         "active_api_keys": active_keys,
         "key_issuance_enabled": key_issuance_enabled(),
     }
@@ -72,6 +88,8 @@ def disable_all_keys(body: DisableAllKeysRequest, _: Any = Depends(require_admin
             "INSERT OR REPLACE INTO system_settings(name,value) VALUES(?,?)",
             ("key_issuance_enabled", "false"),
         )
+    invalidate_team_key_cache()
+    clear_rate_limit()
     return {"disabled_count": cursor.rowcount}
 
 
@@ -166,10 +184,11 @@ def create_eval_team(body: EvalTeamRequest = EvalTeamRequest()):
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), "evaluation-key", body.rpm, utc_now()),
         )
+    get_team_key("Bearer " + raw_key)
     return {"api_key": raw_key}
 
 @router.get("/api/metrics")
-def metrics(_: Any = Depends(require_admin)):
+def metrics(_: Any = Depends(require_public_read)):
     with db() as c:
         rows = c.execute(
             """SELECT latency_ms, error, cost_inr, team_id FROM traces
@@ -201,7 +220,7 @@ def metrics(_: Any = Depends(require_admin)):
     }
 
 @router.get("/api/traces")
-def get_traces(limit: int = 100, _: Any = Depends(require_admin)):
+def get_traces(limit: int = 100, _: Any = Depends(require_public_read)):
     with db() as c:
         rows = c.execute(
             """SELECT id,team_id,route,provider,input_tokens,output_tokens,cost_inr,latency_ms,
@@ -221,8 +240,12 @@ class TeamUpdate(BaseModel):
     cache_ttl: Optional[int] = Field(default=None, ge=1, le=86400)
 
 @router.get("/api/teams")
-def list_teams(_: Any = Depends(require_admin)):
+def list_teams(_: Any = Depends(require_public_read)):
     with db() as c:
+        if PUBLIC_DEMO_READ_ONLY:
+            return [dict(row) for row in c.execute(
+                "SELECT id,name,rpm,budget_inr,budget_tokens,routing,used_inr,used_tokens FROM teams"
+            )]
         return [dict(row) for row in c.execute(
             "SELECT id,name,rpm,budget_inr,budget_tokens,routing,blocked_topics,cache_threshold,cache_ttl,used_inr,used_tokens FROM teams"
         )]
@@ -241,6 +264,7 @@ def update_team(team_id: int, update: TeamUpdate, _: Any = Depends(require_admin
         cursor = c.execute("UPDATE teams SET " + assignments + " WHERE id=?", list(values.values()) + [team_id])
         if not cursor.rowcount:
             raise HTTPException(status_code=404, detail="Team not found.")
+    invalidate_team_key_cache(team_id=team_id)
     return {"updated": team_id}
 
 class TeamCreate(BaseModel):
@@ -271,6 +295,7 @@ def create_team(body: TeamCreate, _: Any = Depends(require_admin)):
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), "initial-key", body.rpm, utc_now()),
         )
+    get_team_key("Bearer " + raw_key)
     return {"team_id": team_id, "api_key": raw_key}
 
 class KeyCreate(BaseModel):
@@ -300,6 +325,7 @@ def create_team_key(team_id: int, body: KeyCreate, _: Any = Depends(require_admi
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), body.label, rpm, utc_now()),
         )
+    get_team_key("Bearer " + raw_key)
     return {"id": cursor.lastrowid, "api_key": raw_key}
 
 @router.delete("/api/teams/{team_id}/keys/{key_id}")
@@ -308,6 +334,8 @@ def revoke_team_key(team_id: int, key_id: int, _: Any = Depends(require_admin)):
         cursor = c.execute("DELETE FROM api_keys WHERE id=? AND team_id=?", (key_id, team_id))
     if not cursor.rowcount:
         raise HTTPException(status_code=404, detail="API key not found.")
+    invalidate_team_key_cache(key_id=key_id)
+    clear_rate_limit(key_id)
     return {"revoked": key_id}
 
 class PromptRequest(BaseModel):
@@ -326,8 +354,14 @@ def create_prompt(name: str, prompt: PromptRequest, _: Any = Depends(require_adm
     return {"name": name, "version": version}
 
 @router.get("/api/prompts/{name}")
-def list_prompts(name: str, _: Any = Depends(require_admin)):
+def list_prompts(name: str, _: Any = Depends(require_public_read)):
     with db() as c:
+        if PUBLIC_DEMO_READ_ONLY:
+            return [dict(row) for row in c.execute(
+                "SELECT p.name,p.version,p.created_at,CASE WHEN a.version=p.version THEN 1 ELSE 0 END AS active "
+                "FROM prompts p LEFT JOIN active_prompts a ON a.name=p.name WHERE p.name=? ORDER BY p.version",
+                (name,),
+            )]
         return [dict(row) for row in c.execute(
             "SELECT p.name,p.version,p.template,p.created_at,CASE WHEN a.version=p.version THEN 1 ELSE 0 END AS active "
             "FROM prompts p LEFT JOIN active_prompts a ON a.name=p.name WHERE p.name=? ORDER BY p.version",
