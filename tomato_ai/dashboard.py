@@ -36,13 +36,16 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;bord
 const $=id=>document.getElementById(id);let admin=sessionStorage.getItem('tomato_admin')||'';
 $('token').value=admin;
 function auth(){return {Authorization:'Bearer '+admin,'Content-Type':'application/json'}}
-function saveToken(){admin=$('token').value;sessionStorage.setItem('tomato_admin',admin);refresh()}
+function saveToken(){admin=$('token').value.trim();if(!admin){sessionStorage.removeItem('tomato_admin');$('status').textContent='';return}sessionStorage.setItem('tomato_admin',admin);refresh()}
 async function api(url,opts={}){return fetch(url,{...opts,headers:{...auth(),...(opts.headers||{})}})}
 async function refresh(){try{const p=await fetch('/api/eval/providers');$('providers').textContent=JSON.stringify(await p.json(),null,2);
-const r=await api('/api/metrics');if(!r.ok)throw Error('Admin access unavailable. Check token and server config.');
+if(!admin){$('status').textContent='';return}
+const r=await api('/api/metrics');if(r.status===401)throw Error('Admin token rejected. Check the token and try again.');
+if(r.status===503)throw Error('Admin APIs are disabled on this server.');
+if(!r.ok)throw Error(`Unable to load admin data (${r.status}).`);
 const m=await r.json();$('requests').textContent=m.requests_24h;$('p50').textContent=(m.p50_ms??'—')+' ms';$('p95').textContent=(m.p95_ms??'—')+' ms';$('spend').textContent='₹'+m.spend_inr_24h;
 $('teams').innerHTML=m.teams.map(t=>`<tr><td>${t.name}</td><td>${t.routing}</td><td>₹${Number(t.used_inr).toFixed(3)} / ₹${t.budget_inr}</td></tr>`).join('');
-$('status').textContent='Connected';await loadTraces()}catch(e){$('status').textContent=e.message}}
+$('status').textContent='Connected';await loadTraces()}catch(e){$('status').textContent=admin?e.message:''}}
 async function createTeam(){const r=await api('/api/teams',{method:'POST',body:JSON.stringify({name:$('teamName').value,rpm:+$('rpm').value,budget_inr:+$('budget').value,routing:$('routing').value})});const d=await r.json();$('newKey').textContent=r.ok?`Team ${d.team_id}\n${d.api_key}\nCopy this key now; it cannot be retrieved later.`:JSON.stringify(d);refresh()}
 async function createPrompt(){const r=await api('/api/prompts/'+encodeURIComponent($('promptName').value),{method:'POST',body:JSON.stringify({template:$('template').value})});$('prompts').textContent=JSON.stringify(await r.json());loadPrompts()}
 async function loadPrompts(){const r=await api('/api/prompts/'+encodeURIComponent($('promoteName').value));const d=await r.json();$('prompts').innerHTML=d.map(p=>`<p>v${p.version} ${p.active?'(active)':''} <button class="secondary" onclick="promote(${p.version})">Promote</button></p>`).join('')}
