@@ -1,17 +1,36 @@
 DASHBOARD_HTML = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tomato AI Platform</title><style>
-:root{font:15px/1.5 system-ui;color:#19251c;background:#f4f7f1}*{box-sizing:border-box}
-body{margin:0}.top{background:#173d2b;color:white;padding:22px max(calc((100vw - 1100px)/2),24px);display:flex;justify-content:space-between}
-h1{font-size:22px;margin:0}main{max-width:1100px;margin:24px auto;padding:0 20px}
-.row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.card,section{background:white;border:1px solid #e1e9df;border-radius:12px;padding:18px;margin-bottom:16px}
-.metric{font-size:25px;font-weight:700;color:#1f6039}.muted{color:#66736a}input,select,textarea,button{font:inherit;padding:9px;border:1px solid #ccd7ca;border-radius:7px}
-input,textarea{width:100%;margin:5px 0 10px}button{background:#24643d;color:white;border:0;cursor:pointer}button.secondary{background:#e8f0e8;color:#23442d}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:#f5f7f5;padding:12px;border-radius:8px}
-table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid #e9eee8}
-@media(max-width:700px){.row{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}}
-</style></head><body><header class="top"><h1>Tomato AI Platform</h1><span>Internal LLM gateway · control plane</span></header>
-<main><div id="status" class="muted" role="status" style="margin-bottom:12px"></div>
+:root{font:15px/1.5 Inter,ui-sans-serif,system-ui;color:#201b32;background:#f6f3eb;--ink:#201b32;--paper:#f6f3eb;--violet:#7560ff;--lilac:#c5b7ff;--yellow:#ffd13d;--orange:#ff5938;--cyan:#53d8f6}*{box-sizing:border-box}
+body{margin:0;background-image:radial-gradient(#201b3212 .8px,transparent .8px);background-size:18px 18px}
+.top{background:var(--ink);color:#fff;padding:16px max(calc((100vw - 1200px)/2),24px);display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #100e19}
+.brand{display:flex;align-items:center;gap:11px;color:#fff;text-decoration:none;font-weight:800;font-size:20px;letter-spacing:-.04em}.brand-mark{width:34px;height:34px;border:2px solid var(--ink);border-radius:50% 50% 45% 45%;background:var(--orange);box-shadow:inset 0 -7px #d83a28;position:relative}
+.brand-mark:before{content:"";position:absolute;left:11px;top:-7px;width:10px;height:8px;background:var(--cyan);border:2px solid var(--ink);border-radius:8px 0}
+.brand small{display:block;color:#b8b2ca;font-size:9px;letter-spacing:.18em}.top-note{font-size:11px;letter-spacing:.16em;color:#d4cfff}.live-dot{display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:#79edb2;box-shadow:0 0 0 4px #79edb226}
+main{max-width:1240px;margin:30px auto;padding:0 22px}
+.hero{display:grid;grid-template-columns:1.15fr .85fr;align-items:center;gap:26px;min-height:300px;padding:28px 34px;margin-bottom:24px;background:var(--yellow);border:2px solid var(--ink);border-radius:18px;box-shadow:6px 6px 0 var(--ink);overflow:hidden}
+.eyebrow{font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}.hero h2{font-size:clamp(38px,5vw,62px);line-height:.98;letter-spacing:-.06em;margin:15px 0}.hero-copy p{max-width:510px;margin:0 0 20px}.hero-cta{display:inline-flex;padding:10px 15px;border:2px solid var(--ink);border-radius:999px;background:var(--ink);color:#fff;text-decoration:none;font-weight:700}
+.artboard{height:238px;position:relative;overflow:hidden;border:2px solid var(--ink);border-radius:44% 15px 16px 15px;background:var(--lilac)}
+.art-ring{position:absolute;width:220px;height:220px;right:9%;top:17px;border:48px solid var(--violet);border-radius:50%;box-shadow:0 0 0 2px var(--ink)}
+.art-sun{position:absolute;width:132px;height:132px;left:9%;top:27px;border:2px solid var(--ink);border-radius:52% 48% 14% 50%;background:var(--orange);transform:rotate(-18deg)}
+.art-card{position:absolute;right:11%;top:28px;padding:11px 15px;background:var(--cyan);border:2px solid var(--ink);font-weight:900;line-height:1.1;transform:rotate(5deg)}
+.art-tag{position:absolute;left:13%;bottom:22px;padding:7px 12px;background:#fff;border:2px solid var(--ink);font-size:10px;font-weight:900;letter-spacing:.1em;transform:rotate(-4deg)}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}.card,section{background:#fff;border:2px solid var(--ink);border-radius:14px;padding:18px;margin-bottom:16px;box-shadow:3px 3px 0 #201b321a}
+.row .card{margin:0;min-height:112px}.row .card:nth-child(2){background:var(--cyan)}.row .card:nth-child(3){background:var(--lilac)}.row .card:nth-child(4){background:#ffb19b}
+.metric{font-size:33px;line-height:1.1;font-weight:850;letter-spacing:-.05em;color:var(--ink);margin-top:8px}.muted{color:#655f72}
+section h2{font-size:22px;letter-spacing:-.04em;margin:0 0 15px}input,select,textarea,button{font:inherit;padding:10px 12px;border:2px solid var(--ink);border-radius:8px;color:var(--ink)}
+input,textarea{width:100%;margin:5px 0 10px;background:#fff}button{background:var(--violet);color:#fff;border:2px solid var(--ink);font-weight:750;cursor:pointer;box-shadow:2px 2px 0 var(--ink);transition:transform .15s,box-shadow .15s}
+button:hover{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--ink)}button.secondary{background:var(--cyan);color:var(--ink)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:#211c34;color:#f6f3eb;padding:14px;border:2px solid var(--ink);border-radius:9px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px;border-bottom:1px solid #dcd7e4}th{font-size:11px;letter-spacing:.09em;text-transform:uppercase}
+label{font-weight:700;font-size:13px}.hero-pills{display:flex;gap:7px;flex-wrap:wrap}.hero-pills span{padding:5px 9px;border:1px solid var(--ink);border-radius:99px;background:#fff8;font-size:11px;font-weight:700}
+@media(max-width:850px){.hero{grid-template-columns:1fr}.artboard{height:210px}.row{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.top{padding:14px 18px}.top-note{font-size:9px}main{margin:20px auto;padding:0 14px}.hero{padding:23px 20px}.hero h2{font-size:42px}.row,.grid{grid-template-columns:1fr}.row .card{min-height:90px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+</style></head><body><header class="top"><a class="brand" href="/"><span class="brand-mark"></span><span>tomato<small>AI PLATFORM</small></span></a><span class="top-note">GATEWAY / CONTROL PLANE <i class="live-dot"></i></span></header>
+<main><section class="hero"><div class="hero-copy"><span class="eyebrow">Internal AI operations / live</span><h2>One gateway.<br>Many models.</h2><p>Route every product team's requests through a resilient, observable AI platform.</p><div class="hero-pills"><span>Auto routing</span><span>Live fallbacks</span><span>PII guarded</span></div><p style="margin-top:18px"><a class="hero-cta" href="/docs">Explore the API ↗</a></p></div>
+<div class="artboard" aria-hidden="true"><div class="art-ring"></div><div class="art-sun"></div><div class="art-card">MODEL<br>01 / 05</div><div class="art-tag">ROUTE ANY MODEL ↗</div></div></section>
+<div id="status" class="muted" role="status" style="margin-bottom:12px"></div>
 <div class="row"><div class="card"><div class="muted">Requests (24h)</div><div class="metric" id="requests">—</div></div>
 <div class="card"><div class="muted">p50 latency</div><div class="metric" id="p50">—</div></div>
 <div class="card"><div class="muted">p95 latency</div><div class="metric" id="p95">—</div></div>
@@ -25,22 +44,23 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;bord
 <textarea id="template" rows="4">Resolve customer refund questions. Order context: {input}</textarea><button onclick="createPrompt()">Save new version</button></div>
 <div><input id="promoteName" value="refund-resolution" placeholder="Prompt name"><button class="secondary" onclick="loadPrompts()">Load versions</button>
 <div id="prompts"></div></div></div></section>
-<section><h2>Trace explorer</h2><button class="secondary" onclick="loadTraces()">Refresh traces</button><pre id="traces">Connect admin token to view traces.</pre></section>
+<section><h2>Trace explorer</h2><button class="secondary" onclick="loadTraces()">Refresh traces</button><pre id="traces">Waiting for trace data…</pre></section>
 <section><h2>Refund agent</h2><p class="muted">Uses the OpenAI-compatible gateway, with lookup_order backed by the mock orders database.</p>
 <input id="agentKey" type="password" placeholder="Team API key"><input id="agentMessage" value="Where is order T1001?">
 <button onclick="askAgent()">Run agent</button><pre id="agentResult"></pre></section>
 <section><h2>Provider availability</h2><pre id="providers">Loading…</pre></section></main>
 <script>
 const $=id=>document.getElementById(id);
+const escapeHtml=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 async function api(url,opts={}){return fetch(url,{...opts,credentials:'same-origin',headers:{'Content-Type':'application/json',...(opts.headers||{})}})}
 async function refresh(){try{const p=await fetch('/api/eval/providers');$('providers').textContent=JSON.stringify(await p.json(),null,2);
 const r=await api('/api/metrics');if(r.status===401)throw Error('Admin authentication expired. Reload the page and sign in again.');
 if(r.status===503)throw Error('Admin APIs are disabled on this server.');
 if(!r.ok)throw Error(`Unable to load admin data (${r.status}).`);
 const m=await r.json();$('requests').textContent=m.requests_24h;$('p50').textContent=(m.p50_ms??'—')+' ms';$('p95').textContent=(m.p95_ms??'—')+' ms';$('spend').textContent='₹'+m.spend_inr_24h;
-$('teams').innerHTML=m.teams.map(t=>`<tr><td>${t.name}</td><td>${t.routing}</td><td>₹${Number(t.used_inr).toFixed(3)} / ₹${t.budget_inr}</td></tr>`).join('');
+$('teams').innerHTML=m.teams.map(t=>`<tr><td>${escapeHtml(t.name)}</td><td>${escapeHtml(t.routing)}</td><td>₹${Number(t.used_inr).toFixed(3)} / ₹${Number(t.budget_inr).toFixed(2)}</td></tr>`).join('');
 $('status').textContent='';await loadTraces()}catch(e){$('status').textContent=e.message}}
-async function createTeam(){const r=await api('/api/teams',{method:'POST',body:JSON.stringify({name:$('teamName').value,rpm:+$('rpm').value,budget_inr:+$('budget').value,routing:$('routing').value})});const d=await r.json();$('newKey').textContent=r.ok?`Team ${d.team_id}\n${d.api_key}\nCopy this key now; it cannot be retrieved later.`:JSON.stringify(d);refresh()}
+async function createTeam(){const r=await api('/api/teams',{method:'POST',body:JSON.stringify({name:$('teamName').value,rpm:+$('rpm').value,budget_inr:+$('budget').value,routing:$('routing').value})});const d=await r.json();if(r.ok){$('agentKey').value=d.api_key;$('newKey').textContent=`Team ${d.team_id}\n${d.api_key}\nThe refund agent is ready with this team key.`}else{$('newKey').textContent=JSON.stringify(d)}refresh()}
 async function createPrompt(){const r=await api('/api/prompts/'+encodeURIComponent($('promptName').value),{method:'POST',body:JSON.stringify({template:$('template').value})});$('prompts').textContent=JSON.stringify(await r.json());loadPrompts()}
 async function loadPrompts(){const r=await api('/api/prompts/'+encodeURIComponent($('promoteName').value));const d=await r.json();$('prompts').innerHTML=d.map(p=>`<p>v${p.version} ${p.active?'(active)':''} <button class="secondary" onclick="promote(${p.version})">Promote</button></p>`).join('')}
 async function promote(v){await api(`/api/prompts/${encodeURIComponent($('promoteName').value)}/${v}/promote`,{method:'POST'});loadPrompts()}

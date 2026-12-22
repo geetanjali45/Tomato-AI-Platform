@@ -7,7 +7,6 @@ from tomato_ai.control_plane import router as control_plane_router
 from tomato_ai.dashboard import DASHBOARD_HTML
 from tomato_ai.gateway import gateway_completion
 from tomato_ai.prompts import expand_registered_prompt
-from tomato_ai.public_dashboard import PUBLIC_DASHBOARD_HTML
 from tomato_ai.reference_agent import router as reference_agent_router
 from tomato_ai.security import get_team_key, key_digest, openai_error, require_admin
 from tomato_ai.storage import db, init_db
@@ -21,13 +20,8 @@ app.include_router(control_plane_router)
 app.include_router(reference_agent_router)
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.get("/", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
 def dashboard():
-    return HTMLResponse(PUBLIC_DASHBOARD_HTML)
-
-
-@app.get("/admin", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
-def admin_dashboard():
     return HTMLResponse(DASHBOARD_HTML)
 
 

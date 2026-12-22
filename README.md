@@ -70,7 +70,7 @@ Save reusable eval cases with `PUT /api/eval/datasets/{name}`, then submit `/api
 
 Chaos test: send `X-Tomato-Chaos: fail-provider=<name>` where `<name>` is returned by `/api/eval/providers`. The gateway skips that provider for that request and tries the team's remaining route candidates.
 
-The public landing page at `/` shows live health/provider status and gateway usage. The admin UI at `/admin` uses the browser's native HTTP Basic authentication prompt (`admin` username and `TOMATO_ADMIN_TOKEN` password); the secret is not embedded in the page or stored by its JavaScript. Admin API routes (`/api/teams`, `/api/prompts`, `/api/evals`, `/api/metrics`, and `/api/traces`) accept `Authorization: Bearer <TOMATO_ADMIN_TOKEN>` for API clients. The refund agent is at `POST /api/refund-agent`; pass a team API key in Authorization. It uses `lookup_order` on the mock orders `T1001` and `T1002`, then sends tool results back through the gateway.
+The dashboard at `/` is temporarily open through Feb 28, 2027 (IST) for the public demonstration, so everyone sees the same screen without an admin prompt. Admin APIs are also open during this period. After the cutoff, they require `TOMATO_ADMIN_TOKEN` (Bearer auth for API clients; browser Basic auth for the dashboard). Do not put that secret in source control. The refund agent is at `POST /api/refund-agent`; pass a team API key in Authorization. It uses `lookup_order` on the mock orders `T1001` and `T1002`, then sends tool results back through the gateway.
 
 ## Deployment
 
