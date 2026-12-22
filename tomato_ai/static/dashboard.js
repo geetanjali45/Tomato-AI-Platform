@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id);
 const escapeHtml=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 let adminToken='';
+const publicAppAccessConfigured=document.body.dataset.publicAppAccess==='true';
 async function api(url,opts={}){
  const headers={'Content-Type':'application/json',...(opts.headers||{})};
  if(adminToken&&!headers.Authorization&&!headers.authorization)headers.Authorization='Bearer '+adminToken;
@@ -8,7 +9,7 @@ async function api(url,opts={}){
 }
 let configuredProviders=[];
 let teamsData=[];
-let publicDemo=false;
+let publicAppAccess=publicAppAccessConfigured;
 let selectedTeamId=null;
 let agentApiKey='';
 let revealKey='';
@@ -80,31 +81,42 @@ function clearMetricLoading(){
 function setAgentKey(key,teamId){
  agentApiKey=key;$('runAgentButton').disabled=!key;
  const state=$('agentKeyState');state.classList.toggle('ready',Boolean(key));
- state.querySelector('span').textContent=key?(publicDemo?'Connected to a temporary evaluation team; key remains in this browser session.':`Connected to team #${teamId}; key remains in this browser session.`):'No team key linked yet.';
+ state.querySelector('span').textContent=key?(publicAppAccess?'Connected to a temporary evaluation team; key remains in this browser session.':`Connected to team #${teamId}; key remains in this browser session.`):'No team key linked yet.';
  $('agentAccessHelp').textContent=key?'Team key connected. Run is enabled; requests use the configured team policy and limits.':'Run is disabled until a demo team key is connected. Demo provisioning requires TOMATO_EVAL_HOOKS_ENABLED=true.'
 }
-function setPublicDemoMode(enabled){
- publicDemo=Boolean(enabled);
+function setPublicAppAccess(enabled){
+ publicAppAccess=Boolean(enabled);
  document.body.classList.remove('access-pending');
- document.body.classList.toggle('public-demo',publicDemo);
+ document.body.classList.toggle('public-demo',publicAppAccess);
  document.body.classList.toggle('admin-authenticated',Boolean(adminToken));
  $('adminAccess').textContent=adminToken?'Admin sign out':'Admin sign in';
- $('adminAccess').classList.toggle('hidden',publicDemo&&!adminToken);
- $('readOnlyModeNote').classList.toggle('hidden',!publicDemo);
- $('readOnlyModeNote').textContent=publicDemo?'Read-only evaluator view is enabled by TOMATO_PUBLIC_DEMO_READ_ONLY=true. No login is needed; admin mutations remain protected.':'';
- $('teams-section').querySelector('th:last-child').textContent=publicDemo?'View':'Manage';
- $('promptRegistryNote').textContent=publicDemo?'Inspect prompt versions and compare the public refund prompt. Prompt changes remain admin-only.':'Version prompts, promote them instantly, and compare versions across configured providers.';
+ $('adminAccess').classList.remove('hidden');
+ $('publicAccessModeNote').classList.toggle('hidden',!publicAppAccess);
+ $('publicAccessModeNote').textContent=publicAppAccess?'Public application access is enabled by TOMATO_PUBLIC_APP_ACCESS=true. Team, key, prompt and evaluation operations are available; global emergency controls remain admin-only.':'';
+ $('teams-section').querySelector('th:last-child').textContent='Manage';
+ $('promptRegistryNote').textContent=publicAppAccess?'Create and promote prompt versions, and run evaluations across configured providers. Global emergency controls remain admin-only.':'Version prompts, promote them instantly, and compare versions across configured providers.';
  $('promptVersionsTitle').textContent='Versions, diff & promotion';
- $('providerHealthNote').textContent=publicDemo?'Provider health probes are hidden in the read-only reviewer view. Provider credentials remain private.':'Health checks make a bounded authenticated GET to each provider’s models endpoint. They confirm API reachability and credentials, not model-generation quality. Provider API keys belong in the deployment secret manager, not this dashboard.';
- if(publicDemo&&!agentApiKey)$('agentResult').textContent='Connect a demo team key to enable the reference agent. The key stays in this browser session and is sent only to the Tomato gateway.';
+ $('providerHealthNote').textContent=publicAppAccess?'Provider health probes are hidden from anonymous visitors. Provider credentials remain private.':'Health checks make a bounded authenticated GET to each provider’s models endpoint. They confirm API reachability and credentials, not model-generation quality. Provider API keys belong in the deployment secret manager, not this dashboard.';
+ if(publicAppAccess&&!agentApiKey)$('agentResult').textContent='Connect a demo team key to enable the reference agent. The key stays in this browser session and is sent only to the Tomato gateway.';
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
  if($('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
- $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">${publicDemo?'Health status admin-only':'Health check pending'}</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
+ $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">${publicAppAccess?'Health status admin-only':'Health check pending'}</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
+ ['createAbProvider','editAbProvider'].forEach(id=>{
+  const select=$(id),selected=select.value;
+  select.innerHTML='<option value="">Disabled</option>'+configuredProviders.map(name=>`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
+  select.value=selected
+ })
+}
+function renderModels(data){
+ const select=$('agentModel'),selected=select.value||'auto';
+ const models=Array.isArray(data.models)?data.models:[];
+ select.innerHTML='<option value="auto">Auto · team routing policy</option>'+models.map(model=>`<option value="${escapeHtml(model.id)}">${escapeHtml(model.id)} · ${escapeHtml(model.provider)}${model.default?' · default':''}</option>`).join('');
+ select.value=models.some(model=>model.id===selected)?selected:'auto'
 }
 function renderSystemStatus(data){
- setPublicDemoMode(data.read_only);
+ setPublicAppAccess(data.public_app_access);
  $('gatewayState').textContent=data.enabled?'GATEWAY ENABLED':data.environment_allows?'GATEWAY PAUSED':'FORCED OFF BY ENV';
  $('gatewayState').classList.toggle('status-error',!data.enabled);
  $('activeKeyCount').textContent=`${Number(data.active_api_keys).toLocaleString()} active API keys`;
@@ -184,16 +196,28 @@ async function checkProviderHealth(){
 }
 function renderTeams(teams){
  teamsData=teams;
- if(!teams.length){$('teams').innerHTML=`<tr><td colspan="4" class="muted">${publicDemo?'No teams are available.':'No teams yet. Create one to provision a key.'}</td></tr>`;return}
+ if(!teams.length){$('teams').innerHTML='<tr><td colspan="4" class="muted">No teams yet. Create one to provision a key.</td></tr>';return}
  $('teams').innerHTML=teams.map(team=>{
   const id=Number(team.id),tokenLimit=Number(team.budget_tokens)>0?Number(team.budget_tokens).toLocaleString():'Unlimited';
   const spendPercent=Math.max(0,Math.min(100,Math.round(Number(team.used_inr)/Number(team.budget_inr)*100)));
   const tokenPercent=Number(team.budget_tokens)>0?Math.max(0,Math.min(100,Math.round(Number(team.used_tokens)/Number(team.budget_tokens)*100))):0;
   const spendState=spendPercent>=95?'danger':spendPercent>=80?'warning':'';
   const tokenState=tokenPercent>=95?'danger':tokenPercent>=80?'warning':'';
-  const action=publicDemo?'<span class="muted">View</span>':`<button class="secondary" onclick="openTeamManager(${id})">Manage</button>`;
-  return `<tr><td><span class="team-name">${escapeHtml(team.name)}</span><span class="subline">Team #${id} · ${Number(team.rpm)} req/min</span></td><td>${escapeHtml(team.routing)}</td><td><div class="usage-stack"><span>₹${Number(team.used_inr).toFixed(2)} / ₹${Number(team.budget_inr).toFixed(2)}</span><div class="budget-track ${spendState}" role="progressbar" aria-label="INR budget usage" aria-valuenow="${spendPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${spendPercent}%"></i></div><span class="subline">${Number(team.used_tokens).toLocaleString()} / ${tokenLimit} tokens</span>${Number(team.budget_tokens)>0?`<div class="budget-track ${tokenState}" role="progressbar" aria-label="Token budget usage" aria-valuenow="${tokenPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${tokenPercent}%"></i></div>`:''}</div></td><td>${action}</td></tr>`
+  const action=`<button class="secondary" onclick="openTeamManager(${id})">Manage</button>`;
+  const ab=team.ab_provider&&Number(team.ab_percent)>0?`<span class="subline">A/B ${escapeHtml(team.ab_provider)} · ${Number(team.ab_percent)}%</span>`:'';
+  return `<tr><td><span class="team-name">${escapeHtml(team.name)}</span><span class="subline">Team #${id} · ${Number(team.rpm)} req/min</span></td><td>${escapeHtml(team.routing)}${ab}</td><td><div class="usage-stack"><span>₹${Number(team.used_inr).toFixed(2)} / ₹${Number(team.budget_inr).toFixed(2)}</span><div class="budget-track ${spendState}" role="progressbar" aria-label="INR budget usage" aria-valuenow="${spendPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${spendPercent}%"></i></div><span class="subline">${Number(team.used_tokens).toLocaleString()} / ${tokenLimit} tokens</span>${Number(team.budget_tokens)>0?`<div class="budget-track ${tokenState}" role="progressbar" aria-label="Token budget usage" aria-valuenow="${tokenPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${tokenPercent}%"></i></div>`:''}</div></td><td>${action}</td></tr>`
  }).join('')
+}
+function renderAbMetrics(data){
+ const arms=data.arms||{},names=Object.keys(arms);
+ $('abMetrics').innerHTML=names.length?`<div class="table-wrap"><table><thead><tr><th>Arm</th><th>Requests</th><th>Error rate</th><th>Spend</th><th>p50 / p95</th></tr></thead><tbody>${names.map(name=>{const arm=arms[name];return `<tr><td>${escapeHtml(name)}</td><td>${Number(arm.requests)}</td><td>${(Number(arm.error_rate)*100).toFixed(1)}%</td><td>₹${Number(arm.spend_inr).toFixed(5)}</td><td>${arm.p50_ms??'—'} / ${arm.p95_ms??'—'} ms</td></tr>`}).join('')}</tbody></table></div>`:'No A/B-routed requests in the last 24 hours.'
+}
+function renderShadowReport(data){
+ const latest=(data.comparisons||[]).slice(0,5);
+ const state=data.enabled?`Enabled · ${escapeHtml(data.candidate_provider)} · ${(Number(data.sample_rate)*100).toFixed(1)}% sample`:'Disabled by default; configure TOMATO_SHADOW_PROVIDER and TOMATO_SHADOW_SAMPLE_RATE to enable.';
+ const summary=`<p>${state}</p><p>${Number(data.comparisons_24h)} comparisons · mean similarity ${data.mean_similarity===null?'—':Number(data.mean_similarity).toFixed(4)} · shadow spend ₹${Number(data.shadow_spend_inr_24h).toFixed(5)} (24h)</p>`;
+ const rows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>₹${Number(item.cost_inr).toFixed(5)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:'<p>No shadow comparisons recorded.</p>';
+ $('shadowReport').innerHTML=summary+rows
 }
 function renderTraces(traces){
  if(!traces.length){traceRecords.clear();$('traceRows').innerHTML='<tr><td colspan="9" class="muted">No traces yet. Run the refund agent or call the gateway to populate this view.</td></tr>';return}
@@ -212,7 +236,7 @@ function openTraceDetails(trace){
   ['Route',trace.route||'—'],['Provider path',trace.provider||'—'],
   ['Input tokens',Number(trace.input_tokens).toLocaleString()],['Output tokens',Number(trace.output_tokens).toLocaleString()],
   ['Cost',`₹${Number(trace.cost_inr).toFixed(5)}`],['Total latency',`${Number(trace.latency_ms).toFixed(0)} ms`],
-  ['Cache',trace.cache_hit?'Hit':'Miss'],['Fallback',trace.fallback?'Yes':'No'],
+  ['Cache',trace.cache_hit?'Hit':'Miss'],['Fallback',trace.fallback?'Yes':'No'],['A/B arm',trace.ab_arm||'—'],
   ['Result',trace.error||'Success'],
  ];
  $('traceDrawerContent').innerHTML=`<dl class="trace-details">${fields.map(([label,value])=>`<div class="trace-detail"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl><div class="trace-attempts"><h3>Provider attempts</h3><p>${escapeHtml(String(trace.provider||'No provider recorded').split(',').join(' → '))}</p>${trace.error?`<p class="trace-error">${escapeHtml(trace.error)}</p>`:''}</div>`;
@@ -220,11 +244,12 @@ function openTraceDetails(trace){
 }
 async function refresh(){
  try{
-  const [providerResponse,metricResponse,teamResponse,systemResponse]=await Promise.all([fetch('/api/eval/providers'),api('/api/metrics'),api('/api/teams'),api('/api/system/status')]);
-  const providerData=await responseData(providerResponse),metrics=await responseData(metricResponse),teams=await responseData(teamResponse),system=await responseData(systemResponse);
-  setPublicDemoMode(system.read_only);
+  const [providerResponse,modelResponse,metricResponse,teamResponse,systemResponse,abResponse,shadowResponse]=await Promise.all([fetch('/api/eval/providers'),fetch('/api/models'),api('/api/metrics'),api('/api/teams'),api('/api/system/status'),api('/api/ab/metrics'),api('/api/shadow/metrics')]);
+  const providerData=await responseData(providerResponse),modelData=await responseData(modelResponse),metrics=await responseData(metricResponse),teams=await responseData(teamResponse),system=await responseData(systemResponse),ab=await responseData(abResponse),shadow=await responseData(shadowResponse);
+  setPublicAppAccess(system.public_app_access);
   await loadPrompts();
-  clearMetricLoading();renderProviders(providerData);renderTeams(teams);
+  clearMetricLoading();renderProviders(providerData);renderModels(modelData);renderTeams(teams);
+  renderAbMetrics(ab);renderShadowReport(shadow);
   renderSystemStatus(system);
   $('requests').textContent=Number(metrics.requests_24h).toLocaleString();
   $('p50').textContent=(metrics.p50_ms===null?'—':metrics.p50_ms)+' ms';
@@ -264,7 +289,8 @@ async function copyRevealKey(){
 async function createTeam(nameOverride=''){
  try{
   setMessage('newKey','Creating team and key…');
-  const body={name:nameOverride||$('teamName').value.trim(),rpm:Number($('rpm').value),budget_inr:Number($('budget').value),budget_tokens:Number($('tokenBudget').value),routing:$('routing').value,blocked_topics:parseTopics($('blockedTopics').value),cache_threshold:Number($('cacheThreshold').value),cache_ttl:Number($('cacheTtl').value)};
+  const abProvider=$('createAbProvider').value||null;
+  const body={name:nameOverride||$('teamName').value.trim(),rpm:Number($('rpm').value),budget_inr:Number($('budget').value),budget_tokens:Number($('tokenBudget').value),routing:$('routing').value,blocked_topics:parseTopics($('blockedTopics').value),cache_threshold:Number($('cacheThreshold').value),cache_ttl:Number($('cacheTtl').value),ab_provider:abProvider,ab_percent:abProvider?Number($('createAbPercent').value):0};
   const data=await responseData(await api('/api/teams',{method:'POST',body:JSON.stringify(body)}));
   setMessage('newKey',`Team #${data.team_id} created; save the key from the one-time reveal dialog.`,'ok');
   closeTeamProvision();setAgentKey(data.api_key,data.team_id);await refresh();await openTeamManager(data.team_id);
@@ -273,7 +299,7 @@ async function createTeam(nameOverride=''){
  }catch(error){openTeamProvision();setMessage('newKey',error.message,'error');return null}
 }
 async function createAgentTeam(){
- if(!publicDemo){await createTeam(`refund-demo-${Date.now()}`);return}
+ if(!publicAppAccess){await createTeam(`refund-demo-${Date.now()}`);return}
  try{
   setMessage('agentStatus','Creating a temporary evaluation team…');
   const data=await responseData(await api('/api/eval/team',{method:'POST',body:JSON.stringify({rpm:2,budget_inr:0.05})}));
@@ -296,6 +322,7 @@ async function openTeamManager(id){
  selectedTeamId=Number(id);$('teamManagerTitle').textContent=`${team.name} · #${team.id}`;
  $('editTeamName').value=team.name;$('editRpm').value=team.rpm;$('editBudget').value=team.budget_inr;$('editTokenBudget').value=team.budget_tokens;
  $('editRouting').value=team.routing;$('editCacheThreshold').value=team.cache_threshold;$('editCacheTtl').value=team.cache_ttl;
+ $('editAbProvider').value=team.ab_provider||'';$('editAbPercent').value=Number(team.ab_percent||0);
  let topics=[];try{topics=JSON.parse(team.blocked_topics||'[]')}catch(error){setMessage('teamStatus','Stored blocked-topic policy is invalid.','error')}
  $('editBlockedTopics').value=Array.isArray(topics)?topics.join(', '):'';
  setFormSnapshot('team');
@@ -305,7 +332,8 @@ async function openTeamManager(id){
 async function saveTeamSettings(){
  if(!selectedTeamId)return false;
  try{
-  const body={name:$('editTeamName').value.trim(),rpm:Number($('editRpm').value),budget_inr:Number($('editBudget').value),budget_tokens:Number($('editTokenBudget').value),routing:$('editRouting').value,cache_threshold:Number($('editCacheThreshold').value),cache_ttl:Number($('editCacheTtl').value),blocked_topics:parseTopics($('editBlockedTopics').value)};
+  const abProvider=$('editAbProvider').value||null;
+  const body={name:$('editTeamName').value.trim(),rpm:Number($('editRpm').value),budget_inr:Number($('editBudget').value),budget_tokens:Number($('editTokenBudget').value),routing:$('editRouting').value,cache_threshold:Number($('editCacheThreshold').value),cache_ttl:Number($('editCacheTtl').value),blocked_topics:parseTopics($('editBlockedTopics').value),ab_provider:abProvider,ab_percent:abProvider?Number($('editAbPercent').value):0};
   await responseData(await api(`/api/teams/${selectedTeamId}`,{method:'PATCH',body:JSON.stringify(body)}));
   setFormSnapshot('team');setMessage('teamStatus','Team limits and policy saved.','ok');await refresh();await openTeamManager(selectedTeamId);return true
  }catch(error){setMessage('teamStatus',error.message,'error');return false}
@@ -364,7 +392,7 @@ async function loadPrompts(){
   $('lastPromoted').textContent=active?`${promotedLabel}: ${promotedAt?new Date(promotedAt).toLocaleString():'timestamp unavailable'}${active.last_promoted_at?'':' · exact tracking starts on next promotion'}`:'No active version is promoted.';
   const rows=data.map(prompt=>{
    const version=Number(prompt.version),isActive=Number(prompt.active)===1;
-   const action=isActive?'<button class="secondary" type="button" disabled>Active</button>':publicDemo?'':'<button class="secondary" type="button" onclick="promote('+version+')">Promote</button>';
+   const action=isActive?'<button class="secondary" type="button" disabled>Active</button>':'<button class="secondary" type="button" onclick="promote('+version+')">Promote</button>';
    const state=isActive?'<span class="trace-ok">Active</span>':'<span class="muted">Inactive</span>';
    return `<div class="prompt-version-row"><span><strong>Version ${version}</strong> · ${state}</span>${action}</div>`
   }).join('');
@@ -372,7 +400,7 @@ async function loadPrompts(){
   const v2=data.find(prompt=>Number(prompt.version)===2)||data.find(prompt=>Number(prompt.version)>Number(v1.version));
   const diff=v2&&v1.template!==undefined&&v2.template!==undefined
    ?`<div class="prompt-diff"><h4>Prompt comparison · v${Number(v1.version)} vs v${Number(v2.version)}</h4><div class="prompt-diff-grid"><article class="prompt-diff-panel"><h5>Version ${Number(v1.version)}${Number(v1.active)===1?' · Active':''}</h5><pre>${escapeHtml(v1.template)}</pre></article><article class="prompt-diff-panel"><h5>Version ${Number(v2.version)}${Number(v2.active)===1?' · Active':''}</h5><pre>${escapeHtml(v2.template)}</pre></article></div></div>`
-   :'<p class="table-note">Prompt text comparison is available for the public refund-resolution prompt and authenticated admin views.</p>';
+   :'<p class="table-note">Prompt text comparison is available after at least two versions exist.</p>';
   $('prompts').innerHTML=`<div class="prompt-version-list">${rows}</div>${diff}`
  }catch(error){$('prompts').textContent=error.message}
 }
@@ -453,7 +481,7 @@ function getCommandCatalog(){
   {label:'Refund sandbox',detail:'Run the reference agent',action:()=>jumpToSection('agent-section')},
   {label:'Providers and routing',detail:'Configured provider names',action:()=>jumpToSection('providers-section')},
  ];
- if(!publicDemo)teamsData.forEach(team=>commands.push({
+ teamsData.forEach(team=>commands.push({
    label:`Manage keys and quotas · ${team.name}`,
    detail:`Team #${Number(team.id)} · ${team.routing}`,
    action:()=>openTeamManager(team.id),
@@ -522,7 +550,7 @@ async function askAgent(){
  if(!agentApiKey){setMessage('agentStatus','Create a demo team key before running the agent.','error');return}
  try{
   $('runAgentButton').disabled=true;setMessage('agentStatus','Calling the Tomato gateway…');
-  const response=await fetch('/api/refund-agent',{method:'POST',credentials:'same-origin',headers:{Authorization:'Bearer '+agentApiKey,'Content-Type':'application/json'},body:JSON.stringify({message:$('agentMessage').value})});
+  const response=await fetch('/api/refund-agent',{method:'POST',credentials:'same-origin',headers:{Authorization:'Bearer '+agentApiKey,'Content-Type':'application/json'},body:JSON.stringify({message:$('agentMessage').value,model:$('agentModel').value})});
   const data=await responseData(response);$('agentResult').textContent=data.answer||JSON.stringify(data,null,2);renderAgentBadges(data);setMessage('agentStatus','Request completed through the gateway.','ok');await refresh()
  }catch(error){$('agentResult').textContent=error.message;setMessage('agentStatus',error.message,'error')}
  finally{$('runAgentButton').disabled=!agentApiKey}
@@ -555,7 +583,7 @@ async function signInAdmin(event){
  const button=$('adminLoginForm').querySelector('button[type="submit"]');
  button.disabled=true;
  try{
-  await responseData(await fetch('/api/eval/datasets/refund-smoke',{
+  await responseData(await fetch('/api/system/status',{
    credentials:'same-origin',
    headers:{Authorization:'Bearer '+token},
   }));
@@ -566,7 +594,12 @@ async function signInAdmin(event){
 }
 async function signOutAdmin(){
  if(dirtyForms.size){setMessage('status','Save or discard pending changes before signing out.','error');return}
- adminToken='';await refresh()
+ adminToken='';
+ if(publicAppAccessConfigured){await refresh();return}
+ document.body.classList.add('access-pending');
+ document.body.classList.remove('admin-authenticated');
+ $('adminTokenInput').value='';
+ $('adminLoginDialog').showModal();$('adminTokenInput').focus()
 }
 document.querySelectorAll('.primary-nav a').forEach(link=>link.addEventListener('click',closeNavigation));
 $('environmentBadge').textContent=({production:'PROD',staging:'STAGING',development:'DEV'})[document.body.dataset.environment];
@@ -584,6 +617,9 @@ $('adminAccess').addEventListener('click',()=>{
 });
 $('adminLoginForm').addEventListener('submit',signInAdmin);
 $('adminLoginCancel').addEventListener('click',()=>$('adminLoginDialog').close());
+$('adminLoginDialog').addEventListener('cancel',event=>{
+ if(!publicAppAccessConfigured)event.preventDefault()
+});
 $('checkProviderHealth').addEventListener('click',checkProviderHealth);
 $('gatewayToggle').addEventListener('click',()=>requestSystemAction($('gatewayToggle').dataset.enabled==='true'?'pause':'resume'));
 $('disableAllKeys').addEventListener('click',()=>requestSystemAction('disable_keys'));
@@ -649,4 +685,10 @@ if('IntersectionObserver' in window){
  },{rootMargin:'-15% 0px -70% 0px'});
  ['overview','teams-section','prompts-section','traces-section','agent-section','providers-section'].forEach(id=>sectionObserver.observe($(id)))
 }
-refresh();loadPrompts();setInterval(refresh,15000);
+if(publicAppAccessConfigured){
+ setPublicAppAccess(true);refresh();loadPrompts()
+}else{
+ $('adminLoginCancel').classList.add('hidden');
+ $('adminLoginDialog').showModal();$('adminTokenInput').focus()
+}
+setInterval(()=>{if(publicAppAccessConfigured||adminToken)refresh()},15000);

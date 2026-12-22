@@ -214,6 +214,7 @@ def _init_postgres():
             routing TEXT NOT NULL DEFAULT 'cheapest', blocked_topics TEXT NOT NULL DEFAULT '[]',
             cache_threshold DOUBLE PRECISION NOT NULL DEFAULT 0.96,
             cache_ttl INTEGER NOT NULL DEFAULT 300,
+            ab_provider TEXT, ab_percent INTEGER NOT NULL DEFAULT 0,
             used_inr DOUBLE PRECISION NOT NULL DEFAULT 0,
             used_tokens BIGINT NOT NULL DEFAULT 0, created_at TEXT NOT NULL
         )""",
@@ -246,8 +247,16 @@ def _init_postgres():
             cost_inr DOUBLE PRECISION NOT NULL DEFAULT 0,
             latency_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
             cache_hit INTEGER NOT NULL DEFAULT 0, fallback INTEGER NOT NULL DEFAULT 0,
-            error TEXT, created_at TEXT NOT NULL
+            ab_arm TEXT, error TEXT, created_at TEXT NOT NULL
         )""",
+        """CREATE TABLE IF NOT EXISTS shadow_traces(
+            id TEXT PRIMARY KEY, team_id BIGINT NOT NULL, primary_provider TEXT NOT NULL,
+            shadow_provider TEXT NOT NULL, similarity DOUBLE PRECISION,
+            latency_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
+            input_tokens BIGINT NOT NULL DEFAULT 0, output_tokens BIGINT NOT NULL DEFAULT 0,
+            cost_inr DOUBLE PRECISION NOT NULL DEFAULT 0, error TEXT, created_at TEXT NOT NULL
+        )""",
+        "CREATE INDEX IF NOT EXISTS shadow_traces_created ON shadow_traces(created_at)",
         "CREATE INDEX IF NOT EXISTS traces_created ON traces(created_at)",
         "CREATE INDEX IF NOT EXISTS traces_team ON traces(team_id, created_at)",
         f"""CREATE TABLE IF NOT EXISTS semantic_cache(
@@ -281,6 +290,15 @@ def _init_postgres():
             "ALTER TABLE active_prompts ADD COLUMN IF NOT EXISTS "
             "promoted_at TEXT NOT NULL DEFAULT ''"
         )
+        connection.execute(
+            "ALTER TABLE teams ADD COLUMN IF NOT EXISTS ab_provider TEXT"
+        )
+        connection.execute(
+            "ALTER TABLE teams ADD COLUMN IF NOT EXISTS ab_percent INTEGER NOT NULL DEFAULT 0"
+        )
+        connection.execute(
+            "ALTER TABLE traces ADD COLUMN IF NOT EXISTS ab_arm TEXT"
+        )
         _seed_defaults(connection)
 
 
@@ -299,6 +317,7 @@ def init_db():
                 budget_inr REAL NOT NULL DEFAULT 1000, budget_tokens INTEGER NOT NULL DEFAULT 0,
                 routing TEXT NOT NULL DEFAULT 'cheapest', blocked_topics TEXT NOT NULL DEFAULT '[]',
                 cache_threshold REAL NOT NULL DEFAULT 0.96, cache_ttl INTEGER NOT NULL DEFAULT 300,
+                ab_provider TEXT, ab_percent INTEGER NOT NULL DEFAULT 0,
                 used_inr REAL NOT NULL DEFAULT 0, used_tokens INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
@@ -330,8 +349,15 @@ def init_db():
                 input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
                 cost_inr REAL NOT NULL DEFAULT 0, latency_ms REAL NOT NULL DEFAULT 0,
                 cache_hit INTEGER NOT NULL DEFAULT 0, fallback INTEGER NOT NULL DEFAULT 0,
-                error TEXT, created_at TEXT NOT NULL
+                ab_arm TEXT, error TEXT, created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS shadow_traces(
+                id TEXT PRIMARY KEY, team_id INTEGER NOT NULL, primary_provider TEXT NOT NULL,
+                shadow_provider TEXT NOT NULL, similarity REAL, latency_ms REAL NOT NULL DEFAULT 0,
+                input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+                cost_inr REAL NOT NULL DEFAULT 0, error TEXT, created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS shadow_traces_created ON shadow_traces(created_at);
             CREATE INDEX IF NOT EXISTS traces_created ON traces(created_at);
             CREATE INDEX IF NOT EXISTS traces_team ON traces(team_id, created_at);
             CREATE TABLE IF NOT EXISTS semantic_cache(
@@ -364,4 +390,18 @@ def init_db():
             connection.execute(
                 "ALTER TABLE active_prompts ADD COLUMN promoted_at TEXT NOT NULL DEFAULT ''"
             )
+        team_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(teams)")
+        }
+        if "ab_provider" not in team_columns:
+            connection.execute("ALTER TABLE teams ADD COLUMN ab_provider TEXT")
+        if "ab_percent" not in team_columns:
+            connection.execute(
+                "ALTER TABLE teams ADD COLUMN ab_percent INTEGER NOT NULL DEFAULT 0"
+            )
+        trace_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(traces)")
+        }
+        if "ab_arm" not in trace_columns:
+            connection.execute("ALTER TABLE traces ADD COLUMN ab_arm TEXT")
         _seed_defaults(connection)

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tomato AI Platform</title><link rel="stylesheet" href="/static/dashboard.css"></head><body class="access-pending" data-environment="__TOMATO_ENVIRONMENT__"><div class="app-shell">
+<title>Tomato AI Platform</title><link rel="stylesheet" href="/static/dashboard.css"></head><body class="access-pending" data-environment="__TOMATO_ENVIRONMENT__" data-public-app-access="__TOMATO_PUBLIC_APP_ACCESS__"><div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
 <button id="sidebarClose" class="sidebar-close" type="button" aria-label="Close navigation" onclick="closeNavigation()">×</button>
 <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true"></span><span>Tomato<small>AI PLATFORM</small></span></a>
@@ -27,7 +27,7 @@
 </header>
 <main>
 <div id="status" class="inline-status" role="status" aria-live="polite"></div>
-<p id="readOnlyModeNote" class="read-only-mode-note hidden" role="note"></p>
+<p id="publicAccessModeNote" class="read-only-mode-note hidden" role="note"></p>
 <div class="overview-heading"><div><span class="section-kicker">LIVE OPERATIONS</span><h1>Overview</h1><p>Gateway health, spend, and traffic at a glance.</p></div><span class="environment-badge">LAST 24 HOURS</span></div>
 <div class="metric-grid" id="overview">
 <div class="card is-loading"><div class="muted">Requests / 24h</div><div class="metric" id="requests">—</div></div>
@@ -38,25 +38,30 @@
 <div class="card is-loading"><div class="muted">Cache hit rate</div><div class="metric" id="cacheRate">—</div></div>
 <div class="card is-loading"><div class="muted">Trace queue drops</div><div class="metric" id="traceDrops">—</div></div></div>
 <section class="system-controls" data-admin-only aria-labelledby="systemControlsTitle"><div class="section-heading"><div><span class="section-kicker">Emergency controls</span><h2 id="systemControlsTitle">Traffic safety</h2><p>Pause new gateway requests or deactivate every existing API key.</p></div><span id="gatewayState" class="environment-badge">Loading status…</span></div><div class="system-control-actions"><div><strong id="activeKeyCount">— active keys</strong><p id="gatewayControlHelp" class="table-note">Pausing blocks new completions. In-flight requests may finish.</p></div><div class="button-row"><button id="gatewayToggle" type="button" class="secondary">Pause gateway</button><button id="disableAllKeys" type="button" class="danger">Disable all keys</button><button id="enableKeyIssuance" type="button" class="secondary hidden">Resume key issuance</button></div></div><p id="systemControlStatus" class="inline-status" role="status" aria-live="polite"></p></section>
-<section id="teams-section"><div class="section-heading"><div><span class="section-kicker">Control plane / 01</span><h2>Teams &amp; budgets</h2><p>View route policies, rate limits, budgets, and aggregate usage.</p></div><button data-admin-only onclick="openTeamProvision()">+ New team</button></div>
-<dialog id="teamProvisionDialog" class="modal" data-admin-only aria-labelledby="teamProvisionTitle"><div id="teamProvision" class="modal-card team-provision"><div class="section-heading"><div><span class="section-kicker">NEW TEAM</span><h2 id="teamProvisionTitle">Provision a team</h2><p>Set the team’s routing and usage guardrails.</p></div><button class="secondary" type="button" onclick="closeTeamProvision()">Close</button></div><div class="field-grid">
+<section id="teams-section"><div class="section-heading"><div><span class="section-kicker">Control plane / 01</span><h2>Teams &amp; budgets</h2><p>Manage route policies, rate limits, budgets, and aggregate usage.</p></div><button onclick="openTeamProvision()">+ New team</button></div>
+<dialog id="teamProvisionDialog" class="modal" aria-labelledby="teamProvisionTitle"><div id="teamProvision" class="modal-card team-provision"><div class="section-heading"><div><span class="section-kicker">NEW TEAM</span><h2 id="teamProvisionTitle">Provision a team</h2><p>Set the team’s routing and usage guardrails.</p></div><button class="secondary" type="button" onclick="closeTeamProvision()">Close</button></div><div class="field-grid">
 <label class="wide">Team name<input id="teamName" value="support-team" maxlength="100"></label>
 <label>Requests / minute<input id="rpm" type="number" min="1" value="60"></label>
 <label>Budget (INR)<input id="budget" type="number" min="0.01" step="0.01" value="1000"></label>
 <label>Token budget<input id="tokenBudget" type="number" min="0" value="250000"></label>
 <label>Route policy<select id="routing"><option value="cheapest">Cheapest</option><option value="fastest">Fastest</option><option value="best_quality">Best quality</option></select></label>
+<label>A/B candidate<select id="createAbProvider"><option value="">Disabled</option></select></label>
+<label>Candidate traffic (%)<input id="createAbPercent" type="number" min="0" max="100" value="0"></label>
 <label>Cache similarity<input id="cacheThreshold" type="number" min="0.9" max="1" step="0.01" value="0.96"></label>
 <label>Cache TTL (seconds)<input id="cacheTtl" type="number" min="1" value="300"></label>
 <label class="wide">Blocked topics (comma-separated)<input id="blockedTopics" placeholder="e.g. medical advice, gambling"></label></div>
 <div class="button-row"><button onclick="createTeam()">Create team</button><p id="newKey" class="inline-status" role="status"></p></div></div></dialog>
 <div class="surface-card team-directory"><div class="section-heading"><h3>Team directory</h3><span class="table-note">Spend and token usage against configured caps</span></div><div class="table-wrap"><table><thead><tr><th>Team</th><th>Route</th><th>Spend / tokens</th><th>Manage</th></tr></thead><tbody id="teams"><tr><td colspan="4" class="muted">Loading teams…</td></tr></tbody></table></div></div>
-<dialog id="teamManager" class="team-drawer" data-admin-only aria-labelledby="teamManagerTitle"><div class="drawer-header"><div><span class="section-kicker">TEAM / SETTINGS &amp; KEYS</span><h3 id="teamManagerTitle">Manage team</h3></div><button class="secondary" type="button" onclick="closeTeamManager()">Close</button></div><div class="team-drawer-content">
+<div class="surface-card" style="margin-top:16px"><div class="section-heading"><h3>A/B routing · last 24 hours</h3></div><div id="abMetrics" class="table-note">Loading experiment metrics…</div></div>
+<dialog id="teamManager" class="team-drawer" aria-labelledby="teamManagerTitle"><div class="drawer-header"><div><span class="section-kicker">TEAM / SETTINGS &amp; KEYS</span><h3 id="teamManagerTitle">Manage team</h3></div><button class="secondary" type="button" onclick="closeTeamManager()">Close</button></div><div class="team-drawer-content">
 <div id="teamSettingsFields" class="field-grid">
 <label class="wide">Name<input id="editTeamName" maxlength="100"></label>
 <label>Requests / minute<input id="editRpm" type="number" min="1"></label>
 <label>Budget (INR)<input id="editBudget" type="number" min="0.01" step="0.01"></label>
 <label>Token budget (0 = unlimited)<input id="editTokenBudget" type="number" min="0"></label>
 <label>Route policy<select id="editRouting"><option value="cheapest">Cheapest</option><option value="fastest">Fastest</option><option value="best_quality">Best quality</option></select></label>
+<label>A/B candidate<select id="editAbProvider"><option value="">Disabled</option></select></label>
+<label>Candidate traffic (%)<input id="editAbPercent" type="number" min="0" max="100"></label>
 <label>Cache similarity<input id="editCacheThreshold" type="number" min="0.9" max="1" step="0.01"></label>
 <label>Cache TTL (seconds)<input id="editCacheTtl" type="number" min="1"></label>
 <label class="wide">Blocked topics<input id="editBlockedTopics" placeholder="Comma-separated"></label>
@@ -66,10 +71,10 @@
 <div class="button-row"><button id="teamDiscardChanges" class="secondary" type="button">Discard</button><button id="teamSaveChanges" type="button">Review &amp; Save</button></div></div></dialog></section>
 <section id="prompts-section"><div class="section-heading"><div><span class="section-kicker">Prompt operations / 02</span><h2>Prompt registry &amp; evaluations</h2><p id="promptRegistryNote">Version prompts, promote them instantly, and compare versions across configured providers.</p></div></div>
 <div class="prompt-selector-row"><label for="promptSelector">Prompt registry<input id="promptSelector" list="promptNameOptions" value="refund-resolution" maxlength="100" autocomplete="off"></label><datalist id="promptNameOptions"><option value="refund-resolution"></option></datalist><p id="lastPromoted" class="table-note">Loading promotion metadata…</p></div>
-<div class="grid"><div id="promptEditor" class="surface-card" data-admin-only><h3>Save a prompt version</h3>
+<div class="grid"><div id="promptEditor" class="surface-card"><h3>Save a prompt version</h3>
 <label>Template<textarea id="template" rows="4">Resolve customer refund questions. Order context: {input}</textarea></label><div class="button-row"><button onclick="createPrompt()">Save new version</button></div><p id="promptStatus" class="inline-status" role="status">Versions are immutable; save edits as a new version, then promote when ready.</p></div>
 <div class="surface-card"><h3 id="promptVersionsTitle">Versions &amp; promotion</h3><div id="prompts"></div></div></div>
-<div id="evalEditor" class="surface-card" data-admin-only style="margin-top:16px"><h3>Run a cross-model evaluation</h3><p>Uses the selected prompt above. Save a dataset, then compare at least two prompt versions across two configured provider names.</p>
+<div id="evalEditor" class="surface-card" style="margin-top:16px"><h3>Run a cross-model evaluation</h3><p>Uses the selected prompt above. Save a dataset, then compare at least two prompt versions across two configured provider names.</p>
 <div class="field-grid"><label>Dataset name<input id="evalDatasetName" value="refund-smoke"></label>
 <label>Prompt versions<input id="evalVersions" value="1,2" placeholder="1,2"></label><label>Providers<input id="evalModels" value="groq,openai" placeholder="groq,openai"></label>
 <div class="wide eval-field"><span class="field-label">Evaluation cases</span><div class="table-wrap"><table class="case-table"><thead><tr><th>Prompt</th><th>Expected answer</th><th></th></tr></thead><tbody id="evalCaseRows"></tbody></table></div><div class="button-row"><button class="secondary" type="button" onclick="addEvalCase()">+ Add case</button><span class="table-note">Use expected text for simple accuracy matching.</span></div></div></div>
@@ -79,11 +84,13 @@
 <section id="agent-section"><div class="section-heading"><div><span class="section-kicker">Reference app / 04</span><h2>Refund-resolution agent</h2><p>Uses the OpenAI-compatible gateway and mock orders. The demo provisions a temporary team key in this browser session.</p></div></div>
 <div class="agent-layout"><div class="surface-card"><h3>Run a real request</h3><div id="agentKeyState" class="agent-key-state"><i></i><span>No team key linked yet.</span></div>
 <div class="button-row"><button class="secondary" onclick="createAgentTeam()">Create demo team + connect key</button></div><p id="agentAccessHelp" class="table-note">Run is disabled until a demo team key is connected. Demo provisioning requires TOMATO_EVAL_HOOKS_ENABLED=true.</p>
+<label>Model<select id="agentModel"><option value="auto">Auto · team routing policy</option></select></label>
 <label>Customer message<input id="agentMessage" value="Where is order T1001?"></label><div class="button-row"><button id="runAgentButton" onclick="askAgent()" disabled>Run refund agent</button></div>
 <p id="agentStatus" class="inline-status" role="status" aria-live="polite"></p></div>
 <div class="surface-card agent-output"><h3>Agent response</h3><div id="agentBadges" class="agent-badges" aria-label="Tool calls and traces"></div><pre id="agentResult">Connect a demo team key to enable the reference agent. The key stays in this browser session and is sent only to the Tomato gateway.</pre></div></div></section>
 <section id="providers-section"><div class="section-heading"><div><span class="section-kicker">Model access / 05</span><h2>Configured providers</h2><p>Configured names and public status only. Live health probes are admin-only.</p></div><button id="checkProviderHealth" data-admin-only class="secondary" type="button">Check health</button></div><div id="providers" class="provider-list"><span class="muted">Loading configured providers…</span></div>
-<div id="providerHealthNote" class="provider-note">Health checks make a bounded authenticated GET to each provider’s models endpoint. They confirm API reachability and credentials, not model-generation quality. Provider API keys belong in the deployment secret manager, not this dashboard.</div></section></main></div></div>
+<div id="providerHealthNote" class="provider-note">Health checks make a bounded authenticated GET to each provider’s models endpoint. They confirm API reachability and credentials, not model-generation quality. Provider API keys belong in the deployment secret manager, not this dashboard.</div>
+<section class="surface-card shadow-report" aria-labelledby="shadowReportTitle"><div class="section-heading"><div><span class="section-kicker">Offline comparison / shadow</span><h2 id="shadowReportTitle">Shadow traffic report</h2><p>Only redacted, non-streaming requests without tools are mirrored. Response bodies are compared in memory and never stored.</p></div></div><div id="shadowReport" class="table-note">Loading shadow report…</div></section></section></main></div></div>
 <dialog id="keyRevealDialog" class="modal" aria-labelledby="keyRevealTitle">
 <div class="modal-card"><span class="section-kicker">ONE-TIME REVEAL</span><h2 id="keyRevealTitle">Save this API key</h2><p id="keyRevealDescription">Copy this key now. It cannot be retrieved again.</p>
 <div class="key-reveal-row"><input id="revealKeyValue" type="password" readonly aria-label="New API key"><button id="toggleRevealButton" class="secondary" type="button">Show</button><button id="copyRevealButton" class="secondary" type="button">Copy</button></div>

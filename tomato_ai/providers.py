@@ -18,8 +18,35 @@ from .storage import db
 
 circuits: Dict[str, Dict[str, Any]] = {}
 provider_locks: Dict[str, asyncio.Lock] = {}
+provider_clients: Dict[str, httpx.AsyncClient] = {}
 _budget_state: Dict[int, Dict[str, float]] = {}
 _budget_state_lock = threading.Lock()
+
+
+async def start_provider_clients():
+    for name in PROVIDERS:
+        if name not in provider_clients:
+            provider_clients[name] = httpx.AsyncClient(
+                timeout=httpx.Timeout(PROVIDER_TIMEOUT, connect=8.0),
+                limits=httpx.Limits(
+                    max_connections=100,
+                    max_keepalive_connections=20,
+                    keepalive_expiry=30.0,
+                ),
+            )
+
+
+async def close_provider_clients():
+    clients = list(provider_clients.values())
+    provider_clients.clear()
+    await asyncio.gather(*(client.aclose() for client in clients))
+
+
+async def close_provider_client(client: httpx.AsyncClient):
+    if any(client is shared for shared in provider_clients.values()):
+        return
+    await client.aclose()
+
 
 def reserve_budget(
     team: Dict[str, Any], ranked: List[str], payload: Dict[str, Any], input_estimate: int
@@ -166,19 +193,26 @@ def provider_cost(provider: str, usage: Dict[str, Any]) -> float:
     cfg = PROVIDERS[provider]
     return (prompt * cfg["input_price"] + completion * cfg["output_price"]) * USD_TO_INR / 1_000_000
 
+
+def provider_model(provider: str, requested_model: str) -> str:
+    cfg = PROVIDERS[provider]
+    models = cfg.get("models", [cfg["model"]])
+    return requested_model if requested_model in models else cfg["model"]
+
+
 async def call_provider(provider: str, payload: Dict[str, Any]) -> Tuple[httpx.Response, httpx.AsyncClient]:
     cfg = PROVIDERS[provider]
-    client = httpx.AsyncClient(timeout=httpx.Timeout(PROVIDER_TIMEOUT, connect=8.0))
+    client = provider_clients.get(provider)
+    shared = client is not None
+    if client is None:
+        client = httpx.AsyncClient(timeout=httpx.Timeout(PROVIDER_TIMEOUT, connect=8.0))
     headers = {"Authorization": "Bearer " + cfg["key"], "Content-Type": "application/json"}
     if provider == "openrouter":
         headers["HTTP-Referer"] = cfg["http_referer"]
         headers["X-Title"] = cfg["app_name"]
     request_payload = dict(payload)
     requested_model = str(request_payload.get("model", "auto"))
-    configured_model = cfg["model"]
-    request_payload["model"] = (
-        requested_model if requested_model == configured_model else configured_model
-    )
+    request_payload["model"] = provider_model(provider, requested_model)
     try:
         request = client.build_request(
             "POST", cfg["url"] + "/chat/completions", json=request_payload, headers=headers
@@ -186,5 +220,6 @@ async def call_provider(provider: str, payload: Dict[str, Any]) -> Tuple[httpx.R
         response = await client.send(request, stream=bool(request_payload.get("stream")))
         return response, client
     except Exception:
-        await client.aclose()
+        if not shared:
+            await client.aclose()
         raise

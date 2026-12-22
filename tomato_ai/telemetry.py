@@ -33,12 +33,12 @@ def persist_trace(item: Dict[str, Any]):
     with db() as c:
         c.execute(
             """INSERT INTO traces(id,team_id,route,provider,input_tokens,output_tokens,cost_inr,
-               latency_ms,cache_hit,fallback,error,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+               latency_ms,cache_hit,fallback,ab_arm,error,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 item["id"], item["team_id"], item["route"], item["provider"],
                 item["input_tokens"], item["output_tokens"], item["cost_inr"],
                 item["latency_ms"], int(item["cache_hit"]), int(item["fallback"]),
-                item["error"], item["created_at"],
+                item.get("ab_arm"), item["error"], item["created_at"],
             ),
         )
 

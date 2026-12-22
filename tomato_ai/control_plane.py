@@ -15,9 +15,11 @@ from .config import (
     CACHE_TTL_SECONDS,
     EVAL_HOOKS_ENABLED,
     PROVIDERS,
-    PUBLIC_DEMO_READ_ONLY,
+    PUBLIC_APP_ACCESS,
+    SHADOW_PROVIDER,
+    SHADOW_SAMPLE_RATE,
 )
-from .providers import call_provider, circuits, provider_cost
+from .providers import call_provider, close_provider_client, circuits, provider_cost
 from .security import (
     clear_rate_limit,
     get_team_key,
@@ -25,6 +27,7 @@ from .security import (
     key_digest,
     redact_text,
     require_admin,
+    require_public_app,
     require_public_read,
     utc_now,
 )
@@ -53,13 +56,14 @@ def system_status(is_admin: bool = Depends(require_public_read)):
         ).fetchone()[0]
     return {
         **gateway_status(),
-        "read_only": PUBLIC_DEMO_READ_ONLY and not is_admin,
+        "public_app_access": PUBLIC_APP_ACCESS,
+        "admin_authenticated": bool(is_admin),
         "active_api_keys": active_keys,
         "key_issuance_enabled": key_issuance_enabled(),
     }
 
 
-@router.post("/api/system/gateway")
+@router.post("/api/system/gateway", include_in_schema=False)
 def update_gateway_state(body: GatewayToggleRequest, _: Any = Depends(require_admin)):
     expected = "RESUME GATEWAY" if body.enabled else "PAUSE GATEWAY"
     if body.confirmation != expected:
@@ -75,7 +79,7 @@ class DisableAllKeysRequest(BaseModel):
     confirmation: str
 
 
-@router.post("/api/system/keys/disable-all")
+@router.post("/api/system/keys/disable-all", include_in_schema=False)
 def disable_all_keys(body: DisableAllKeysRequest, _: Any = Depends(require_admin)):
     if body.confirmation != "DISABLE ALL API KEYS":
         raise HTTPException(
@@ -93,7 +97,7 @@ def disable_all_keys(body: DisableAllKeysRequest, _: Any = Depends(require_admin
     return {"disabled_count": cursor.rowcount}
 
 
-@router.post("/api/system/keys/issuance")
+@router.post("/api/system/keys/issuance", include_in_schema=False)
 def update_key_issuance(body: GatewayToggleRequest, _: Any = Depends(require_admin)):
     expected = "ENABLE KEY ISSUANCE" if body.enabled else "PAUSE KEY ISSUANCE"
     if body.confirmation != expected:
@@ -108,6 +112,17 @@ def update_key_issuance(body: GatewayToggleRequest, _: Any = Depends(require_adm
 @router.get("/api/eval/providers")
 def eval_providers():
     return {"providers": list(PROVIDERS)}
+
+
+@router.get("/api/models")
+def configured_models():
+    return {
+        "models": [
+            {"id": model, "provider": name, "default": model == provider["model"]}
+            for name, provider in PROVIDERS.items()
+            for model in provider.get("models", [provider["model"]])
+        ]
+    }
 
 
 async def probe_provider(name: str) -> Dict[str, Any]:
@@ -154,7 +169,7 @@ async def probe_provider(name: str) -> Dict[str, Any]:
     }
 
 
-@router.get("/api/providers/health")
+@router.get("/api/providers/health", include_in_schema=False)
 async def provider_health(_: Any = Depends(require_admin)):
     return {"providers": await asyncio.gather(*(probe_provider(name) for name in PROVIDERS))}
 
@@ -219,12 +234,72 @@ def metrics(_: Any = Depends(require_public_read)):
         "teams": [dict(row) for row in teams],
     }
 
+@router.get("/api/ab/metrics")
+def ab_metrics(_: Any = Depends(require_public_read)):
+    since = datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat()
+    with db() as c:
+        rows = c.execute(
+            """SELECT ab_arm,latency_ms,cost_inr,error FROM traces
+               WHERE ab_arm IS NOT NULL AND created_at>=?""",
+            (since,),
+        ).fetchall()
+    arms = {}
+    for row in rows:
+        arm = str(row["ab_arm"])
+        aggregate = arms.setdefault(arm, {"requests": 0, "errors": 0, "spend_inr": 0.0, "latencies": []})
+        aggregate["requests"] += 1
+        aggregate["errors"] += int(bool(row["error"]))
+        aggregate["spend_inr"] += float(row["cost_inr"])
+        aggregate["latencies"].append(float(row["latency_ms"]))
+    result = {}
+    for arm, aggregate in arms.items():
+        latencies = sorted(aggregate.pop("latencies"))
+        count = aggregate["requests"]
+        result[arm] = {
+            **aggregate,
+            "error_rate": round(aggregate["errors"] / count, 4) if count else 0,
+            "spend_inr": round(aggregate["spend_inr"], 6),
+            "p50_ms": round(latencies[int((len(latencies) - 1) * 0.50)], 2) if latencies else None,
+            "p95_ms": round(latencies[int((len(latencies) - 1) * 0.95)], 2) if latencies else None,
+        }
+    return {"window_hours": 24, "arms": result}
+
+@router.get("/api/shadow/metrics")
+def shadow_metrics(_: Any = Depends(require_public_read)):
+    since = datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat()
+    with db() as c:
+        aggregate = c.execute(
+            """SELECT COUNT(*) AS comparisons,AVG(similarity) AS mean_similarity,
+                      COALESCE(SUM(cost_inr),0) AS spend_inr
+               FROM shadow_traces WHERE created_at>=?""",
+            (since,),
+        ).fetchone()
+        rows = c.execute(
+            """SELECT id,team_id,primary_provider,shadow_provider,similarity,latency_ms,
+                      input_tokens,output_tokens,cost_inr,error,created_at
+               FROM shadow_traces WHERE created_at>=? ORDER BY created_at DESC LIMIT 100""",
+            (since,),
+        ).fetchall()
+    comparisons = [dict(row) for row in rows]
+    return {
+        "enabled": bool(SHADOW_PROVIDER and SHADOW_SAMPLE_RATE),
+        "candidate_provider": SHADOW_PROVIDER or None,
+        "sample_rate": SHADOW_SAMPLE_RATE,
+        "comparisons_24h": int(aggregate["comparisons"] or 0),
+        "mean_similarity": (
+            round(float(aggregate["mean_similarity"]), 4)
+            if aggregate["mean_similarity"] is not None else None
+        ),
+        "shadow_spend_inr_24h": round(float(aggregate["spend_inr"] or 0), 6),
+        "comparisons": comparisons,
+    }
+
 @router.get("/api/traces")
 def get_traces(limit: int = 100, _: Any = Depends(require_public_read)):
     with db() as c:
         rows = c.execute(
             """SELECT id,team_id,route,provider,input_tokens,output_tokens,cost_inr,latency_ms,
-               cache_hit,fallback,error,created_at FROM traces ORDER BY created_at DESC LIMIT ?""",
+               cache_hit,fallback,ab_arm,error,created_at FROM traces ORDER BY created_at DESC LIMIT ?""",
             (max(1, min(limit, 500)),),
         ).fetchall()
     return [dict(row) for row in rows]
@@ -238,23 +313,34 @@ class TeamUpdate(BaseModel):
     blocked_topics: Optional[List[str]] = None
     cache_threshold: Optional[float] = Field(default=None, ge=0.9, le=1)
     cache_ttl: Optional[int] = Field(default=None, ge=1, le=86400)
+    ab_provider: Optional[str] = None
+    ab_percent: Optional[int] = Field(default=None, ge=0, le=100)
 
 @router.get("/api/teams")
-def list_teams(is_admin: bool = Depends(require_public_read)):
+def list_teams(_: bool = Depends(require_public_read)):
     with db() as c:
-        if PUBLIC_DEMO_READ_ONLY and not is_admin:
-            return [dict(row) for row in c.execute(
-                "SELECT id,name,rpm,budget_inr,budget_tokens,routing,used_inr,used_tokens FROM teams"
-            )]
         return [dict(row) for row in c.execute(
-            "SELECT id,name,rpm,budget_inr,budget_tokens,routing,blocked_topics,cache_threshold,cache_ttl,used_inr,used_tokens FROM teams"
+            "SELECT id,name,rpm,budget_inr,budget_tokens,routing,blocked_topics,cache_threshold,cache_ttl,ab_provider,ab_percent,used_inr,used_tokens FROM teams"
         )]
 
 @router.patch("/api/teams/{team_id}")
-def update_team(team_id: int, update: TeamUpdate, _: Any = Depends(require_admin)):
+def update_team(team_id: int, update: TeamUpdate, _: Any = Depends(require_public_app)):
     values = update.dict(exclude_unset=True)
     if "routing" in values and values["routing"] not in ("cheapest", "fastest", "best_quality"):
         raise HTTPException(status_code=422, detail="routing must be cheapest, fastest, or best_quality.")
+    if values.get("ab_provider") is not None and values["ab_provider"] not in PROVIDERS:
+        raise HTTPException(status_code=422, detail="ab_provider must name a configured provider.")
+    if "ab_provider" in values and values["ab_provider"] is None:
+        if int(values.get("ab_percent", 0) or 0) > 0:
+            raise HTTPException(status_code=422, detail="A disabled A/B candidate cannot receive traffic.")
+        values["ab_percent"] = 0
+    elif values.get("ab_percent", 0) and values.get("ab_provider") is None:
+        with db() as c:
+            current = c.execute(
+                "SELECT ab_provider FROM teams WHERE id=?", (team_id,)
+            ).fetchone()
+        if not current or not current["ab_provider"]:
+            raise HTTPException(status_code=422, detail="Set ab_provider before enabling an A/B percentage.")
     if "blocked_topics" in values:
         values["blocked_topics"] = json.dumps(values["blocked_topics"])
     if not values:
@@ -276,19 +362,26 @@ class TeamCreate(BaseModel):
     blocked_topics: List[str] = Field(default_factory=list)
     cache_threshold: float = Field(default=CACHE_THRESHOLD, ge=0.9, le=1)
     cache_ttl: int = Field(default=CACHE_TTL_SECONDS, ge=1, le=86400)
+    ab_provider: Optional[str] = None
+    ab_percent: int = Field(default=0, ge=0, le=100)
 
 @router.post("/api/teams")
-def create_team(body: TeamCreate, _: Any = Depends(require_admin)):
+def create_team(body: TeamCreate, _: Any = Depends(require_public_app)):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     if body.routing not in ("cheapest", "fastest", "best_quality"):
         raise HTTPException(status_code=422, detail="Unsupported routing policy.")
+    if body.ab_provider is not None and body.ab_provider not in PROVIDERS:
+        raise HTTPException(status_code=422, detail="ab_provider must name a configured provider.")
+    if body.ab_percent and not body.ab_provider:
+        raise HTTPException(status_code=422, detail="Set ab_provider before enabling an A/B percentage.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
     with db() as c:
         cursor = c.execute(
-            "INSERT INTO teams(name,rpm,budget_inr,budget_tokens,routing,blocked_topics,cache_threshold,cache_ttl,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO teams(name,rpm,budget_inr,budget_tokens,routing,blocked_topics,cache_threshold,cache_ttl,ab_provider,ab_percent,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (body.name, body.rpm, body.budget_inr, body.budget_tokens, body.routing,
-             json.dumps(body.blocked_topics), body.cache_threshold, body.cache_ttl, utc_now()),
+             json.dumps(body.blocked_topics), body.cache_threshold, body.cache_ttl,
+             body.ab_provider, body.ab_percent, utc_now()),
         )
         team_id = cursor.lastrowid
         c.execute(
@@ -303,7 +396,7 @@ class KeyCreate(BaseModel):
     rpm: Optional[int] = Field(default=None, ge=1, le=100000)
 
 @router.get("/api/teams/{team_id}/keys")
-def list_team_keys(team_id: int, _: Any = Depends(require_admin)):
+def list_team_keys(team_id: int, _: Any = Depends(require_public_read)):
     with db() as c:
         rows = c.execute(
             "SELECT id,label,rpm,active,created_at FROM api_keys WHERE team_id=? ORDER BY id",
@@ -312,7 +405,7 @@ def list_team_keys(team_id: int, _: Any = Depends(require_admin)):
     return [dict(row) for row in rows]
 
 @router.post("/api/teams/{team_id}/keys")
-def create_team_key(team_id: int, body: KeyCreate, _: Any = Depends(require_admin)):
+def create_team_key(team_id: int, body: KeyCreate, _: Any = Depends(require_public_app)):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
@@ -329,7 +422,7 @@ def create_team_key(team_id: int, body: KeyCreate, _: Any = Depends(require_admi
     return {"id": cursor.lastrowid, "api_key": raw_key}
 
 @router.delete("/api/teams/{team_id}/keys/{key_id}")
-def revoke_team_key(team_id: int, key_id: int, _: Any = Depends(require_admin)):
+def revoke_team_key(team_id: int, key_id: int, _: Any = Depends(require_public_app)):
     with db() as c:
         cursor = c.execute("DELETE FROM api_keys WHERE id=? AND team_id=?", (key_id, team_id))
     if not cursor.rowcount:
@@ -342,7 +435,7 @@ class PromptRequest(BaseModel):
     template: str
 
 @router.post("/api/prompts/{name}")
-def create_prompt(name: str, prompt: PromptRequest, _: Any = Depends(require_admin)):
+def create_prompt(name: str, prompt: PromptRequest, _: Any = Depends(require_public_app)):
     if not name.strip() or len(name) > 100:
         raise HTTPException(status_code=422, detail="Prompt name must be 1-100 characters.")
     with db() as c:
@@ -354,13 +447,8 @@ def create_prompt(name: str, prompt: PromptRequest, _: Any = Depends(require_adm
     return {"name": name, "version": version}
 
 @router.get("/api/prompts")
-def list_prompt_names(is_admin: bool = Depends(require_public_read)):
+def list_prompt_names(_: bool = Depends(require_public_read)):
     with db() as c:
-        if not is_admin:
-            exists = c.execute(
-                "SELECT 1 FROM prompts WHERE name='refund-resolution' LIMIT 1"
-            ).fetchone()
-            return {"prompts": ["refund-resolution"] if exists else []}
         return {
             "prompts": [
                 row["name"] for row in c.execute(
@@ -370,17 +458,8 @@ def list_prompt_names(is_admin: bool = Depends(require_public_read)):
         }
 
 @router.get("/api/prompts/{name}")
-def list_prompts(name: str, is_admin: bool = Depends(require_public_read)):
+def list_prompts(name: str, _: bool = Depends(require_public_read)):
     with db() as c:
-        if PUBLIC_DEMO_READ_ONLY and not is_admin:
-            template_column = ",p.template" if name == "refund-resolution" else ""
-            return [dict(row) for row in c.execute(
-                "SELECT p.name,p.version,p.created_at,a.promoted_at AS last_promoted_at,"
-                "CASE WHEN a.version=p.version THEN 1 ELSE 0 END AS active"
-                + template_column + " "
-                "FROM prompts p LEFT JOIN active_prompts a ON a.name=p.name WHERE p.name=? ORDER BY p.version",
-                (name,),
-            )]
         return [dict(row) for row in c.execute(
             "SELECT p.name,p.version,p.template,p.created_at,a.promoted_at AS last_promoted_at,"
             "CASE WHEN a.version=p.version THEN 1 ELSE 0 END AS active "
@@ -389,7 +468,7 @@ def list_prompts(name: str, is_admin: bool = Depends(require_public_read)):
         )]
 
 @router.post("/api/prompts/{name}/{version}/promote")
-def promote_prompt(name: str, version: int, _: Any = Depends(require_admin)):
+def promote_prompt(name: str, version: int, _: Any = Depends(require_public_app)):
     with db() as c:
         if not c.execute("SELECT 1 FROM prompts WHERE name=? AND version=?", (name, version)).fetchone():
             raise HTTPException(status_code=404, detail="Unknown prompt version.")
@@ -409,7 +488,7 @@ class EvalDatasetRequest(BaseModel):
 
 
 @router.put("/api/eval/datasets/{name}")
-def save_eval_dataset(name: str, dataset: EvalDatasetRequest, _: Any = Depends(require_admin)):
+def save_eval_dataset(name: str, dataset: EvalDatasetRequest, _: Any = Depends(require_public_app)):
     if not name.strip() or len(name) > 100 or not dataset.cases:
         raise HTTPException(status_code=422, detail="Dataset name and at least one case are required.")
     with db() as c:
@@ -421,7 +500,7 @@ def save_eval_dataset(name: str, dataset: EvalDatasetRequest, _: Any = Depends(r
 
 
 @router.get("/api/eval/datasets/{name}")
-def get_eval_dataset(name: str, _: Any = Depends(require_admin)):
+def get_eval_dataset(name: str, _: Any = Depends(require_public_read)):
     with db() as c:
         row = c.execute("SELECT cases,updated_at FROM eval_datasets WHERE name=?", (name,)).fetchone()
     if not row:
@@ -481,7 +560,7 @@ async def run_eval(ident: int, run: EvalRun):
                         })
                     finally:
                         await response.aclose()
-                        await client.aclose()
+                        await close_provider_client(client)
         with db() as c:
             c.execute("UPDATE eval_runs SET status='completed',result=? WHERE id=?",
                       (json.dumps(results), ident))
@@ -491,7 +570,7 @@ async def run_eval(ident: int, run: EvalRun):
                       (str(error)[:500], ident))
 
 @router.post("/api/evals")
-async def evaluate(run: EvalRun, _: Any = Depends(require_admin)):
+async def evaluate(run: EvalRun, _: Any = Depends(require_public_app)):
     if (not run.cases and not run.dataset) or not run.models or not run.versions:
         raise HTTPException(status_code=422, detail="Provide cases or a dataset, models, and prompt versions.")
     if run.cases and run.dataset:
@@ -508,7 +587,7 @@ async def evaluate(run: EvalRun, _: Any = Depends(require_admin)):
     return {"id": ident, "status": "queued"}
 
 @router.get("/api/evals/{ident}")
-def eval_result(ident: int, _: Any = Depends(require_admin)):
+def eval_result(ident: int, _: Any = Depends(require_public_read)):
     with db() as c:
         row = c.execute("SELECT id,name,status,result,error,created_at FROM eval_runs WHERE id=?", (ident,)).fetchone()
     if not row:

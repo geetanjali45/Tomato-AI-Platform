@@ -9,9 +9,10 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from .cache import cache_embedding, find_cache, save_cache
 from .config import MAX_RETRIES, PROVIDERS, SINGLE_INSTANCE_FAST_PATH
+from .experiments import schedule_shadow, select_ab_arm, should_shadow
 from .providers import (
-    call_provider, circuit_allows, circuit_result, estimate_tokens,
-    provider_cost, ranked_providers, reserve_budget, settle_budget,
+    call_provider, close_provider_client, circuit_allows, circuit_result, estimate_tokens,
+    provider_cost, provider_model, ranked_providers, reserve_budget, settle_budget,
 )
 from .security import (
     blocked_topic, check_rate_limit, json_output_schema, openai_error,
@@ -126,7 +127,7 @@ async def repair_json_output(
             }, repair_elapsed
         finally:
             await response.aclose()
-            await client.aclose()
+            await close_provider_client(client)
 
 
 async def trace_rejection(
@@ -218,13 +219,22 @@ async def gateway_completion(
     ranked = ranked_providers(policy)
     requested_model = str(payload.get("model", "auto"))
     if requested_model != "auto":
-        matches = [name for name, cfg in PROVIDERS.items() if requested_model in (name, cfg["model"])]
+        matches = [
+            name for name, cfg in PROVIDERS.items()
+            if requested_model == name
+            or requested_model in cfg.get("models", [cfg["model"]])
+        ]
         if matches:
             ranked = matches + [name for name in ranked if name not in matches]
+    ranked, ab_arm = select_ab_arm(team, safe_payload, ranked, requested_model)
     if not ranked:
         await trace_rejection(trace_id, team["id"], route, started, "provider_unavailable")
         return openai_error("No LLM provider is configured.", "provider_unavailable", 503)
-    model_key = requested_model if requested_model != "auto" else policy
+    model_key = (
+        "ab:" + ab_arm + ":" + ranked[0]
+        if ab_arm
+        else requested_model if requested_model != "auto" else policy
+    )
     signature = request_signature(safe_payload, model_key)
     cache_vector = None
     if can_cache:
@@ -238,9 +248,13 @@ async def gateway_completion(
                 "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
                 "latency_ms": (time.monotonic() - started) * 1000, "cache_hit": True,
                 "fallback": False, "error": None, "created_at": utc_now(),
+                "ab_arm": ab_arm,
             })
             cached["x_tomato_cache"] = "hit"
-            return JSONResponse(cached, headers={"X-Tomato-Cache": "HIT", "X-Request-Id": trace_id})
+            headers = {"X-Tomato-Cache": "HIT", "X-Request-Id": trace_id}
+            if ab_arm:
+                headers["X-Tomato-AB-Arm"] = ab_arm
+            return JSONResponse(cached, headers=headers)
 
     reservation = (
         reserve_budget(team, ranked, safe_payload, estimate)
@@ -278,14 +292,14 @@ async def gateway_completion(
                 if response.status_code == 429:
                     failure_reasons[provider] = "HTTP " + str(response.status_code)
                     await response.aclose()
-                    await client.aclose()
+                    await close_provider_client(client)
                     response = client = None
                     await circuit_result(provider, False)
                     break
                 if response.status_code >= 500:
                     failure_reasons[provider] = "HTTP " + str(response.status_code)
                     await response.aclose()
-                    await client.aclose()
+                    await close_provider_client(client)
                     response = client = None
                     if attempt + 1 < MAX_RETRIES:
                         await asyncio.sleep(min(0.15 * (2 ** attempt), 0.6))
@@ -295,7 +309,7 @@ async def gateway_completion(
                 if response.status_code >= 400:
                     failure_reasons[provider] = "HTTP " + str(response.status_code)
                     await response.aclose()
-                    await client.aclose()
+                    await close_provider_client(client)
                     response = client = None
                     break
                 selected = provider
@@ -307,7 +321,7 @@ async def gateway_completion(
                 if response is not None:
                     await response.aclose()
                 if client is not None:
-                    await client.aclose()
+                    await close_provider_client(client)
                 if attempt + 1 < MAX_RETRIES:
                     await asyncio.sleep(min(0.15 * (2 ** attempt), 0.6))
                     continue
@@ -318,7 +332,7 @@ async def gateway_completion(
                 if response is not None:
                     await response.aclose()
                 if client is not None:
-                    await client.aclose()
+                    await close_provider_client(client)
                 await circuit_result(provider, False)
                 break
         if selected:
@@ -334,7 +348,8 @@ async def gateway_completion(
             "id": trace_id, "team_id": team["id"], "route": route, "provider": ",".join(tried) or None,
             "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
             "latency_ms": (time.monotonic() - started) * 1000, "cache_hit": False,
-            "fallback": len(tried) > 1, "error": failure_summary, "created_at": utc_now(),
+            "fallback": len(tried) > 1, "ab_arm": ab_arm,
+            "error": failure_summary, "created_at": utc_now(),
         })
         return openai_error(
             "All configured providers failed or are unavailable (" + failure_summary + "). Check provider credentials, model names, and endpoint settings.",
@@ -367,6 +382,7 @@ async def gateway_completion(
                     "output_tokens": int(usage.get("completion_tokens", 0) or 0),
                     "cost_inr": cost, "latency_ms": (time.monotonic() - started) * 1000,
                     "cache_hit": False, "fallback": fallback, "error": None, "created_at": utc_now(),
+                    "ab_arm": ab_arm,
                 })
             except asyncio.CancelledError:
                 await run_write(settle_budget, team["id"], reservation, 0, 0.0)
@@ -378,15 +394,18 @@ async def gateway_completion(
                     "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
                     "latency_ms": (time.monotonic() - started) * 1000, "cache_hit": False,
                     "fallback": fallback, "error": "stream_interrupted", "created_at": utc_now(),
+                    "ab_arm": ab_arm,
                 })
                 raise
             finally:
                 await response.aclose()
-                await client.aclose()
+                await close_provider_client(client)
         return StreamingResponse(
             relay(), media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
                      "X-Request-Id": trace_id, "X-Tomato-Provider": selected,
+                     "X-Tomato-Model": provider_model(selected, requested_model),
+                     **({"X-Tomato-AB-Arm": ab_arm} if ab_arm else {}),
                      **gateway_timing_headers(
                          started, gateway_started, provider_elapsed,
                          first_provider_started, provider_ready_at,
@@ -408,7 +427,7 @@ async def gateway_completion(
             tokens = int(usage.get("prompt_tokens", 0) or 0) + int(usage.get("completion_tokens", 0) or 0)
         cost = provider_cost(selected, usage)
         await run_write(settle_budget, team["id"], reservation, tokens, cost)
-        if can_cache and not schema_error and cache_vector is not None:
+        if can_cache and not fallback and not schema_error and cache_vector is not None:
             await run_write(save_cache, team["id"], signature, text, data, cache_vector)
         await enqueue_trace({
             "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
@@ -416,20 +435,34 @@ async def gateway_completion(
             "output_tokens": int(usage.get("completion_tokens", 0) or 0),
             "cost_inr": cost, "latency_ms": (time.monotonic() - started) * 1000,
             "cache_hit": False, "fallback": fallback,
+            "ab_arm": ab_arm,
             "error": "schema_validation_failed" if schema_error else None, "created_at": utc_now(),
         })
         if schema and schema_error:
             return openai_error("Model output failed JSON Schema validation after one repair attempt.", "invalid_json_schema_output", 502)
+        if not schema_error and should_shadow(trace_id, safe_payload, selected):
+            try:
+                primary_content = data["choices"][0]["message"].get("content") or ""
+                if isinstance(primary_content, str):
+                    schedule_shadow(
+                        trace_id, team, safe_payload, selected, primary_content
+                    )
+            except (KeyError, IndexError, TypeError):
+                pass
+        response_headers = {
+            "X-Request-Id": trace_id,
+            "X-Tomato-Provider": selected,
+            "X-Tomato-Model": provider_model(selected, requested_model),
+            **gateway_timing_headers(
+                started, gateway_started, provider_elapsed,
+                first_provider_started, provider_ready_at,
+            ),
+        }
+        if ab_arm:
+            response_headers["X-Tomato-AB-Arm"] = ab_arm
         return JSONResponse(
             data,
-            headers={
-                "X-Request-Id": trace_id,
-                "X-Tomato-Provider": selected,
-                **gateway_timing_headers(
-                    started, gateway_started, provider_elapsed,
-                    first_provider_started, provider_ready_at,
-                ),
-            },
+            headers=response_headers,
         )
     except (ValueError, KeyError, TypeError):
         await run_write(settle_budget, team["id"], reservation, 0, 0.0)
@@ -437,9 +470,10 @@ async def gateway_completion(
             "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
             "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
             "latency_ms": (time.monotonic() - started) * 1000, "cache_hit": False,
-            "fallback": fallback, "error": "invalid_provider_response", "created_at": utc_now(),
+            "fallback": fallback, "ab_arm": ab_arm,
+            "error": "invalid_provider_response", "created_at": utc_now(),
         })
         return openai_error("Provider returned an invalid response.", "invalid_provider_response", 502)
     finally:
         await response.aclose()
-        await client.aclose()
+        await close_provider_client(client)

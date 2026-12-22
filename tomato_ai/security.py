@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional
 from fastapi import Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from .config import ADMIN_TOKEN, DATABASE_URL, PUBLIC_DEMO_READ_ONLY, SINGLE_INSTANCE_FAST_PATH
+from .config import ADMIN_TOKEN, DATABASE_URL, PUBLIC_APP_ACCESS, SINGLE_INSTANCE_FAST_PATH
 from .storage import begin_write, db
 
 _team_key_cache: Dict[str, Dict[str, Any]] = {}
@@ -63,10 +63,16 @@ def require_admin(authorization: Optional[str] = Header(default=None)):
 def require_public_read(
     request: Request, authorization: Optional[str] = Header(default=None)
 ):
-    if PUBLIC_DEMO_READ_ONLY and request.method == "GET" and not authorization:
+    if PUBLIC_APP_ACCESS and request.method == "GET" and not authorization:
         return False
     require_admin(authorization)
     return True
+
+
+def require_public_app(authorization: Optional[str] = Header(default=None)):
+    if PUBLIC_APP_ACCESS and not authorization:
+        return False
+    return require_admin(authorization)
 
 
 def invalidate_team_key_cache(team_id: Optional[int] = None, key_id: Optional[int] = None):
@@ -120,9 +126,19 @@ def warm_team_key_cache():
 
 def redact_text(value: str) -> str:
     value = re.sub(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b", "[REDACTED_PAN]", value, flags=re.I)
-    value = re.sub(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b", "[REDACTED_AADHAAR]", value)
-    value = re.sub(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "[REDACTED_EMAIL]", value, flags=re.I)
-    value = re.sub(r"(?<!\w)(?:\+?91[\s.-]?)?[6-9]\d{9}(?!\w)", "[REDACTED_PHONE]", value)
+    aadhaar = r"(?<![\w०-९])(?:[0-9०-९]{4}[\s-]?){2}[0-9०-९]{4}(?![\w०-९])"
+    value = re.sub(aadhaar, "[REDACTED_AADHAAR]", value)
+    email = r"(?<![\w.+-])[\w.%+-]+@[\w.-]+\.[A-Z]{2,}(?![\w.-])"
+    value = re.sub(email, "[REDACTED_EMAIL]", value, flags=re.I)
+    phone = r"(?<![\w०-९])(?:\+?(?:91|९१)[\s().-]*)?[6-9६-९](?:[\s.-]?[0-9०-९]){9}(?![\w०-९])"
+
+    def redact_phone(match):
+        digits = "".join(char for char in match.group(0) if char.isdigit())
+        normalized = digits.translate(str.maketrans("०१२३४५६७८९", "0123456789"))
+        national = normalized[2:] if len(normalized) == 12 and normalized.startswith("91") else normalized
+        return "[REDACTED_PHONE]" if len(national) == 10 and national[0] in "6789" else match.group(0)
+
+    value = re.sub(phone, redact_phone, value)
     return value
 
 def scrub_payload(payload: Dict[str, Any]) -> Dict[str, Any]:

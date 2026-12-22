@@ -21,6 +21,12 @@ for _name, _spec in PROVIDER_SPECS.items():
     _key = os.getenv("TOMATO_" + _env, os.getenv(_env, ""))
     if _key:
         _model = os.getenv("TOMATO_" + _name.upper() + "_MODEL", _model)
+        _additional_models = [
+            model.strip()
+            for model in os.getenv("TOMATO_" + _name.upper() + "_MODELS", "").split(",")
+            if model.strip()
+        ]
+        _models = list(dict.fromkeys([_model] + _additional_models))
         _free_model = _name == "openrouter" and (
             _model == "openrouter/free" or _model.endswith(":free")
         )
@@ -30,6 +36,7 @@ for _name, _spec in PROVIDER_SPECS.items():
             "key": _key,
             "url": os.getenv("TOMATO_" + _name.upper() + "_BASE_URL", _url).rstrip("/"),
             "model": _model,
+            "models": _models,
             "input_price": float(os.getenv("TOMATO_" + _name.upper() + "_INPUT_USD_PER_M", _input_price)),
             "output_price": float(os.getenv("TOMATO_" + _name.upper() + "_OUTPUT_USD_PER_M", _output_price)),
             "speed": _speed,
@@ -42,6 +49,16 @@ for _name, _spec in PROVIDER_SPECS.items():
             PROVIDERS[_name]["app_name"] = os.getenv(
                 "TOMATO_OPENROUTER_APP_NAME", "Tomato AI Platform"
             )
+
+MODEL_PROVIDERS = {}
+for _provider_name, _provider in PROVIDERS.items():
+    for _model_name in _provider["models"]:
+        _existing_provider = MODEL_PROVIDERS.get(_model_name)
+        if _existing_provider and _existing_provider != _provider_name:
+            raise ValueError(
+                "Model ID " + _model_name + " is configured for multiple providers."
+            )
+        MODEL_PROVIDERS[_model_name] = _provider_name
 
 DATABASE_URL = (
     os.getenv("TOMATO_DATABASE_URL") or os.getenv("SUPABASE_DATABASE_URL") or ""
@@ -81,9 +98,10 @@ TRACE_QUEUE_LIMIT = int(os.getenv("TOMATO_TRACE_QUEUE_LIMIT", "10000"))
 EVAL_HOOKS_ENABLED = os.getenv("TOMATO_EVAL_HOOKS_ENABLED", "false").lower() in ("1", "true", "yes")
 
 ADMIN_TOKEN = os.getenv("TOMATO_ADMIN_TOKEN", "")
-PUBLIC_DEMO_READ_ONLY = os.getenv("TOMATO_PUBLIC_DEMO_READ_ONLY", "false").lower() in (
-    "1", "true", "yes"
-)
+_public_app_access = os.getenv("TOMATO_PUBLIC_APP_ACCESS")
+if _public_app_access is None:
+    _public_app_access = os.getenv("TOMATO_PUBLIC_DEMO_READ_ONLY", "false")
+PUBLIC_APP_ACCESS = _public_app_access.lower() in ("1", "true", "yes")
 SINGLE_INSTANCE_FAST_PATH = os.getenv("TOMATO_SINGLE_INSTANCE_FAST_PATH", "false").lower() in (
     "1", "true", "yes"
 )
@@ -130,3 +148,12 @@ if ENVIRONMENT not in {"production", "staging", "development"}:
 PROVIDER_TIMEOUT = float(os.getenv("TOMATO_PROVIDER_TIMEOUT_SECONDS", "35"))
 
 MAX_RETRIES = max(1, int(os.getenv("TOMATO_PROVIDER_RETRIES", "2")))
+
+SHADOW_PROVIDER = os.getenv("TOMATO_SHADOW_PROVIDER", "").strip().lower()
+if SHADOW_PROVIDER and SHADOW_PROVIDER not in PROVIDERS:
+    raise ValueError("TOMATO_SHADOW_PROVIDER must name a configured provider.")
+SHADOW_SAMPLE_RATE = float(os.getenv("TOMATO_SHADOW_SAMPLE_RATE", "0"))
+if not 0 <= SHADOW_SAMPLE_RATE <= 0.1:
+    raise ValueError("TOMATO_SHADOW_SAMPLE_RATE must be between 0 and 0.1.")
+if SHADOW_SAMPLE_RATE and not SHADOW_PROVIDER:
+    raise ValueError("TOMATO_SHADOW_SAMPLE_RATE requires TOMATO_SHADOW_PROVIDER.")

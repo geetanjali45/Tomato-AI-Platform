@@ -2,7 +2,7 @@ import asyncio
 import time
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -10,18 +10,22 @@ from tomato_ai.config import (
     DATABASE_URL,
     DB_SCHEMA,
     PROVIDERS,
+    SHADOW_PROVIDER,
+    SHADOW_SAMPLE_RATE,
     SINGLE_INSTANCE_FAST_PATH,
 )
 from tomato_ai.control_plane import router as control_plane_router
 from tomato_ai.dashboard import DASHBOARD_HTML
 from tomato_ai.gateway import gateway_completion
+from tomato_ai.experiments import stop_shadow_tasks
+from tomato_ai.mcp_server import router as mcp_router
 from tomato_ai.prompts import expand_registered_prompt
+from tomato_ai.providers import close_provider_clients, start_provider_clients
 from tomato_ai.reference_agent import router as reference_agent_router
 from tomato_ai.security import (
     cached_team_key,
     get_team_key,
     openai_error,
-    require_public_read,
     warm_team_key_cache,
 )
 from tomato_ai.service_state import gateway_status
@@ -39,13 +43,17 @@ if SINGLE_INSTANCE_FAST_PATH:
     gateway_status()
     warm_team_key_cache()
 app.add_event_handler("startup", start_trace_worker)
+app.add_event_handler("startup", start_provider_clients)
 app.add_event_handler("shutdown", stop_trace_worker)
+app.add_event_handler("shutdown", stop_shadow_tasks)
+app.add_event_handler("shutdown", close_provider_clients)
 app.add_event_handler("shutdown", close_db_pool)
 app.include_router(control_plane_router)
 app.include_router(reference_agent_router)
+app.include_router(mcp_router)
 
 
-@app.get("/", response_class=HTMLResponse, dependencies=[Depends(require_public_read)])
+@app.get("/", response_class=HTMLResponse)
 def dashboard():
     return HTMLResponse(DASHBOARD_HTML)
 
@@ -58,6 +66,7 @@ def health():
         "database_backend": "postgresql" if DATABASE_URL else "sqlite",
         "database_schema": DB_SCHEMA if DATABASE_URL else None,
         "single_instance_fast_path": SINGLE_INSTANCE_FAST_PATH,
+        "shadow_enabled": bool(SHADOW_PROVIDER and SHADOW_SAMPLE_RATE),
     }
 
 

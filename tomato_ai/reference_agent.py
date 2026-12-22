@@ -29,8 +29,13 @@ async def refund_agent(request: Request):
     try:
         body = await request.json()
         message = body["message"]
+        model = body.get("model", "auto")
     except (ValueError, KeyError, TypeError):
         raise HTTPException(status_code=400, detail="Provide a message.")
+    if not isinstance(message, str) or not message.strip():
+        raise HTTPException(status_code=400, detail="Provide a non-empty message.")
+    if not isinstance(model, str) or not model.strip() or len(model) > 200:
+        raise HTTPException(status_code=400, detail="Model must be a non-empty string of at most 200 characters.")
     authorization = request.headers.get("authorization")
     if not authorization:
         raise HTTPException(status_code=401, detail="Provide a team API key in the Authorization header.")
@@ -46,7 +51,7 @@ async def refund_agent(request: Request):
     trace_ids = []
     async with httpx.AsyncClient(timeout=90) as client:
         for turn in range(5):
-            payload = {"model": "auto", "messages": messages, "tools": REFUND_TOOLS}
+            payload = {"model": model, "messages": messages, "tools": REFUND_TOOLS}
             if requires_order_lookup and turn == 0:
                 payload["tool_choice"] = "required"
             response = await client.post(
