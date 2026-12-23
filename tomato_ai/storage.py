@@ -29,7 +29,7 @@ def open_db_pool():
 
             _postgres_pool = ConnectionPool(
                 DATABASE_URL,
-                min_size=2,
+                min_size=1,
                 max_size=DB_POOL_MAX_SIZE,
                 timeout=5,
                 kwargs={
