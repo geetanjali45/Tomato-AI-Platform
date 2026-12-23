@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 
@@ -14,7 +15,9 @@ def parse_time_range(
 
     def parse(value: str) -> datetime:
         try:
-            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            normalized = value.strip().replace("Z", "+00:00")
+            normalized = re.sub(r"(\.\d{6})\d+", r"\1", normalized)
+            parsed = datetime.fromisoformat(normalized)
         except (AttributeError, TypeError, ValueError) as exc:
             raise ValueError("Times must be valid ISO-8601 date or datetime values.") from exc
         if parsed.tzinfo is None:

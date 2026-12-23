@@ -171,7 +171,7 @@ async def probe_provider(name: str) -> Dict[str, Any]:
 
 
 @router.get("/api/providers/health", include_in_schema=False)
-async def provider_health(_: Any = Depends(require_admin)):
+async def provider_health(_: Any = Depends(require_public_read)):
     return {"providers": await asyncio.gather(*(probe_provider(name) for name in PROVIDERS))}
 
 

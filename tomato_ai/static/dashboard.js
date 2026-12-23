@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id);
 const escapeHtml=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 let adminToken='';
 const publicAppAccessConfigured=document.body.dataset.publicAppAccess==='true';
+let lastToastMessage='',lastToastAt=0;
 async function api(url,opts={}){
  const headers={'Content-Type':'application/json',...(opts.headers||{})};
  if(adminToken&&!headers.Authorization&&!headers.authorization)headers.Authorization='Bearer '+adminToken;
@@ -111,7 +112,21 @@ async function responseData(response){
  return data
 }
 function setMessage(id,message,kind=''){
- const element=$(id);element.textContent=message;element.classList.toggle('status-error',kind==='error');element.classList.toggle('status-ok',kind==='ok')
+ const element=$(id);element.textContent=message;element.classList.toggle('status-error',kind==='error');element.classList.toggle('status-ok',kind==='ok');
+ if(kind)showToast(message,kind)
+}
+function showToast(message,kind='info'){
+ const region=$('toastRegion');
+ if(!region||!message)return;
+ const now=Date.now();
+ if(message===lastToastMessage&&now-lastToastAt<2500)return;
+ lastToastMessage=message;lastToastAt=now;
+ const toast=document.createElement('div');toast.className=`toast toast-${kind==='error'?'error':kind==='ok'?'success':'info'}`;toast.setAttribute('role',kind==='error'?'alert':'status');
+ const text=document.createElement('span');text.textContent=message;
+ const dismiss=document.createElement('button');dismiss.type='button';dismiss.className='toast-dismiss';dismiss.setAttribute('aria-label','Dismiss notification');dismiss.textContent='×';
+ dismiss.addEventListener('click',()=>toast.remove());
+ toast.append(text,dismiss);region.append(toast);
+ window.setTimeout(()=>toast.remove(),6000)
 }
 function formValue(name){
  if(name==='team')return Array.from($('teamSettingsFields').querySelectorAll('input,select,textarea')).map(field=>[field.id,field.value]);
@@ -175,18 +190,19 @@ function setPublicAppAccess(enabled){
  $('adminAccess').textContent=adminToken?'Admin sign out':'Admin sign in';
  $('adminAccess').classList.toggle('hidden',publicAppAccess);
  const hasMcpAccess=publicAppAccess||Boolean(adminToken);
- $('mcpSpendButton').disabled=!hasMcpAccess;
- $('mcpSummaryButton').disabled=!hasMcpAccess;
- $('mcpQueryForm').querySelector('button[type="submit"]').disabled=!hasMcpAccess;
+ $('mcpSendButton').disabled=!hasMcpAccess;
+ document.querySelectorAll('[data-mcp-tool]').forEach(button=>button.disabled=!hasMcpAccess);
+ $('mcpAccessHelp').classList.toggle('hidden',hasMcpAccess);
+ $('mcpAccessHelp').textContent=hasMcpAccess?'':'Sign in with the admin token to use the MCP assistant. Public application access enables it without a sign-in prompt.';
  $('teams-section').querySelector('th:last-child').textContent='Manage';
  $('promptRegistryNote').textContent=publicAppAccess?'Create and promote prompt versions, and run evaluations across configured providers. Global emergency controls remain admin-only.':'Version prompts, promote them instantly, and compare versions across configured providers.';
  $('promptVersionsTitle').textContent='Versions, diff & promotion';
- $('providerHealthNote').textContent=publicAppAccess?'Provider health probes are hidden from anonymous visitors. Provider credentials remain private.':'Health checks make a bounded authenticated GET to each provider’s models endpoint. They confirm API reachability and credentials, not model-generation quality. Provider API keys belong in the deployment secret manager, not this dashboard.';
+ $('providerHealthNote').textContent='Read-only health checks make a bounded request to each configured provider. They confirm API reachability and credentials, not model-generation quality. Provider API keys remain private in the deployment secret manager.';
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
  if($('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
- $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">${publicAppAccess?'Health status admin-only':'Health check pending'}</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
+ $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">Health check pending</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
  ['createAbProvider','editAbProvider'].forEach(id=>{
   const select=$(id),selected=select.value;
   select.innerHTML='<option value="">Disabled</option>'+configuredProviders.map(name=>`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
@@ -271,11 +287,13 @@ async function checkProviderHealth(){
    status.textContent=`${provider.status} · ${provider.latency_ms} ms · circuit ${provider.circuit} — ${provider.detail}`;
    status.className=`subline provider-health ${provider.status}`;
   })
+  showToast('Provider health check complete.','ok')
  }catch(error){
   configuredProviders.forEach(name=>{
    const status=document.querySelector(`[data-provider-health="${CSS.escape(name)}"]`);
    if(status){status.textContent=`Health check failed: ${error.message}`;status.className='subline provider-health unhealthy'}
   })
+  showToast(`Provider health check failed: ${error.message}`,'error')
  }finally{button.disabled=false;button.textContent='Check health'}
 }
 function renderTeams(teams){
@@ -363,38 +381,93 @@ function renderInsightCharts(metrics){
   return `<div class="team-spend-row"><span class="team-spend-name">${escapeHtml(team.team_name)}</span><div class="team-spend-track" role="progressbar" aria-label="${escapeHtml(team.team_name)} spend" aria-valuenow="${value.toFixed(4)}" aria-valuemin="0" aria-valuemax="${max.toFixed(4)}"><i style="width:${width}%"></i></div><strong>₹${value.toFixed(4)}</strong></div>`
  }).join(''):'<p class="empty-state">No team spend recorded in this time range.</p>'
 }
-function renderMcpResult(name,data){
+function appendMcpMessage(role,text,pending=false){
+ const message=document.createElement('article');message.className=`mcp-message ${role}${pending?' pending':''}`;
+ const speaker=document.createElement('span');speaker.textContent=role==='user'?'You':'Platform assistant';
+ const body=document.createElement('p');body.textContent=text;
+ message.append(speaker,body);$('mcpConversation').append(message);
+ $('mcpConversation').scrollTop=$('mcpConversation').scrollHeight;
+ return message
+}
+function mcpNumber(value,digits=0){
+ const number=Number(value)||0;
+ return number.toLocaleString(undefined,{maximumFractionDigits:digits,minimumFractionDigits:digits})
+}
+function mcpRangeLabel(data){
  const range=data.window||{};
- const rangeLabel=range.start_time&&range.end_time
-  ?`${new Date(range.start_time).toLocaleString()} – ${new Date(range.end_time).toLocaleString()}`
-  :selectedTimeRange.label;
+ if(!range.start_time||!range.end_time)return selectedTimeRange.label;
+ const start=new Date(range.start_time),end=new Date(range.end_time);
+ if(Number.isNaN(start.getTime())||Number.isNaN(end.getTime()))return selectedTimeRange.label;
+ return `${start.toLocaleString()} – ${end.toLocaleString()}`
+}
+function renderMcpTable(headers,rows){
+ if(!rows.length)return '<p class="empty-state">No matching records in this time range.</p>';
+ return `<div class="mcp-result-table"><table><thead><tr>${headers.map(header=>`<th scope="col">${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td>${escapeHtml(value)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+}
+function renderMcpResult(name,data){
+ const rangeLabel=mcpRangeLabel(data);
+ $('mcpRangeLabel').textContent=rangeLabel;
+ let answer='';
  if(name==='tomato_top_spending_team'){
   const team=data.team;
-  $('mcpResult').innerHTML=`<div class="mcp-result-heading"><span class="section-kicker">TOP SPEND IN SELECTED RANGE</span><span class="table-note">${escapeHtml(rangeLabel)}</span></div><div class="mcp-highlight"><div><strong>${team?escapeHtml(team.name):'No team spend recorded'}</strong>${team?`<span>Team #${Number(team.id)}</span>`:'<span>Try a wider time range if you expected usage.</span>'}</div><strong class="mcp-spend-value">₹${Number(data.spend_inr).toFixed(5)}</strong></div>`;
-  return
+  const spend=`₹${mcpNumber(data.spend_inr,5)}`;
+  answer=team?`${team.name} had the highest recorded provider spend in this period: ${spend}.`:`No team spend was recorded in this period.`;
+  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p><div class="mcp-highlight"><div><strong>${team?escapeHtml(team.name):'No team spend recorded'}</strong>${team?`<span>Team #${Number(team.id)}</span>`:'<span>There are no matching spend records in this range.</span>'}</div><strong class="mcp-spend-value">${escapeHtml(spend)}</strong></div>`
+ }else if(name==='tomato_cache_activity'){
+  const hits=Number(data.cache_hits)||0,misses=Number(data.cache_misses)||0,rate=(Number(data.hit_rate)||0)*100;
+  answer=`The semantic cache handled ${mcpNumber(data.requests)} traced requests: ${mcpNumber(hits)} cache ${hits===1?'hit':'hits'} and ${mcpNumber(misses)} ${misses===1?'miss':'misses'}, for a ${mcpNumber(rate,1)}% hit rate.`;
+  const cards=[['Requests',mcpNumber(data.requests)],['Cache hits',mcpNumber(hits)],['Cache misses',mcpNumber(misses)],['Hit rate',`${mcpNumber(rate,1)}%`]];
+  const boundedRate=Math.max(0,Math.min(100,rate));
+  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p><div class="mcp-summary-grid">${cards.map(([label,value])=>`<div class="mcp-summary-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div><div class="mcp-rate-meter" role="progressbar" aria-label="Semantic cache hit rate" aria-valuenow="${boundedRate.toFixed(1)}" aria-valuemin="0" aria-valuemax="100"><span>Cache hit rate</span><i style="width:${boundedRate}%"></i></div>`
+ }else if(name==='tomato_provider_usage'){
+  const providers=Array.isArray(data.providers)?data.providers:[];
+  answer=providers.length?`${mcpNumber(providers.length)} provider${providers.length===1?' has':'s have'} recorded usage in this period. ${providers[0].provider} leads provider spend at ₹${mcpNumber(providers[0].spend_inr,5)}.`:'No provider requests were recorded in this period.';
+  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p>${renderMcpTable(['Provider','Requests','Errors','Tokens','Spend','Avg. latency'],providers.map(item=>[item.provider,mcpNumber(item.requests),mcpNumber(item.errors),mcpNumber(item.tokens),`₹${mcpNumber(item.spend_inr,5)}`,`${mcpNumber(item.avg_latency_ms,1)} ms`]))}`
+ }else if(name==='tomato_error_summary'){
+  const providers=Array.isArray(data.providers)?data.providers:[];
+  const errors=Number(data.errors)||0,requests=Number(data.requests)||0,rate=(Number(data.error_rate)||0)*100;
+  answer=errors?`${mcpNumber(errors)} of ${mcpNumber(requests)} requests failed (${mcpNumber(rate,1)}%). The table shows the provider error counts.`:`No request errors were recorded across ${mcpNumber(requests)} requests in this period.`;
+  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p><div class="mcp-summary-grid"><div class="mcp-summary-card"><span>Requests</span><strong>${mcpNumber(requests)}</strong></div><div class="mcp-summary-card"><span>Errors</span><strong>${mcpNumber(errors)}</strong></div><div class="mcp-summary-card"><span>Error rate</span><strong>${mcpNumber(rate,1)}%</strong></div></div>${renderMcpTable(['Provider','Errors'],providers.map(item=>[item.provider,mcpNumber(item.errors)]))}`
+ }else{
+  const requests=Number(data.requests)||0,errors=Number(data.errors)||0,rate=(Number(data.error_rate)||0)*100;
+  const cacheHits=Number(data.cache_hits)||0;
+  answer=`The platform recorded ${mcpNumber(requests)} requests, ${mcpNumber(errors)} ${errors===1?'error':'errors'} (${mcpNumber(rate,1)}%), ${mcpNumber(cacheHits)} cache ${cacheHits===1?'hit':'hits'}, and ₹${mcpNumber(data.spend_inr,5)} in provider spend.`;
+  const cards=[['Requests',mcpNumber(requests)],['Errors',`${mcpNumber(errors)} · ${mcpNumber(rate,1)}%`],['Provider spend',`₹${mcpNumber(data.spend_inr,5)}`],['Cache hits',mcpNumber(cacheHits)]];
+  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p><div class="mcp-summary-grid">${cards.map(([label,value])=>`<div class="mcp-summary-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`
  }
- const cards=[
-  ['Requests',Number(data.requests).toLocaleString()],
-  ['Errors',`${Number(data.errors).toLocaleString()} · ${(Number(data.error_rate)*100).toFixed(1)}%`],
-  ['Provider spend',`₹${Number(data.spend_inr).toFixed(5)}`],
-  ['Cache hits',Number(data.cache_hits).toLocaleString()],
- ];
- $('mcpResult').innerHTML=`<div class="mcp-result-heading"><span class="section-kicker">PLATFORM SUMMARY</span><span class="table-note">${escapeHtml(rangeLabel)}</span></div><div class="mcp-summary-grid">${cards.map(([label,value])=>`<div class="mcp-summary-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`
+ $('mcpToolStatus').textContent=`${name.replace(/^tomato_/,'').replace(/_/g,' ')} · ${rangeLabel}`;
+ return answer
 }
+const mcpToolQuestions={
+ tomato_top_spending_team:'Which team spent the most?',
+ tomato_platform_summary:'Summarize platform activity',
+ tomato_cache_activity:'Show cache activity',
+ tomato_provider_usage:'Show provider usage',
+ tomato_error_summary:'Summarize request errors',
+};
 async function callMcpTool(name){
- const buttons=[$('mcpSpendButton'),$('mcpSummaryButton'),$('mcpQueryForm').querySelector('button[type="submit"]')];
+ const buttons=[...document.querySelectorAll('[data-mcp-tool]'),$('mcpSendButton')];
  buttons.forEach(button=>button.disabled=true);
- $('mcpResult').textContent='Calling read-only MCP tool…';
+ const pending=appendMcpMessage('assistant','Querying live platform data…',true);
+ $('mcpToolStatus').textContent='Calling platform tool…';
  try{
   const request={jsonrpc:'2.0',id:Date.now(),method:'tools/call',params:{name,arguments:{start_time:selectedTimeRange.start.toISOString(),end_time:selectedTimeRange.end.toISOString()}}};
   $('mcpRawRequest').textContent=JSON.stringify(request,null,2);
   const data=await responseData(await api('/mcp',{method:'POST',body:JSON.stringify(request)}));
   $('mcpRawResponse').textContent=JSON.stringify(data,null,2);
   if(data.error)throw new Error(data.error.message||'MCP request failed.');
-  const text=data.result?.content?.find(item=>item.type==='text')?.text||JSON.stringify(data.result);
-  renderMcpResult(name,JSON.parse(text))
- }catch(error){$('mcpResult').textContent=`MCP request failed: ${error.message}`;$('mcpRawResponse').textContent=JSON.stringify({error:error.message},null,2)}
- finally{
+  if(data.result?.isError)throw new Error(data.result.content?.map(item=>item.text).join(' ')||'The platform tool returned an error.');
+  const text=data.result?.content?.find(item=>item.type==='text')?.text;
+  if(!text)throw new Error('The MCP tool returned no result.');
+  const answer=renderMcpResult(name,JSON.parse(text));
+  pending.remove();appendMcpMessage('assistant',answer);
+ }catch(error){
+  pending.remove();$('mcpToolStatus').textContent='Query failed';
+  $('mcpResult').innerHTML=`<p class="mcp-error">I couldn’t retrieve that data: ${escapeHtml(error.message)}</p>`;
+  $('mcpRawResponse').textContent=JSON.stringify({error:error.message},null,2);
+  appendMcpMessage('assistant',`I couldn’t retrieve that data: ${error.message}`);
+  showToast(`MCP query failed: ${error.message}`,'error')
+ }finally{
   const enabled=publicAppAccess||Boolean(adminToken);
   buttons.forEach(button=>button.disabled=!enabled)
  }
@@ -424,8 +497,13 @@ function parseMcpQuestion(question){
  }else if(normalized.includes('this month')){
   start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1));end=now;label='This month (UTC)'
  }
- const isTopSpend=/\b(top|most|highest|spend|spent|cost|expensive|team)\b/.test(normalized);
- const tool=isTopSpend?'tomato_top_spending_team':'tomato_platform_summary';
+ let tool=null;
+ if(/\b(cache|cached|semantic cache|hit rate)\b/.test(normalized))tool='tomato_cache_activity';
+ else if(/\b(error|errors|failure|failures|failed|429|outage)\b/.test(normalized))tool='tomato_error_summary';
+ else if(/\b(provider|providers|model|models|token|tokens|latency)\b/.test(normalized))tool='tomato_provider_usage';
+ else if(/\b(spend|spent|spending|cost|costs|bill|billing)\b/.test(normalized)&&/\b(top|most|highest|team|who|which)\b/.test(normalized))tool='tomato_top_spending_team';
+ else if(/\b(spend|spent|spending|cost|costs|bill|billing)\b/.test(normalized))tool='tomato_platform_summary';
+ else if(/\b(platform|traffic|request|requests|summary|overall|activity|usage)\b/.test(normalized))tool='tomato_platform_summary';
  if(start.getTime()!==selectedTimeRange.start.getTime()||end.getTime()!==selectedTimeRange.end.getTime()){
   setTimeRange(start,end,label)
  }
@@ -435,7 +513,15 @@ async function submitMcpQuestion(event){
  if(event)event.preventDefault();
  const question=$('mcpQuery').value.trim();
  if(!question){$('mcpQuery').focus();return}
+ $('mcpQuery').value='';
+ appendMcpMessage('user',question);
  const tool=parseMcpQuestion(question);
+ if(!tool){
+  const hint='I can answer questions about team spend, semantic-cache activity, provider usage, request errors, and overall platform activity. Try “cache hit rate last 7 days” or choose a tool below.';
+  $('mcpToolStatus').textContent='No matching platform tool';
+  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(hint)}</p>`;
+  appendMcpMessage('assistant',hint);return
+ }
  await callMcpTool(tool)
 }
 function renderTraces(traces){
@@ -977,9 +1063,21 @@ $('adminAccess').addEventListener('click',()=>{
  $('adminLoginStatus').textContent='';$('adminTokenInput').value='';$('adminLoginDialog').showModal();$('adminTokenInput').focus()
 });
 $('adminLoginForm').addEventListener('submit',signInAdmin);
-$('mcpSpendButton').addEventListener('click',()=>callMcpTool('tomato_top_spending_team'));
-$('mcpSummaryButton').addEventListener('click',()=>callMcpTool('tomato_platform_summary'));
 $('mcpQueryForm').addEventListener('submit',submitMcpQuestion);
+$('mcpQuery').addEventListener('keydown',event=>{
+ if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('mcpQueryForm').requestSubmit()}
+});
+document.querySelectorAll('[data-mcp-tool]').forEach(button=>button.addEventListener('click',()=>{
+ const name=button.dataset.mcpTool,question=mcpToolQuestions[name];
+ if(!question)return;
+ appendMcpMessage('user',question);
+ callMcpTool(name,question)
+}));
+$('usageGuideOpen').addEventListener('click',()=>$('usageGuideDialog').showModal());
+$('usageGuideClose').addEventListener('click',()=>$('usageGuideDialog').close());
+document.querySelectorAll('[data-guide-route]').forEach(button=>button.addEventListener('click',()=>{
+ const route=button.dataset.guideRoute;$('usageGuideDialog').close();navigateTo(route)
+}));
 $('agentComposer').addEventListener('submit',event=>{event.preventDefault();askAgent()});
 document.querySelectorAll('[data-agent-prompt]').forEach(button=>button.addEventListener('click',()=>{
  $('agentMessage').value=button.dataset.agentPrompt;$('agentMessage').focus()
@@ -1059,10 +1157,11 @@ window.addEventListener('popstate',()=>renderRoute(location.pathname,true));
 addEvalCase('Where is order T1001?','delivered');
 setFormSnapshot('dataset');
 initializeTimeRangeControls();
+setPublicAppAccess(publicAppAccessConfigured);
 loadPrompts();
 renderRoute(location.pathname,true);
 if(publicAppAccessConfigured){
- setPublicAppAccess(true);refresh();loadPrompts()
+ refresh();loadPrompts()
 }else{
  $('adminLoginCancel').classList.add('hidden');
  $('adminLoginDialog').showModal();$('adminTokenInput').focus()

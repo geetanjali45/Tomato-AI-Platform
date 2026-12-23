@@ -890,3 +890,65 @@ body[data-density="compact"] .key-item,body[data-density="compact"] .trace-detai
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
 }
+
+.mcp-workspace{grid-template-columns:minmax(0,1.25fr) minmax(300px,.75fr);align-items:stretch}
+.mcp-chat-pane,.mcp-answer-pane{min-width:0;padding:18px;border:1px solid var(--border-subtle);border-radius:var(--shape-corner-medium);background:var(--bg-surface)}
+.mcp-chat-pane{display:flex;flex-direction:column;min-height:620px}
+.mcp-chat-thread{display:flex;flex:1;flex-direction:column;gap:14px;min-height:300px;max-height:min(52vh,560px);overflow-y:auto;padding:16px 4px}
+.mcp-message{display:grid;gap:4px;width:fit-content;max-width:88%;padding:11px 14px;border:1px solid var(--border-subtle);border-radius:16px 16px 16px 4px;background:var(--md-sys-color-surface-container);color:var(--text-primary)}
+.mcp-message>span{color:var(--text-muted);font-size:11px;font-weight:650}
+.mcp-message p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+.mcp-message.user{align-self:flex-end;border-color:transparent;border-radius:16px 16px 4px 16px;background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container)}
+.mcp-message.user>span{color:var(--md-sys-color-on-primary-container);opacity:.78}
+.mcp-message.pending{opacity:.72}
+.mcp-quick-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;padding:12px 0;border-top:1px solid var(--border-subtle)}
+.mcp-quick-actions>span{width:100%;color:var(--text-muted);font-size:11px;font-weight:600}
+.mcp-quick-actions button{min-height:34px;padding:5px 11px;font-size:12px}
+.mcp-chat-composer{display:flex;align-items:flex-end;gap:8px;margin:0;padding:8px;border:1px solid var(--md-sys-color-outline);border-radius:var(--shape-corner-large);background:var(--md-sys-color-surface-container-low)}
+.mcp-chat-composer:focus-within{border:2px solid var(--md-sys-color-primary);padding:7px}
+.mcp-chat-composer textarea{flex:1;min-height:42px;max-height:160px;margin:0;padding:8px;border:0;background:transparent}
+.mcp-chat-composer textarea:focus{outline:0}
+.mcp-chat-composer button{flex:none;min-width:76px;min-height:40px;border-radius:var(--shape-corner-full)}
+.mcp-answer-pane{align-self:stretch}
+.mcp-tool-status{margin:12px 0;color:var(--text-muted);font-size:11px}
+.mcp-result{display:grid;gap:14px}
+.mcp-answer-copy{margin:0;color:var(--text-primary);font-size:14px;line-height:1.6}
+.mcp-result-table{max-width:100%;overflow-x:auto;border:1px solid var(--border-subtle);border-radius:var(--shape-corner-small)}
+.mcp-result-table table{min-width:420px}
+.mcp-result-table td,.mcp-result-table th{padding:9px 11px;font-size:12px}
+.mcp-result-table td:not(:first-child){font-variant-numeric:tabular-nums}
+.mcp-rate-meter{position:relative;display:grid;gap:8px;overflow:hidden;padding:11px 12px;border:1px solid var(--border-subtle);border-radius:var(--shape-corner-small);background:var(--md-sys-color-surface-container-low);color:var(--text-muted);font-size:11px}
+.mcp-rate-meter i{display:block;width:0;height:6px;border-radius:var(--shape-corner-full);background:var(--md-sys-color-primary);transition:width .2s ease}
+.mcp-error{margin:0;padding:12px;border:1px solid var(--md-sys-color-error);border-radius:var(--shape-corner-small);color:var(--status-error)}
+.mcp-usage-guide{margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle)}
+.mcp-usage-guide summary{color:var(--md-sys-color-primary);cursor:pointer;font-size:12px;font-weight:600}
+.mcp-usage-guide ul{padding-left:20px;color:var(--text-muted);font-size:12px}
+.mcp-usage-guide li+li{margin-top:6px}
+.toast-region{position:fixed;right:20px;bottom:20px;z-index:110;display:grid;gap:8px;width:min(420px,calc(100vw - 32px));pointer-events:none}
+.toast{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:13px 15px;border:1px solid var(--border-subtle);border-left:4px solid var(--md-sys-color-primary);border-radius:var(--shape-corner-small);background:var(--md-sys-color-surface-container-high);color:var(--text-primary);box-shadow:var(--elevation-3);font-size:13px;pointer-events:auto;animation:toast-enter .16s ease-out}
+.toast-success{border-left-color:var(--status-ok)}
+.toast-error{border-left-color:var(--status-error)}
+.toast-dismiss{flex:none;min-width:28px;min-height:28px;padding:0;border:0;border-radius:var(--shape-corner-full);background:transparent;color:var(--text-muted);box-shadow:none;font-size:20px;line-height:1}
+.toast-dismiss:hover{background:var(--md-sys-color-surface-container-highest);box-shadow:none;transform:none}
+.usage-guide-dialog{width:min(760px,calc(100vw - 32px));max-height:86vh;overflow-y:auto}
+.usage-guide-dialog .modal-card>.section-heading{align-items:flex-start}
+.usage-guide-dialog .section-heading>button{flex:none}
+.usage-guide-routes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.usage-guide-routes button{display:grid;gap:4px;min-height:82px;padding:13px 15px;border:1px solid var(--border-subtle);border-radius:var(--shape-corner-medium);background:var(--md-sys-color-surface-container-low);color:var(--text-primary);text-align:left;box-shadow:none}
+.usage-guide-routes button:hover{border-color:var(--md-sys-color-primary);background:var(--md-sys-color-surface-container);box-shadow:none;transform:none}
+.usage-guide-routes strong{font-size:13px;font-weight:650}
+.usage-guide-routes span{color:var(--text-muted);font-size:12px;font-weight:400}
+@keyframes toast-enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:760px){
+ .mcp-workspace{grid-template-columns:minmax(0,1fr)}
+ .mcp-chat-pane{min-height:540px}
+ .mcp-chat-thread{max-height:48vh}
+}
+@media(max-width:520px){
+ .mcp-chat-pane,.mcp-answer-pane{padding:13px}
+ .mcp-chat-thread{min-height:260px;padding:12px 2px}
+ .mcp-message{max-width:96%}
+ .mcp-quick-actions button{flex:1 1 auto}
+ .usage-guide-routes{grid-template-columns:minmax(0,1fr)}
+ .toast-region{right:12px;bottom:12px}
+}
