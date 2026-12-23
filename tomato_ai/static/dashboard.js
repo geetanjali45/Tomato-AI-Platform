@@ -248,7 +248,7 @@ function setPublicAppAccess(enabled){
  $('teams-section').querySelector('th:last-child').textContent='Manage';
  $('promptRegistryNote').textContent=publicAppAccess?'Create and promote prompt versions, and run evaluations across configured providers. Global emergency controls remain admin-only.':'Version prompts, promote them instantly, and compare versions across configured providers.';
  $('promptVersionsTitle').textContent='Versions & promotion';
- $('providerHealthNote').textContent='Read-only health checks make a bounded request to each configured provider. They confirm API reachability and credentials, not model-generation quality. Provider API keys remain private in the deployment secret manager.';
+ $('providerHealthNote').textContent='Read-only health checks make a bounded authenticated request to each configured provider’s models endpoint and confirm API reachability and credentials. The model selector lists IDs configured by the deployment; a health check does not guarantee generation access for each model. Provider API keys remain private in the deployment secret manager.';
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
