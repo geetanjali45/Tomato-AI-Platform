@@ -158,6 +158,52 @@ def begin_write(connection):
         connection.execute("BEGIN IMMEDIATE")
 
 
+def lock_team_name_writes(connection):
+    if DATABASE_URL:
+        connection.execute("SELECT pg_advisory_xact_lock(1414487361)")
+    else:
+        connection.execute("BEGIN IMMEDIATE")
+
+
+def _deduplicate_team_names(connection):
+    rows = connection.execute("SELECT id,name FROM teams ORDER BY id").fetchall()
+    occupied = {
+        str(row["name"] or "").strip().lower()
+        for row in rows
+    }
+    seen = set()
+    for row in rows:
+        team_id = int(row["id"])
+        original = str(row["name"] or "")
+        name = original.strip() or "team"
+        normalized = name.lower()
+        if normalized not in seen:
+            if name != original:
+                connection.execute(
+                    "UPDATE teams SET name=? WHERE id=?", (name, team_id)
+                )
+            seen.add(normalized)
+            occupied.add(normalized)
+            continue
+
+        base_name = f"{name} (team {team_id})"
+        candidate = base_name
+        suffix = 2
+        while candidate.lower() in occupied or candidate.lower() in seen:
+            candidate = f"{base_name} {suffix}"
+            suffix += 1
+        connection.execute(
+            "UPDATE teams SET name=? WHERE id=?", (candidate, team_id)
+        )
+        seen.add(candidate.lower())
+        occupied.add(candidate.lower())
+
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS teams_name_normalized_unique "
+        "ON teams(lower(trim(name)))"
+    )
+
+
 def _seed_defaults(connection):
     timestamp = datetime.now(timezone.utc).isoformat()
     templates = {
@@ -299,6 +345,7 @@ def _init_postgres():
         connection.execute(
             "ALTER TABLE traces ADD COLUMN IF NOT EXISTS ab_arm TEXT"
         )
+        _deduplicate_team_names(connection)
         _seed_defaults(connection)
 
 
@@ -399,6 +446,7 @@ def init_db():
             connection.execute(
                 "ALTER TABLE teams ADD COLUMN ab_percent INTEGER NOT NULL DEFAULT 0"
             )
+        _deduplicate_team_names(connection)
         trace_columns = {
             row["name"] for row in connection.execute("PRAGMA table_info(traces)")
         }

@@ -38,6 +38,8 @@ Team client / refund agent
 - `traces`: route/provider, usage, estimated cost, latency, fallback/cache/error flags, and A/B arm; no prompts or user content.
 - `shadow_traces`: primary/candidate provider, in-memory response similarity score, latency, token usage, cost, and error; response text is never persisted.
 
+Team names are unique under `lower(trim(name))`. Startup upgrades preserve team IDs and all foreign references: when older deployments contain same-named teams, the first keeps its name and later records receive a `(team <id>)` suffix before the unique index is installed. The evaluation hook makes a fresh randomly named team on every call by contract.
+
 ## Hot path and failure behavior
 
 The synchronous hot path ends when the response is returned or its SSE stream is finished. Trace persistence is queued without waiting for database writes; a bounded queue drops traces rather than delaying customer requests and exposes a drop counter. Streaming traces are written after stream completion. Team usage is charged from provider-reported token counts; input estimates are used only for preflight budget checks. Successful responses include `X-Tomato-Gateway-Overhead-Ms`, measured from route entry to upstream response headers minus time spent awaiting provider calls, for provider-excluded latency benchmarks. `Server-Timing` splits this into `route_setup`, `gateway_pre`, `provider`, `gateway_post`, and `other` durations. In single-instance fast-path mode, active API-key/team records are preloaded at startup so the first request after a deploy does not query Postgres.

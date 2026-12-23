@@ -713,6 +713,10 @@ async function copyRevealKey(){
  catch(error){$('revealKeyValue').type='text';$('toggleRevealButton').textContent='Hide';$('copyRevealButton').textContent='Copy unavailable'}
 }
 async function createTeam(nameOverride=''){
+ const button=$('createTeamButton');
+ if(button.disabled)return null;
+ button.disabled=true;
+ button.textContent='Creating…';
  try{
   setMessage('newKey','Creating team and key…');
   const abProvider=$('createAbProvider').value||null;
@@ -724,6 +728,7 @@ async function createTeam(nameOverride=''){
   showKeyReveal(data.api_key,`Team #${data.team_id} API key. Copy it now; it cannot be retrieved again.`,keyRecord.id);
   setMessage('teamStatus','Team created. Key linked to the refund agent.','ok');return data
  }catch(error){openTeamProvision();setMessage('newKey',error.message,'error');return null}
+ finally{button.disabled=false;button.textContent='Create team'}
 }
 async function connectDefaultAgentTeam(){
  if(agentKeyRecords.has(defaultAgentKeyId)){

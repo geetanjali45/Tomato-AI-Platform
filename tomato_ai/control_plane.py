@@ -37,7 +37,7 @@ from .service_state import (
     set_gateway_enabled,
     set_key_issuance_enabled,
 )
-from .storage import db
+from .storage import db, lock_team_name_writes
 from .time_ranges import parse_time_range
 
 router = APIRouter()
@@ -189,7 +189,7 @@ def create_eval_team(body: EvalTeamRequest = EvalTeamRequest()):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
-    team_name = "evaluation-" + secrets.token_hex(4)
+    team_name = "evaluation-" + secrets.token_hex(8)
     with db() as c:
         cursor = c.execute(
             "INSERT INTO teams(name,rpm,budget_inr,budget_tokens,routing,blocked_topics,cache_threshold,cache_ttl,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -406,7 +406,7 @@ def get_traces(
     return [dict(row) for row in rows]
 
 class TeamUpdate(BaseModel):
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     rpm: Optional[int] = Field(default=None, ge=1, le=100000)
     budget_inr: Optional[float] = Field(default=None, gt=0)
     budget_tokens: Optional[int] = Field(default=None, ge=0)
@@ -427,6 +427,10 @@ def list_teams(_: bool = Depends(require_public_read)):
 @router.patch("/api/teams/{team_id}")
 def update_team(team_id: int, update: TeamUpdate, _: Any = Depends(require_public_app)):
     values = update.dict(exclude_unset=True)
+    if "name" in values:
+        values["name"] = values["name"].strip()
+        if not values["name"]:
+            raise HTTPException(status_code=422, detail="Team name cannot be empty.")
     if "routing" in values and values["routing"] not in ("cheapest", "fastest", "best_quality"):
         raise HTTPException(status_code=422, detail="routing must be cheapest, fastest, or best_quality.")
     if values.get("ab_provider") is not None and values["ab_provider"] not in PROVIDERS:
@@ -448,6 +452,17 @@ def update_team(team_id: int, update: TeamUpdate, _: Any = Depends(require_publi
         raise HTTPException(status_code=400, detail="No team fields were supplied.")
     assignments = ",".join(name + "=?" for name in values)
     with db() as c:
+        if "name" in values:
+            lock_team_name_writes(c)
+            duplicate = c.execute(
+                "SELECT id FROM teams WHERE lower(trim(name))=lower(trim(?)) AND id<>?",
+                (values["name"], team_id),
+            ).fetchone()
+            if duplicate:
+                raise HTTPException(
+                    status_code=409,
+                    detail="A team with this name already exists.",
+                )
         cursor = c.execute("UPDATE teams SET " + assignments + " WHERE id=?", list(values.values()) + [team_id])
         if not cursor.rowcount:
             raise HTTPException(status_code=404, detail="Team not found.")
@@ -455,7 +470,7 @@ def update_team(team_id: int, update: TeamUpdate, _: Any = Depends(require_publi
     return {"updated": team_id}
 
 class TeamCreate(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     rpm: int = Field(default=60, ge=1, le=100000)
     budget_inr: float = Field(default=1000, gt=0)
     budget_tokens: int = Field(default=0, ge=0)
@@ -476,11 +491,24 @@ def create_team(body: TeamCreate, _: Any = Depends(require_public_app)):
         raise HTTPException(status_code=422, detail="ab_provider must name a configured provider.")
     if body.ab_percent and not body.ab_provider:
         raise HTTPException(status_code=422, detail="Set ab_provider before enabling an A/B percentage.")
+    team_name = body.name.strip()
+    if not team_name:
+        raise HTTPException(status_code=422, detail="Team name cannot be empty.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
     with db() as c:
+        lock_team_name_writes(c)
+        duplicate = c.execute(
+            "SELECT id FROM teams WHERE lower(trim(name))=lower(trim(?))",
+            (team_name,),
+        ).fetchone()
+        if duplicate:
+            raise HTTPException(
+                status_code=409,
+                detail="A team with this name already exists.",
+            )
         cursor = c.execute(
             "INSERT INTO teams(name,rpm,budget_inr,budget_tokens,routing,blocked_topics,cache_threshold,cache_ttl,ab_provider,ab_percent,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-            (body.name, body.rpm, body.budget_inr, body.budget_tokens, body.routing,
+            (team_name, body.rpm, body.budget_inr, body.budget_tokens, body.routing,
              json.dumps(body.blocked_topics), body.cache_threshold, body.cache_ttl,
              body.ab_provider, body.ab_percent, utc_now()),
         )
