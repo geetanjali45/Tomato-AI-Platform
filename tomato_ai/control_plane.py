@@ -485,12 +485,12 @@ def create_team(body: TeamCreate, _: Any = Depends(require_public_app)):
              body.ab_provider, body.ab_percent, utc_now()),
         )
         team_id = cursor.lastrowid
-        c.execute(
+        key_cursor = c.execute(
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), "initial-key", body.rpm, utc_now()),
         )
     get_team_key("Bearer " + raw_key)
-    return {"team_id": team_id, "api_key": raw_key}
+    return {"team_id": team_id, "api_key": raw_key, "key_id": key_cursor.lastrowid}
 
 class KeyCreate(BaseModel):
     label: str = "team-key"

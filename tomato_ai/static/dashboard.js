@@ -13,7 +13,12 @@ let teamsData=[];
 let publicAppAccess=publicAppAccessConfigured;
 let selectedTeamId=null;
 let agentApiKey='';
+let agentKeyRecords=new Map();
+let activeAgentKeyId='';
+let defaultAgentKeyId='';
+let agentKeySequence=0;
 let revealKey='';
+let revealedAgentKeyId='';
 let pendingRevocation=null;
 let pendingSystemAction=null;
 let traceRecords=new Map();
@@ -26,6 +31,10 @@ let selectedTimeRange={start:new Date(Date.now()-24*60*60*1000),end:new Date(),l
 let tracePage=1,tracePageSize=25,traceSort={field:'created_at',direction:'desc'},teamPage=1,teamSort={field:'name',direction:'asc'};
 let allTraces=[];
 let agentConversation=[];
+const defaultAgentTeamName='refund-assistant-default';
+let promptVersions=[];
+let promptComparisonChosen=false;
+let loadedPromptName='';
 const routeTitles={'/':'Overview','/traces':'Trace explorer','/prompts':'Prompts & evaluations','/sandbox':'Refund assistant','/teams':'Teams & budgets','/providers':'Providers & routing','/mcp':'MCP platform tools'};
 const routeViews={'/':'overview-view','/traces':'traces-section','/prompts':'prompts-section','/sandbox':'agent-section','/teams':'teams-section','/providers':'providers-section','/mcp':'mcp-section'};
 function timeRangeUrl(path){
@@ -176,11 +185,53 @@ async function saveDirtyChanges(){
 function clearMetricLoading(){
  document.querySelectorAll('#overview .card.is-loading').forEach(card=>card.classList.remove('is-loading'))
 }
-function setAgentKey(key,teamId){
- agentApiKey=key;$('runAgentButton').disabled=!key;
- const state=$('agentKeyState');state.classList.toggle('ready',Boolean(key));
- state.querySelector('span').textContent=key?(publicAppAccess?'Connected to a temporary evaluation team; key remains in this browser session.':`Connected to team #${teamId}; key remains in this browser session.`):'No team key linked yet.';
- $('agentAccessHelp').textContent=key?'Team key connected. Requests use the configured team policy and limits.':'Connect a demo team key to enable the refund assistant.'
+function updateAgentKeyControls(selectedId=''){
+ const select=$('agentKeySelect');
+ if(!select)return;
+ const currentSelection=selectedId||select.value||activeAgentKeyId;
+ const placeholder=document.createElement('option');
+ placeholder.value='';
+ placeholder.textContent=agentKeyRecords.size?'Select a key created in this page session':'No keys available in this page session';
+ select.replaceChildren(placeholder);
+ for(const record of agentKeyRecords.values()){
+  const option=document.createElement('option');
+  option.value=record.id;
+  option.textContent=record.label;
+  select.append(option)
+ }
+ select.value=agentKeyRecords.has(currentSelection)?currentSelection:'';
+ $('connectAgentKeyButton').disabled=!select.value||select.value===activeAgentKeyId;
+ const defaultButton=$('defaultAgentKeyButton');
+ const hasDefault=agentKeyRecords.has(defaultAgentKeyId);
+ defaultButton.textContent=hasDefault?(activeAgentKeyId===defaultAgentKeyId?'Default team connected':'Switch to default team'):'Connect default team';
+ defaultButton.disabled=hasDefault&&activeAgentKeyId===defaultAgentKeyId
+}
+function registerAgentKey(key,teamId,label,keyId=null,isDefault=false){
+ const id=String(++agentKeySequence);
+ const record={id,key,teamId:Number(teamId),keyId:keyId?Number(keyId):null,label};
+ agentKeyRecords.set(id,record);
+ if(isDefault)defaultAgentKeyId=id;
+ updateAgentKeyControls(id);
+ return record
+}
+function connectAgentKey(recordId){
+ const record=agentKeyRecords.get(String(recordId));
+ if(!record)return false;
+ agentApiKey=record.key;activeAgentKeyId=record.id;
+ $('runAgentButton').disabled=false;
+ const state=$('agentKeyState');state.classList.add('ready');
+ state.querySelector('span').textContent=`Connected to ${record.label} · team #${record.teamId}. Key stays in this page session.`;
+ $('agentAccessHelp').textContent='Assistant requests use this team’s routing policy, budget, and rate limits.';
+ updateAgentKeyControls(record.id);
+ return true
+}
+function clearAgentKeys(){
+ agentApiKey='';agentKeyRecords.clear();activeAgentKeyId='';defaultAgentKeyId='';
+ $('runAgentButton').disabled=true;
+ const state=$('agentKeyState');state.classList.remove('ready');
+ state.querySelector('span').textContent='No team key linked yet.';
+ $('agentAccessHelp').textContent='Connect a team key to enable the refund assistant.';
+ updateAgentKeyControls()
 }
 function setPublicAppAccess(enabled){
  publicAppAccess=Boolean(enabled);
@@ -270,7 +321,7 @@ async function confirmSystemAction(){
   const result=await responseData(await api(url,{method:'POST',body:JSON.stringify(body)}));
   $('systemActionDialog').close();pendingSystemAction=null;
   if(action==='disable_keys'){
-   setAgentKey('',0);
+   clearAgentKeys();
    setMessage('systemControlStatus',`${Number(result.disabled_count)} API keys disabled and new key issuance paused.`,'ok')
   }else if(action==='enable_issuance'){
    setMessage('systemControlStatus','New key issuance enabled. Previously disabled keys remain inactive.','ok')
@@ -531,6 +582,48 @@ async function submitMcpQuestion(event){
  }
  await callMcpTool(tool)
 }
+function traceOutcome(trace){
+ if(!trace.error)return{
+  label:trace.cache_hit?'Cached':trace.fallback?'Fallback OK':'Success',
+  description:trace.cache_hit?'A team-scoped cached response was returned.':trace.fallback?'The selected provider failed; a fallback provider completed the request.':'The request completed successfully.',
+  attempts:[]
+ };
+ const error=String(trace.error);
+ const parts=error.split(/\s*;\s*/);
+ const attempts=parts.map(part=>{
+  const match=part.match(/^([^:;]+):\s*(.+)$/);
+  if(!match)return null;
+  const reason=match[2];
+  let summary=reason;
+  let description='The provider did not complete this request.';
+  if(/circuit open/i.test(reason)){summary='Circuit breaker open';description='The provider was skipped while its circuit breaker is open after repeated failures.'}
+  else if(/HTTP 429/i.test(reason)){summary='Rate limited · HTTP 429';description='The provider rejected the request because its rate limit was reached.'}
+  else if(/HTTP 5\d\d/i.test(reason)){summary=`Provider error · ${reason}`;description='The provider returned a server error; the gateway continued through its configured route.'}
+  else if(/HTTP \d+/i.test(reason)){summary=`Provider rejected · ${reason}`;description='The provider rejected the request and no successful response was received.'}
+  else if(/timeout/i.test(reason)){summary='Provider timed out';description='The provider did not respond before the gateway timeout.'}
+  else if(/networkerror|remoteprotocolerror/i.test(reason)){summary='Connection failed';description='The gateway could not complete its connection to this provider.'}
+  else if(/chaos injection/i.test(reason)){summary='Request-scoped failure injection';description='The provider was intentionally failed by the request chaos-test header.'}
+  else if(/unavailable/i.test(reason)){summary='Provider unavailable';description='The provider could not accept this request.'}
+  return{provider:match[1].trim(),reason,summary,description}
+ });
+ if(attempts.length&&attempts.every(Boolean))return{
+  label:'Providers failed',
+  description:'Every provider attempted for this request failed or was unavailable. The attempt breakdown below shows why each route was skipped or rejected.',
+  attempts
+ };
+ const known={
+  blocked_topic:['Policy blocked','The team’s blocked-topic policy rejected this request before provider routing.'],
+  rate_limit_exceeded:['Request rate limited','The API key exceeded its per-minute request limit. No provider request was made.'],
+  budget_exceeded:['Budget exceeded','The team’s token or INR budget could not reserve capacity for this request. No provider request was made.'],
+  token_budget_exceeded:['Token budget exceeded','The team’s token budget was exhausted before provider routing.'],
+  provider_unavailable:['No provider available','No configured provider was available to handle this request.'],
+  schema_validation_failed:['Schema validation failed','The model response did not satisfy the requested JSON Schema after the single repair attempt.'],
+  stream_interrupted:['Stream interrupted','The provider stream ended before the gateway could complete the response.'],
+  invalid_provider_response:['Invalid provider response','The provider response could not be parsed as a valid chat completion.']
+ };
+ const [label,description]=known[error]||[error.replace(/_/g,' ').replace(/^\w/,value=>value.toUpperCase()),`The request failed with diagnostic code “${error}”.`];
+ return{label,description,attempts:[]}
+}
 function renderTraces(traces){
  allTraces=traces;
  const query=$('traceSearch').value.trim().toLowerCase();
@@ -546,8 +639,8 @@ function renderTraces(traces){
  if(!filtered.length){traceRecords.clear();$('traceRows').innerHTML=`<tr><td colspan="9" class="muted">${traces.length?'No traces match these filters.':'No traces in this time range.'}</td></tr>`;$('tracePagination').replaceChildren();return}
  traceRecords=new Map(pageRows.map(trace=>[String(trace.id),trace]));
  $('traceRows').innerHTML=pageRows.map(trace=>{
-  const errorLabels={blocked_topic:'Blocked by policy',rate_limit_exceeded:'Rate limited',budget_exceeded:'Budget exceeded',token_budget_exceeded:'Token budget exceeded',provider_unavailable:'Provider unavailable'};
-  const result=trace.error?`<span class="trace-error">${escapeHtml(errorLabels[trace.error]||trace.error.replace(/_/g,' '))}</span>`:`<span class="trace-ok">${trace.cache_hit?'Cached':trace.fallback?'Fallback OK':'OK'}</span>`;
+  const outcome=traceOutcome(trace);
+  const result=`<span class="trace-result-badge ${trace.error?'failed':'succeeded'}" title="${escapeHtml(outcome.description)}">${escapeHtml(outcome.label)}</span>`;
   return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td>${escapeHtml(trace.provider||'—')}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>₹${Number(trace.cost_inr).toFixed(5)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
  }).join('')
  document.querySelectorAll('.trace-open').forEach(button=>button.addEventListener('click',()=>openTraceDetails(traceRecords.get(button.dataset.traceId))))
@@ -555,15 +648,20 @@ function renderTraces(traces){
 }
 function openTraceDetails(trace){
  if(!trace)return;
+ const outcome=traceOutcome(trace);
  const fields=[
   ['Trace ID',trace.id],['Time',new Date(trace.created_at).toLocaleString()],['Team',`#${Number(trace.team_id)}`],
   ['Route',trace.route||'—'],['Provider path',trace.provider||'—'],
   ['Input tokens',Number(trace.input_tokens).toLocaleString()],['Output tokens',Number(trace.output_tokens).toLocaleString()],
   ['Cost',`₹${Number(trace.cost_inr).toFixed(5)}`],['Total latency',formatLatency(trace.latency_ms)],
   ['Cache',trace.cache_hit?'Hit':'Miss'],['Fallback',trace.fallback?'Yes':'No'],['A/B arm',trace.ab_arm||'—'],
-  ['Result',trace.error||'Success'],
+  ['Result',outcome.label],
  ];
- $('traceDrawerContent').innerHTML=`<dl class="trace-details">${fields.map(([label,value])=>`<div class="trace-detail"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl><div class="trace-attempts"><h3>Provider attempts</h3><p>${escapeHtml(String(trace.provider||'No provider recorded').split(',').join(' → '))}</p>${trace.error?`<p class="trace-error">${escapeHtml(trace.error)}</p>`:''}</div>`;
+ const attempts=outcome.attempts.length
+  ?`<ol class="trace-attempt-list">${outcome.attempts.map(attempt=>`<li><strong>${escapeHtml(attempt.provider)}</strong><span>${escapeHtml(attempt.summary)}</span><p>${escapeHtml(attempt.description)}</p></li>`).join('')}</ol>`
+  :`<p>${escapeHtml(trace.error?(trace.provider?'Provider path: '+String(trace.provider).split(',').join(' → '):'No provider call was made for this trace.'):'Provider: '+(trace.provider||'not recorded'))}</p>`;
+ const raw=trace.error?`<details class="trace-raw-error"><summary>Raw diagnostic</summary><pre>${escapeHtml(trace.error)}</pre></details>`:'';
+ $('traceDrawerContent').innerHTML=`<dl class="trace-details">${fields.map(([label,value])=>`<div class="trace-detail"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl><div class="trace-attempts"><h3>${trace.error?'Failure details':'Request outcome'}</h3><p>${escapeHtml(outcome.description)}</p>${attempts}${raw}</div>`;
  $('traceDrawer').showModal()
 }
 async function refresh(){
@@ -596,15 +694,18 @@ function openTeamProvision(){
  if(!$('teamProvisionDialog').open)$('teamProvisionDialog').showModal();$('teamName').focus()
 }
 function closeTeamProvision(){$('teamProvisionDialog').close()}
-function showKeyReveal(key,description){
+function showKeyReveal(key,description,agentKeyId=''){
  revealKey=key;$('revealKeyValue').value=key;$('revealKeyValue').type='password';
  $('keyRevealDescription').textContent=description;$('keySavedCheckbox').checked=false;
+ revealedAgentKeyId=agentKeyId;
+ $('keyRevealConnectionStatus').textContent='';
+ $('connectRevealKeyButton').hidden=!agentKeyRecords.has(agentKeyId);
  $('keyDoneButton').disabled=true;$('toggleRevealButton').textContent='Show';$('copyRevealButton').textContent='Copy';
  $('keyRevealDialog').showModal()
 }
 function finishKeyReveal(){
  if(!$('keySavedCheckbox').checked)return;
- $('keyRevealDialog').close();$('revealKeyValue').value='';revealKey=''
+ $('keyRevealDialog').close();$('revealKeyValue').value='';revealKey='';revealedAgentKeyId=''
 }
 async function copyRevealKey(){
  if(!revealKey)return;
@@ -617,22 +718,36 @@ async function createTeam(nameOverride=''){
   const abProvider=$('createAbProvider').value||null;
   const body={name:nameOverride||$('teamName').value.trim(),rpm:Number($('rpm').value),budget_inr:Number($('budget').value),budget_tokens:Number($('tokenBudget').value),routing:$('routing').value,blocked_topics:parseTopics($('blockedTopics').value),cache_threshold:Number($('cacheThreshold').value),cache_ttl:Number($('cacheTtl').value),ab_provider:abProvider,ab_percent:abProvider?Number($('createAbPercent').value):0};
   const data=await responseData(await api('/api/teams',{method:'POST',body:JSON.stringify(body)}));
+  const keyRecord=registerAgentKey(data.api_key,data.team_id,`${body.name} · initial key`,data.key_id);
   setMessage('newKey',`Team #${data.team_id} created; save the key from the one-time reveal dialog.`,'ok');
-  closeTeamProvision();setAgentKey(data.api_key,data.team_id);await refresh();await openTeamManager(data.team_id);
-  showKeyReveal(data.api_key,`Team #${data.team_id} API key. Copy it now; it cannot be retrieved again.`);
+  closeTeamProvision();connectAgentKey(keyRecord.id);await refresh();await openTeamManager(data.team_id);
+  showKeyReveal(data.api_key,`Team #${data.team_id} API key. Copy it now; it cannot be retrieved again.`,keyRecord.id);
   setMessage('teamStatus','Team created. Key linked to the refund agent.','ok');return data
  }catch(error){openTeamProvision();setMessage('newKey',error.message,'error');return null}
 }
-async function createAgentTeam(){
+async function connectDefaultAgentTeam(){
+ if(agentKeyRecords.has(defaultAgentKeyId)){
+  connectAgentKey(defaultAgentKeyId);setMessage('agentStatus','Default team connected.','ok');return
+ }
  try{
-  setMessage('agentStatus','Creating a demo team…');
-  const data=await responseData(await api('/api/teams',{method:'POST',body:JSON.stringify({
-   name:`refund-demo-${Date.now()}`,rpm:10,budget_inr:1,budget_tokens:20000,
-   routing:'cheapest',blocked_topics:[],cache_threshold:0.96,cache_ttl:300,
-   ab_provider:null,ab_percent:0,
-  })}));
-  setAgentKey(data.api_key,data.team_id);
-  setMessage('agentStatus','Demo team connected. Its key stays in this page session.','ok');
+  setMessage('agentStatus','Connecting the default team…');
+  teamsData=await responseData(await api('/api/teams'));
+  let team=teamsData.find(item=>item.name===defaultAgentTeamName);
+  let keyRecord;
+  if(team){
+   const label='refund-assistant-session';
+   const key=await responseData(await api(`/api/teams/${team.id}/keys`,{method:'POST',body:JSON.stringify({label})}));
+   keyRecord=registerAgentKey(key.api_key,team.id,`${defaultAgentTeamName} · ${label}`,key.id,true)
+  }else{
+   const data=await responseData(await api('/api/teams',{method:'POST',body:JSON.stringify({
+    name:defaultAgentTeamName,rpm:30,budget_inr:10,budget_tokens:100000,
+    routing:'cheapest',blocked_topics:[],cache_threshold:0.96,cache_ttl:300,
+    ab_provider:null,ab_percent:0,
+   })}));
+   keyRecord=registerAgentKey(data.api_key,data.team_id,`${defaultAgentTeamName} · initial key`,data.key_id,true)
+  }
+  connectAgentKey(keyRecord.id);
+  setMessage('agentStatus','Default team connected. Its key stays in this page session.','ok');
   await refresh()
  }catch(error){setMessage('agentStatus',error.message,'error')}
 }
@@ -675,9 +790,12 @@ async function loadTeamKeys(id){
 async function createTeamKey(){
  if(!selectedTeamId)return;
  try{
-  const data=await responseData(await api(`/api/teams/${selectedTeamId}/keys`,{method:'POST',body:JSON.stringify({label:$('keyLabel').value.trim()||'team-key'})}));
-  showKeyReveal(data.api_key,`Key "${$('keyLabel').value.trim()||'team-key'}" for team #${selectedTeamId}. Copy it now; it cannot be retrieved again.`);
-  if(!agentApiKey)setAgentKey(data.api_key,selectedTeamId);
+  const label=$('keyLabel').value.trim()||'team-key';
+  const data=await responseData(await api(`/api/teams/${selectedTeamId}/keys`,{method:'POST',body:JSON.stringify({label})}));
+  const team=teamsData.find(item=>Number(item.id)===Number(selectedTeamId));
+  const keyRecord=registerAgentKey(data.api_key,selectedTeamId,`${team?.name||`Team #${selectedTeamId}`} · ${label}`,data.id);
+  showKeyReveal(data.api_key,`Key "${label}" for team #${selectedTeamId}. Copy it now; it cannot be retrieved again.`,keyRecord.id);
+  setMessage('teamStatus','Key created. Connect it to the refund assistant from the reveal dialog or sandbox toolbar.','ok');
   await loadTeamKeys(selectedTeamId)
  }catch(error){setMessage('teamStatus',error.message,'error')}
 }
@@ -692,6 +810,18 @@ async function revokeTeamKey(){
  if(!selectedTeamId||!pendingRevocation||$('revokeConfirmInput').value!==pendingRevocation.label)return;
  try{
   await responseData(await api(`/api/teams/${selectedTeamId}/keys/${pendingRevocation.id}`,{method:'DELETE'}));
+  for(const [id,record] of agentKeyRecords){
+   if(record.teamId===Number(selectedTeamId)&&record.keyId===Number(pendingRevocation.id)){
+    agentKeyRecords.delete(id);
+    if(activeAgentKeyId===id){
+     agentApiKey='';activeAgentKeyId='';$('runAgentButton').disabled=true;
+     const state=$('agentKeyState');state.classList.remove('ready');state.querySelector('span').textContent='Connected key was revoked.';
+     $('agentAccessHelp').textContent='Connect another team key to continue using the refund assistant.'
+    }
+    if(defaultAgentKeyId===id)defaultAgentKeyId=''
+   }
+  }
+  updateAgentKeyControls();
   $('revokeDialog').close();pendingRevocation=null;await loadTeamKeys(selectedTeamId);setMessage('teamStatus','API key revoked.','ok')
  }
  catch(error){setMessage('teamStatus',error.message,'error')}
@@ -703,16 +833,64 @@ async function createPrompt(){
   setFormSnapshot('prompt');setMessage('promptStatus',`Saved version ${data.version}.`,'ok');await loadPrompts();return true
  }catch(error){setMessage('promptStatus',error.message,'error');return false}
 }
+function renderPromptComparison(data){
+ promptVersions=data;
+ const container=$('promptComparison');
+ if(data.length<2){
+  container.innerHTML=`<p class="table-note">${data.length?'Add another saved version to compare prompt text.':'Save at least two versions to compare prompt text.'}</p>`;
+  return
+ }
+ const previousLeft=$('compareVersionA')?.value||'';
+ const previousRight=$('compareVersionB')?.value||'';
+ container.innerHTML='<div class="prompt-compare-controls"><label>Baseline<select id="compareVersionA" aria-label="Baseline prompt version"></select></label><label>Compare with<select id="compareVersionB" aria-label="Comparison prompt version"></select></label></div><div id="promptDiffContent"></div>';
+ const leftSelect=$('compareVersionA'),rightSelect=$('compareVersionB');
+ const sorted=[...data].sort((a,b)=>Number(a.version)-Number(b.version));
+ for(const prompt of sorted){
+  const version=String(Number(prompt.version));
+  const suffix=Number(prompt.active)===1?' · Active':'';
+  for(const select of [leftSelect,rightSelect]){
+   const option=document.createElement('option');
+   option.value=version;option.textContent=`Version ${version}${suffix}`;select.append(option)
+  }
+ }
+ const active=data.find(prompt=>Number(prompt.active)===1);
+ const leftDefault=String(Number((active||sorted[0]).version));
+ const rightDefault=String(Number([...sorted].reverse().find(prompt=>Number(prompt.version)!==Number(leftDefault)).version));
+ const available=new Set(sorted.map(prompt=>String(Number(prompt.version))));
+ leftSelect.value=promptComparisonChosen&&available.has(previousLeft)?previousLeft:leftDefault;
+ rightSelect.value=promptComparisonChosen&&available.has(previousRight)&&previousRight!==leftSelect.value?previousRight:rightDefault;
+ const renderDiff=()=>{
+  const left=data.find(prompt=>Number(prompt.version)===Number(leftSelect.value));
+  const right=data.find(prompt=>Number(prompt.version)===Number(rightSelect.value));
+  if(!left||!right||Number(left.version)===Number(right.version)){
+   $('promptDiffContent').innerHTML='<p class="table-note">Choose two different versions to compare their prompt text.</p>';
+   return
+  }
+  $('promptDiffContent').innerHTML=`<div class="prompt-diff"><h4>Version ${Number(left.version)} vs version ${Number(right.version)}</h4><div class="prompt-diff-grid"><article class="prompt-diff-panel"><h5>Version ${Number(left.version)}${Number(left.active)===1?' · Active':''}</h5><pre>${escapeHtml(left.template)}</pre></article><article class="prompt-diff-panel"><h5>Version ${Number(right.version)}${Number(right.active)===1?' · Active':''}</h5><pre>${escapeHtml(right.template)}</pre></article></div></div>`
+ };
+ leftSelect.addEventListener('change',()=>{promptComparisonChosen=true;renderDiff()});
+ rightSelect.addEventListener('change',()=>{promptComparisonChosen=true;renderDiff()});
+ renderDiff()
+}
 async function loadPrompts(){
  try{
-  const name=$('promptSelector').value.trim();
+  const selector=$('promptSelector'),previousName=selector.value.trim();
   const registry=await responseData(await api('/api/prompts'));
   const names=Array.isArray(registry.prompts)?registry.prompts:[];
-  const options=$('promptNameOptions');options.replaceChildren();
-  names.forEach(value=>{const option=document.createElement('option');option.value=value;options.append(option)});
-  if(!name){$('prompts').innerHTML='<p class="empty-state">Choose or enter a prompt name.</p>';$('promptComparison').innerHTML='<p class="table-note">Select a prompt to compare its saved versions.</p>';return}
+  selector.replaceChildren();
+  if(!names.length&&!previousName){
+   const option=document.createElement('option');option.value='';option.textContent='No prompts yet';selector.append(option)
+  }else{
+   const values=[...names];
+   if(previousName&&!values.includes(previousName))values.push(previousName);
+   values.forEach(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;selector.append(option)});
+   selector.value=values.includes(previousName)?previousName:values[0]
+  }
+  const name=selector.value.trim();
+  if(!name){promptVersions=[];$('prompts').innerHTML='<p class="empty-state">Create a prompt to begin the registry.</p>';$('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
+  if(name!==loadedPromptName){loadedPromptName=name;promptComparisonChosen=false}
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name)));
-  if(!data.length){$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Save a prompt version to create the first one.</p>';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
+  if(!data.length){promptVersions=[];$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Write a template and save it to create the first version.</p>';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
   const active=data.find(prompt=>Number(prompt.active)===1);
   const promotedAt=active?.last_promoted_at||active?.created_at;
   const promotedLabel=active?.last_promoted_at?'Last promoted':'Promotion timestamp unavailable · active version created';
@@ -723,14 +901,22 @@ async function loadPrompts(){
    const state=isActive?'<span class="trace-ok">Active</span>':'<span class="muted">Inactive</span>';
    return `<div class="prompt-version-row"><span><strong>Version ${version}</strong> · ${state}</span>${action}</div>`
   }).join('');
-  const v1=data.find(prompt=>Number(prompt.version)===1)||data[0];
-  const v2=data.find(prompt=>Number(prompt.version)===2)||data.find(prompt=>Number(prompt.version)>Number(v1.version));
-  const diff=v2&&v1.template!==undefined&&v2.template!==undefined
-   ?`<div class="prompt-diff"><h4>Version diff · v${Number(v1.version)} vs v${Number(v2.version)}</h4><div class="prompt-diff-grid"><article class="prompt-diff-panel"><h5>Version ${Number(v1.version)}${Number(v1.active)===1?' · Active':''}</h5><pre>${escapeHtml(v1.template)}</pre></article><article class="prompt-diff-panel"><h5>Version ${Number(v2.version)}${Number(v2.active)===1?' · Active':''}</h5><pre>${escapeHtml(v2.template)}</pre></article></div></div>`
-   :'<p class="table-note">Prompt text comparison is available after at least two versions exist.</p>';
   $('prompts').innerHTML=`<div class="prompt-version-list">${rows}</div>`;
-  $('promptComparison').innerHTML=diff
- }catch(error){$('prompts').textContent=error.message;$('promptComparison').textContent=error.message}
+  renderPromptComparison(data)
+ }catch(error){promptVersions=[];$('prompts').textContent=error.message;$('promptComparison').textContent=error.message}
+}
+function startNewPrompt(event){
+ event.preventDefault();
+ if(dirtyForms.has('prompt')){setMessage('promptStatus','Save or discard the current prompt edits before starting another prompt.','error');return}
+ const name=$('newPromptName').value.trim();
+ if(!name||name.length>100){setMessage('promptStatus','Prompt names must contain 1–100 characters.','error');return}
+ const existing=Array.from($('promptSelector').options).some(option=>option.value===name);
+ if(existing){$('promptSelector').value=name;$('newPromptForm').classList.add('hidden');setMessage('promptStatus','That prompt already exists; it is now selected.','ok');loadPrompts();return}
+ const option=document.createElement('option');option.value=name;option.textContent=name;$('promptSelector').append(option);$('promptSelector').value=name;
+ $('template').value='';$('prompts').innerHTML='<p class="empty-state">Write a template and save it to create the first version.</p>';
+ $('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';
+ $('newPromptForm').classList.add('hidden');setFormSnapshot('prompt');
+ setMessage('promptStatus',`New prompt “${name}” selected. Write a template and save its first version.`,'ok')
 }
 async function promote(version){
  try{await responseData(await api(`/api/prompts/${encodeURIComponent($('promptSelector').value.trim())}/${version}/promote`,{method:'POST'}));setMessage('promptStatus',`Promoted version ${version}.`,'ok');await loadPrompts()}
@@ -905,7 +1091,7 @@ async function loadTraces(){
  catch(error){$('traceRows').innerHTML=`<tr><td colspan="9" class="trace-error">${escapeHtml(error.message)}</td></tr>`}
 }
 async function askAgent(){
- if(!agentApiKey){setMessage('agentStatus','Create a demo team key before running the agent.','error');return}
+ if(!agentApiKey){setMessage('agentStatus','Connect a team key from the toolbar before running the agent.','error');return}
  const message=$('agentMessage').value.trim();
  if(!message)return;
  agentConversation.push({role:'user',content:message});
@@ -1126,6 +1312,17 @@ $('commandSearch').addEventListener('keydown',event=>{
  else if(event.key==='ArrowUp'){event.preventDefault();selectCommand(activeCommandIndex-1)}
  else if(event.key==='Enter'){event.preventDefault();executeCommand(activeCommandIndex)}
 });
+$('agentKeySelect').addEventListener('change',()=>updateAgentKeyControls($('agentKeySelect').value));
+$('connectAgentKeyButton').addEventListener('click',()=>{
+ if(connectAgentKey($('agentKeySelect').value))setMessage('agentStatus','Selected team key connected.','ok')
+});
+$('defaultAgentKeyButton').addEventListener('click',connectDefaultAgentTeam);
+$('newPromptButton').addEventListener('click',()=>{
+ if(dirtyForms.has('prompt')){setMessage('promptStatus','Save or discard the current prompt edits before starting another prompt.','error');return}
+ $('newPromptForm').classList.remove('hidden');$('newPromptName').value='';$('newPromptName').focus()
+});
+$('newPromptForm').addEventListener('submit',startNewPrompt);
+$('cancelNewPrompt').addEventListener('click',()=>$('newPromptForm').classList.add('hidden'));
 $('densityToggle').addEventListener('click',toggleDensity);
 $('discardChanges').addEventListener('click',discardDirtyChanges);
 $('saveChanges').addEventListener('click',saveDirtyChanges);
@@ -1150,6 +1347,9 @@ document.addEventListener('keydown',event=>{
 });
 $('keySavedCheckbox').addEventListener('change',()=>{$('keyDoneButton').disabled=!$('keySavedCheckbox').checked});
 $('keyDoneButton').addEventListener('click',finishKeyReveal);
+$('connectRevealKeyButton').addEventListener('click',()=>{
+ if(connectAgentKey(revealedAgentKeyId))$('keyRevealConnectionStatus').textContent='Connected to the refund assistant. This key is available only in the current page session.'
+});
 $('toggleRevealButton').addEventListener('click',()=>{
  const input=$('revealKeyValue'),visible=input.type==='password';input.type=visible?'text':'password';
  $('toggleRevealButton').textContent=visible?'Hide':'Show'
