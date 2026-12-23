@@ -872,6 +872,28 @@ function renderPromptComparison(data){
  rightSelect.addEventListener('change',()=>{promptComparisonChosen=true;renderDiff()});
  renderDiff()
 }
+function renderEvalVersionSelectors(data,preserve=false){
+ const baseline=$('evalVersionA'),comparison=$('evalVersionB');
+ const previousBaseline=preserve?baseline.value:'',previousComparison=preserve?comparison.value:'';
+ const sorted=[...data].sort((a,b)=>Number(a.version)-Number(b.version));
+ const available=new Set(sorted.map(prompt=>String(Number(prompt.version))));
+ for(const select of [baseline,comparison]){
+  select.replaceChildren();
+  const placeholder=document.createElement('option');
+  placeholder.value='';placeholder.textContent=sorted.length?'Select a version':'No versions available';select.append(placeholder);
+  for(const prompt of sorted){
+   const version=String(Number(prompt.version));
+   const option=document.createElement('option');
+   option.value=version;option.textContent=`Version ${version}${Number(prompt.active)===1?' · Active':''}`;select.append(option)
+  }
+ }
+ const active=data.find(prompt=>Number(prompt.active)===1);
+ const baselineDefault=active?String(Number(active.version)):sorted.length?String(Number(sorted[0].version)):'';
+ const distinctLatest=[...sorted].reverse().find(prompt=>Number(prompt.version)!==Number(baselineDefault));
+ const comparisonDefault=distinctLatest?String(Number(distinctLatest.version)):'';
+ baseline.value=preserve&&available.has(previousBaseline)?previousBaseline:baselineDefault;
+ comparison.value=preserve&&available.has(previousComparison)&&previousComparison!==baseline.value?previousComparison:comparisonDefault
+}
 async function loadPrompts(){
  try{
   const selector=$('promptSelector'),previousName=selector.value.trim();
@@ -887,10 +909,11 @@ async function loadPrompts(){
    selector.value=values.includes(previousName)?previousName:values[0]
   }
   const name=selector.value.trim();
-  if(!name){promptVersions=[];$('prompts').innerHTML='<p class="empty-state">Create a prompt to begin the registry.</p>';$('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
-  if(name!==loadedPromptName){loadedPromptName=name;promptComparisonChosen=false}
+  if(!name){promptVersions=[];loadedPromptName='';promptComparisonChosen=false;renderEvalVersionSelectors([],false);$('prompts').innerHTML='<p class="empty-state">Create a prompt to begin the registry.</p>';$('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
+  const preserveVersionChoices=name===loadedPromptName;
+  if(!preserveVersionChoices){loadedPromptName=name;promptComparisonChosen=false}
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name)));
-  if(!data.length){promptVersions=[];$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Write a template and save it to create the first version.</p>';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
+  if(!data.length){promptVersions=[];renderEvalVersionSelectors([],false);$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Write a template and save it to create the first version.</p>';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
   const active=data.find(prompt=>Number(prompt.active)===1);
   const promotedAt=active?.last_promoted_at||active?.created_at;
   const promotedLabel=active?.last_promoted_at?'Last promoted':'Promotion timestamp unavailable · active version created';
@@ -902,8 +925,8 @@ async function loadPrompts(){
    return `<div class="prompt-version-row"><span><strong>Version ${version}</strong> · ${state}</span>${action}</div>`
   }).join('');
   $('prompts').innerHTML=`<div class="prompt-version-list">${rows}</div>`;
-  renderPromptComparison(data)
- }catch(error){promptVersions=[];$('prompts').textContent=error.message;$('promptComparison').textContent=error.message}
+  renderPromptComparison(data);renderEvalVersionSelectors(data,preserveVersionChoices)
+ }catch(error){promptVersions=[];renderEvalVersionSelectors([],false);$('prompts').textContent=error.message;$('promptComparison').textContent=error.message}
 }
 function startNewPrompt(event){
  event.preventDefault();
@@ -913,6 +936,7 @@ function startNewPrompt(event){
  const existing=Array.from($('promptSelector').options).some(option=>option.value===name);
  if(existing){$('promptSelector').value=name;$('newPromptForm').classList.add('hidden');setMessage('promptStatus','That prompt already exists; it is now selected.','ok');loadPrompts();return}
  const option=document.createElement('option');option.value=name;option.textContent=name;$('promptSelector').append(option);$('promptSelector').value=name;
+ loadedPromptName=name;promptVersions=[];promptComparisonChosen=false;renderEvalVersionSelectors([],false);
  $('template').value='';$('prompts').innerHTML='<p class="empty-state">Write a template and save it to create the first version.</p>';
  $('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';
  $('newPromptForm').classList.add('hidden');setFormSnapshot('prompt');
@@ -957,10 +981,10 @@ function collectEvalCases(){
 async function runEval(){
  try{
   const models=$('evalModels').value.split(',').map(value=>value.trim()).filter(Boolean);
-  const versions=$('evalVersions').value.split(',').map(value=>Number(value.trim()));
+  const versions=[$('evalVersionA').value,$('evalVersionB').value].map(value=>Number(value));
   if(models.length<2)throw new Error('Choose at least two configured providers.');
   const unknown=models.filter(model=>!configuredProviders.includes(model));if(unknown.length)throw new Error(`Provider(s) not configured: ${unknown.join(', ')}.`);
-  if(versions.length<2||versions.some(version=>!Number.isInteger(version)||version<1))throw new Error('Enter at least two valid prompt version numbers.');
+  if(versions.some(version=>!Number.isInteger(version)||version<1)||versions[0]===versions[1])throw new Error('Choose two different saved prompt versions.');
   const data=await responseData(await api('/api/evals',{method:'POST',body:JSON.stringify({name:$('promptSelector').value.trim(),dataset:$('evalDatasetName').value.trim(),models,versions})}));
   setMessage('evalStatus',`Evaluation #${data.id} queued; comparing ${versions.length} versions across ${models.length} providers.`);$('evalResult').textContent='';
   pollEval(data.id,60)
