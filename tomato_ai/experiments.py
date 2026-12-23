@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Tuple
 
-from .config import PROVIDERS, SHADOW_PROVIDER, SHADOW_SAMPLE_RATE
+from .config import PROVIDERS, SHADOW_MODEL, SHADOW_PROVIDER, SHADOW_SAMPLE_RATE
 from .providers import (
     call_provider,
     close_provider_client,
@@ -105,7 +105,7 @@ async def _run_shadow(
     primary_content: str,
 ):
     shadow_payload = json.loads(json.dumps(payload))
-    shadow_payload["model"] = "auto"
+    shadow_payload["model"] = SHADOW_MODEL
     shadow_payload["stream"] = False
     output_limit = int(
         shadow_payload.get("max_tokens")
@@ -123,6 +123,7 @@ async def _run_shadow(
         "team_id": team["id"],
         "primary_provider": primary_provider,
         "shadow_provider": SHADOW_PROVIDER,
+        "shadow_model": SHADOW_MODEL,
         "similarity": None,
         "latency_ms": 0.0,
         "input_tokens": 0,
@@ -200,14 +201,15 @@ def save_shadow_result(result: Dict[str, Any]):
     with db() as connection:
         connection.execute(
             """INSERT INTO shadow_traces(
-                id,team_id,primary_provider,shadow_provider,similarity,latency_ms,
-                input_tokens,output_tokens,cost_inr,error,created_at
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                id,team_id,primary_provider,shadow_provider,shadow_model,similarity,
+                latency_ms,input_tokens,output_tokens,cost_inr,error,created_at
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 result["id"],
                 result["team_id"],
                 result["primary_provider"],
                 result["shadow_provider"],
+                result["shadow_model"],
                 result["similarity"],
                 result["latency_ms"],
                 result["input_tokens"],

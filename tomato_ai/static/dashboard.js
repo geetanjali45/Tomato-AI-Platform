@@ -395,9 +395,9 @@ function renderAbMetrics(data){
 }
 function renderShadowReport(data){
  const latest=(data.comparisons||[]).slice(0,5);
- const state=data.enabled?`Enabled · ${escapeHtml(data.candidate_provider)} · ${(Number(data.sample_rate)*100).toFixed(1)}% sample`:'Disabled by default; configure TOMATO_SHADOW_PROVIDER and TOMATO_SHADOW_SAMPLE_RATE to enable.';
+ const state=data.enabled?`Enabled · ${escapeHtml(data.candidate_model||data.candidate_provider)} · ${(Number(data.sample_rate)*100).toFixed(1)}% sample`:'Disabled; configure TOMATO_SHADOW_PROVIDER and TOMATO_SHADOW_SAMPLE_RATE to enable.';
  const summary=`<p>${state}</p><p>${Number(data.comparisons)} comparisons · mean similarity ${data.mean_similarity===null?'—':Number(data.mean_similarity).toFixed(4)} · shadow spend ₹${Number(data.shadow_spend_inr).toFixed(5)} (${escapeHtml(selectedTimeRange.label.toLowerCase())})</p>`;
- const rows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>₹${Number(item.cost_inr).toFixed(5)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:'<p>No shadow comparisons recorded.</p>';
+ const rows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>₹${Number(item.cost_inr).toFixed(5)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:'<p>No shadow comparisons recorded.</p>';
  $('shadowReport').innerHTML=summary+rows
 }
 function renderLineInsight(containerId,series,key,color,unit){

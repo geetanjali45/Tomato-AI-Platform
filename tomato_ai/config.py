@@ -4,7 +4,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)
+if os.getenv("TOMATO_LOAD_DOTENV", "true").lower() not in ("0", "false", "no"):
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)
 
 PROVIDER_SPECS = {
     "groq": ("GROQ_API_KEY", "https://api.groq.com/openai/v1", "openai/gpt-oss-20b", 0.17, 0.36, 700),
@@ -152,6 +153,15 @@ MAX_RETRIES = max(1, int(os.getenv("TOMATO_PROVIDER_RETRIES", "2")))
 SHADOW_PROVIDER = os.getenv("TOMATO_SHADOW_PROVIDER", "").strip().lower()
 if SHADOW_PROVIDER and SHADOW_PROVIDER not in PROVIDERS:
     raise ValueError("TOMATO_SHADOW_PROVIDER must name a configured provider.")
+SHADOW_MODEL = os.getenv("TOMATO_SHADOW_MODEL", "").strip()
+if SHADOW_PROVIDER:
+    if SHADOW_MODEL and SHADOW_MODEL not in PROVIDERS[SHADOW_PROVIDER]["models"]:
+        raise ValueError(
+            "TOMATO_SHADOW_MODEL must be a model configured for TOMATO_SHADOW_PROVIDER."
+        )
+    SHADOW_MODEL = SHADOW_MODEL or PROVIDERS[SHADOW_PROVIDER]["model"]
+elif SHADOW_MODEL:
+    raise ValueError("TOMATO_SHADOW_MODEL requires TOMATO_SHADOW_PROVIDER.")
 SHADOW_SAMPLE_RATE = float(os.getenv("TOMATO_SHADOW_SAMPLE_RATE", "0"))
 if not 0 <= SHADOW_SAMPLE_RATE <= 0.1:
     raise ValueError("TOMATO_SHADOW_SAMPLE_RATE must be between 0 and 0.1.")

@@ -297,7 +297,8 @@ def _init_postgres():
         )""",
         """CREATE TABLE IF NOT EXISTS shadow_traces(
             id TEXT PRIMARY KEY, team_id BIGINT NOT NULL, primary_provider TEXT NOT NULL,
-            shadow_provider TEXT NOT NULL, similarity DOUBLE PRECISION,
+            shadow_provider TEXT NOT NULL, shadow_model TEXT NOT NULL DEFAULT '',
+            similarity DOUBLE PRECISION,
             latency_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
             input_tokens BIGINT NOT NULL DEFAULT 0, output_tokens BIGINT NOT NULL DEFAULT 0,
             cost_inr DOUBLE PRECISION NOT NULL DEFAULT 0, error TEXT, created_at TEXT NOT NULL
@@ -344,6 +345,10 @@ def _init_postgres():
         )
         connection.execute(
             "ALTER TABLE traces ADD COLUMN IF NOT EXISTS ab_arm TEXT"
+        )
+        connection.execute(
+            "ALTER TABLE shadow_traces ADD COLUMN IF NOT EXISTS "
+            "shadow_model TEXT NOT NULL DEFAULT ''"
         )
         _deduplicate_team_names(connection)
         _seed_defaults(connection)
@@ -400,7 +405,8 @@ def init_db():
             );
             CREATE TABLE IF NOT EXISTS shadow_traces(
                 id TEXT PRIMARY KEY, team_id INTEGER NOT NULL, primary_provider TEXT NOT NULL,
-                shadow_provider TEXT NOT NULL, similarity REAL, latency_ms REAL NOT NULL DEFAULT 0,
+                shadow_provider TEXT NOT NULL, shadow_model TEXT NOT NULL DEFAULT '',
+                similarity REAL, latency_ms REAL NOT NULL DEFAULT 0,
                 input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
                 cost_inr REAL NOT NULL DEFAULT 0, error TEXT, created_at TEXT NOT NULL
             );
@@ -452,4 +458,11 @@ def init_db():
         }
         if "ab_arm" not in trace_columns:
             connection.execute("ALTER TABLE traces ADD COLUMN ab_arm TEXT")
+        shadow_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(shadow_traces)")
+        }
+        if "shadow_model" not in shadow_columns:
+            connection.execute(
+                "ALTER TABLE shadow_traces ADD COLUMN shadow_model TEXT NOT NULL DEFAULT ''"
+            )
         _seed_defaults(connection)

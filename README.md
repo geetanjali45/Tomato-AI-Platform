@@ -86,7 +86,7 @@ Admin authentication is required for pausing the gateway, disabling all keys, an
 
 Team A/B routing is configurable through the admin team form or `PATCH /api/teams/{id}` using `{"ab_provider":"groq","ab_percent":20}`. Only `auto` and unknown model names participate. Assignment is deterministic per team and `user` value (or API key when no user is supplied); traces record the `control` or `candidate` arm and `GET /api/ab/metrics` reports per-arm requests, error rate, spend, and latency. A/B routing is disabled when the candidate percentage is zero.
 
-Shadow traffic is disabled by default. To enable it, set `TOMATO_SHADOW_PROVIDER` to a configured provider and `TOMATO_SHADOW_SAMPLE_RATE` between `0` and `0.1`. Only redacted, non-streaming requests without tools or structured-output constraints can be mirrored. The background request is limited to 128 output tokens, uses the team's budget reservation/accounting, and is capped at two concurrent shadow calls per process. Primary responses do not wait for shadow work. Response text is compared only in memory; the report persists similarity, latency, usage, cost, provider names, and errors, never either response body. `GET /api/shadow/metrics` and the dashboard show the comparison report.
+Shadow traffic is configured with `TOMATO_SHADOW_PROVIDER`, optional `TOMATO_SHADOW_MODEL` (must be in that provider's configured model list), and `TOMATO_SHADOW_SAMPLE_RATE` from `0` to `0.1`. If no model is supplied, the provider's configured default model is used. Only redacted, non-streaming requests without tools or structured-output constraints can be mirrored. The background request is limited to 128 output tokens, uses the team's budget reservation/accounting, and is capped at two concurrent shadow calls per process. Primary responses do not wait for shadow work. Response text is compared only in memory; the report persists candidate model, similarity, latency, usage, cost, provider names, and errors, never either response body. `GET /api/shadow/metrics` and the dashboard show the comparison report.
 
 The stateless MCP endpoint at `POST /mcp` uses Streamable HTTP JSON-RPC and exposes `tomato_top_spending_team`, `tomato_platform_summary`, `tomato_cache_activity`, `tomato_provider_usage`, and `tomato_error_summary`. Each accepts optional `start_time` and `end_time` ISO-8601 values (UTC; end exclusive); provide both to choose any valid interval, or omit both for the last 24 hours. Dashboard chat queries use the selected time range unless a relative time phrase is included, route to the matching tool, and render live results as readable text, metrics, and tables; unsupported questions receive capability guidance instead of a generic summary. The JSON-RPC inspector is collapsed by default. The endpoint is available without a token when `TOMATO_PUBLIC_APP_ACCESS=true` and otherwise requires admin auth. It never returns API keys or request/response content and is omitted from the REST OpenAPI schema.
 
@@ -110,26 +110,51 @@ The included [Dockerfile](./Dockerfile) is optional for hosts that prefer contai
 | Async trace persistence and latency/spend dashboard | Implemented; SQLite and in-process queue/breaker are single-instance |
 | Hindi-script PII redaction | Devanagari-digit Indian phone numbers and Aadhaar values, plus Unicode email local parts; shared with provider-input scrubbing |
 | Weighted A/B routing | Implemented per team; deterministic user cohort, trace arm, and per-arm metrics |
-| Shadow traffic and comparison report | Implemented, opt-in and capped at 10%; primary gateway path does not wait |
+| Shadow traffic and comparison report | Implemented with a selectable candidate model, persisted comparison metrics, and a 10% cap; primary gateway path does not wait |
 | MCP platform tools | Implemented at `/mcp`; read-only spend and platform summary tools, public only when `TOMATO_PUBLIC_APP_ACCESS=true` |
 | Refund resolution agent and mock order tool | Implemented through the gateway |
 | Emergency service controls | Admin-only gateway pause, irreversible bulk key deactivation, and key-issuance pause; typed confirmations |
 | Public reviewer dashboard | Anonymous team/key/prompt/eval operations when `TOMATO_PUBLIC_APP_ACCESS=true`; global emergency controls remain protected |
 | Live public deployment | Requires a connected hosting account, provider secrets, and persistent storage |
 
-### G2 load-test status
+### G2 app-only load test
 
-The latest local TCP test opened 50 SSE responses concurrently against one Uvicorn instance with temporary SQLite and `TOMATO_SINGLE_INSTANCE_FAST_PATH=true`. A local OpenAI-compatible provider stub delayed its first response chunk by 80 ms. All **50/50** requests returned HTTP 200; `X-Tomato-Gateway-Overhead-Ms` p50 was **0 ms** and p95 **15 ms**, meeting the <50 ms gateway-overhead target in this local stub configuration. This measures the gateway's reported pre-provider overhead, not total completion latency or a real provider.
+The reproducible G2 harness runs the Tomato gateway against a local OpenAI-compatible stub. It does not call external model APIs, depend on provider quotas, or include provider wait time in `X-Tomato-Gateway-Overhead-Ms`. The stub holds SSE responses open for 80 ms so concurrent streams overlap. The benchmark reports both gateway overhead and total client latency.
 
-After adding pooled provider clients, a second 50-stream localhost run against a no-delay SSE stub returned **50/50 HTTP 200**. Gateway-overhead p50/p95 were both **0.00 ms** at the response header's two-decimal precision; total client p95 was **757.40 ms**. This is a local stub result only. It does not supersede the failing live measurement below or establish the production G2 target.
+On the current Windows development host, the latest isolated run returned **50/50 HTTP 200** and the local stub confirmed **50** provider calls. Gateway-overhead p50/p95 was **188/250 ms**; total client p50/p95 was **1,729.05/2,119.76 ms**. The measured `route_setup` p50/p95 was **188/250 ms**. This is an application-only measurement and is reproducible with the commands below, but it **does not meet** the <50 ms p95 target on this host. Do not present this measurement as a passing G2 result.
 
-The earlier Render/PostgreSQL run, before this process-local fast path, returned 50/50 HTTP 200 with overhead p50/p95 **20,365/24,203 ms**; a warm repeat returned 9/50 HTTP 200 and 41 provider-unavailable 503s, with successful overhead p50/p95 **6,077/7,725 ms**. The smaller live five-stream check returned 5/5 HTTP 200 but reported overhead p50/p95 **405/606 ms**. A warm single request measured route setup **0.24 ms**, gateway preflight **0.99 ms**, and **152.01 ms** unaccounted overhead while falling back from OpenRouter to Groq. The trace and timing breakdown identified the cause: a provider HTTP 429 incurred a 150 ms retry sleep before trying the fallback. The gateway now falls back immediately on 429; retries with backoff remain for 5xx and timeouts. Active keys are preloaded at startup to avoid a Postgres lookup on the first request after deploy. `/healthz` reports the fast-path state and successful responses include `Server-Timing` segments (`route_setup`, `gateway_pre`, `provider`, `gateway_post`, `other`).
+Run the local provider in one terminal:
 
-Post-fix live smoke check: a one-token `model: "auto"` SSE request with `X-Tomato-Chaos: fail-provider=openrouter` returned HTTP 200 via Groq. Gateway overhead was **0.34 ms** (`provider` **594.81 ms**, total client time **984 ms**), confirming the forced-provider fallback path without spending more than one output token. This is a single-request check, not a concurrency benchmark. **G2 still requires a post-fix 50-stream live run with p95 below 50 ms; the local stub result is not live-provider proof.**
+```powershell
+$env:TOMATO_LOAD_DOTENV = "false"
+$env:TOMATO_GROQ_API_KEY = "local-stub-key"
+$env:TOMATO_GROQ_BASE_URL = "http://127.0.0.1:8765/v1"
+python scripts/mock_openai_provider.py --first-chunk-delay-ms 80
+```
 
-Latest deployed-build live 50-stream measurement (before the provider-connection-pooling change in this workspace): **10/50 HTTP 200** and **40/50 HTTP 503**. Recent traces show OpenRouter and Groq rate limits (HTTP 429), followed by open circuits for some requests. Among the 10 successful requests, gateway-overhead p50/p95 was **488.85/708.45 ms**; total client latency p50/p95 was **16,935.54/18,539.86 ms**. The run used one output token per request and a ₹0.10 team budget cap. This result **fails G2** both on availability and the <50 ms overhead target. Do not repeat against the same throttled provider accounts until their quotas recover. The reproducible bounded harness is `scripts/live_sse_benchmark.py`; set `TOMATO_API_KEY` in the environment and run `python scripts/live_sse_benchmark.py --url https://<deployment> --requests 50 --concurrency 50`. It never prints the key or response body.
+In another terminal, start one gateway worker with a temporary local database, create a benchmark key, and run 50 concurrent streams:
 
-The 50-stream run confirms the deployed providers were throttled, not that the gateway can meet G2 under a healthy provider. Provider connection pooling was added in the current workspace to reduce request setup under concurrency, but has not been deployed or remeasured live. A fresh live v1/v2 comparison across both providers was not run: it would make four model calls, the live provider accounts were returning 429s, and no admin credential was accessed. The existing admin-only eval runner remains available once provider quotas are healthy.
+```powershell
+$env:TOMATO_LOAD_DOTENV = "false"
+$env:TOMATO_DB_PATH = "$env:TEMP\tomato-g2.sqlite3"
+$env:TOMATO_GROQ_API_KEY = "local-stub-key"
+$env:TOMATO_GROQ_BASE_URL = "http://127.0.0.1:8765/v1"
+$env:TOMATO_EVAL_HOOKS_ENABLED = "true"
+$env:TOMATO_SINGLE_INSTANCE_FAST_PATH = "true"
+python -m uvicorn app:app --host 127.0.0.1 --port 8127
+```
+
+Then in a third terminal:
+
+```powershell
+$team = Invoke-RestMethod -Uri "http://127.0.0.1:8127/api/eval/team" `
+  -Method Post -ContentType "application/json" `
+  -Body '{"rpm":1000,"budget_inr":1000}'
+$env:TOMATO_API_KEY = $team.api_key
+python scripts/live_sse_benchmark.py --url http://127.0.0.1:8127 --requests 50 --concurrency 50
+```
+
+The harness output includes p50/p95 `Server-Timing` phases. It remains bounded to 50 requests and never prints the API key or response body.
 
 ## Test logins and secrets
 

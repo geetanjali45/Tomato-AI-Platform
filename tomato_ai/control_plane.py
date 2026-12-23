@@ -16,6 +16,7 @@ from .config import (
     EVAL_HOOKS_ENABLED,
     PROVIDERS,
     PUBLIC_APP_ACCESS,
+    SHADOW_MODEL,
     SHADOW_PROVIDER,
     SHADOW_SAMPLE_RATE,
 )
@@ -338,7 +339,7 @@ def shadow_metrics(
             (start.isoformat(), end.isoformat()),
         ).fetchone()
         rows = c.execute(
-            """SELECT id,team_id,primary_provider,shadow_provider,similarity,latency_ms,
+            """SELECT id,team_id,primary_provider,shadow_provider,shadow_model,similarity,latency_ms,
                       input_tokens,output_tokens,cost_inr,error,created_at
                FROM shadow_traces WHERE created_at>=? AND created_at<?
                ORDER BY created_at DESC LIMIT 100""",
@@ -348,6 +349,7 @@ def shadow_metrics(
     return {
         "enabled": bool(SHADOW_PROVIDER and SHADOW_SAMPLE_RATE),
         "candidate_provider": SHADOW_PROVIDER or None,
+        "candidate_model": SHADOW_MODEL or None,
         "sample_rate": SHADOW_SAMPLE_RATE,
         "window_start": start.isoformat(),
         "window_end": end.isoformat(),
