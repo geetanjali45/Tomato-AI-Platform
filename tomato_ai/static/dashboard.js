@@ -22,9 +22,16 @@ let commandItems=[];
 let visibleCommands=[];
 let activeCommandIndex=0;
 let selectedTimeRange={start:new Date(Date.now()-24*60*60*1000),end:new Date(),label:'Last 24 hours'};
+let tracePage=1,tracePageSize=25,traceSort={field:'created_at',direction:'desc'},teamPage=1,teamSort={field:'name',direction:'asc'};
+let allTraces=[];
+let agentConversation=[];
+const routeTitles={'/':'Overview','/traces':'Trace explorer','/prompts':'Prompts & evaluations','/sandbox':'Refund assistant','/teams':'Teams & budgets','/providers':'Providers & routing','/mcp':'MCP platform tools'};
+const routeViews={'/':'overview-view','/traces':'traces-section','/prompts':'prompts-section','/sandbox':'agent-section','/teams':'teams-section','/providers':'providers-section','/mcp':'mcp-section'};
 function timeRangeUrl(path){
- const params=new URLSearchParams({start_time:selectedTimeRange.start.toISOString(),end_time:selectedTimeRange.end.toISOString()});
- return `${path}?${params.toString()}`
+ const url=new URL(path,location.origin);
+ url.searchParams.set('start_time',selectedTimeRange.start.toISOString());
+ url.searchParams.set('end_time',selectedTimeRange.end.toISOString());
+ return `${url.pathname}${url.search}`
 }
 function setTimeRange(start,end,label){
  if(Number.isNaN(start.getTime())||Number.isNaN(end.getTime())||start>=end){
@@ -35,9 +42,19 @@ function setTimeRange(start,end,label){
  $('requestMetricLabel').textContent=`Requests · ${label.toLowerCase()}`;
  $('spendMetricLabel').textContent=`Spend · ${label.toLowerCase()}`;
  $('abRangeLabel').textContent=label.toLowerCase();
- $('mcpSpendButton').textContent='Top-spending team · selected range';
- $('mcpSummaryButton').textContent='Platform summary · selected range';
+ $('mcpRangeLabel').textContent=label;
+ document.querySelectorAll('[data-range-preset]').forEach(button=>{
+  button.setAttribute('aria-pressed',String(button.dataset.rangePreset===rangePresetForDuration(start,end)))
+ });
  refresh()
+}
+function rangePresetForDuration(start,end){
+ const hours=(end-start)/3600000;
+ if(Math.abs(hours-1)<0.02)return '1h';
+ if(Math.abs(hours-24)<0.2)return '24h';
+ if(Math.abs(hours-168)<1)return '7d';
+ if(Math.abs(hours-720)<3)return '30d';
+ return ''
 }
 function toLocalDateTimeInput(date){
  const offset=date.getTimezoneOffset()*60000;
@@ -52,13 +69,9 @@ function initializeTimeRangeControls(){
  $('requestMetricLabel').textContent='Requests · last 24 hours';
  $('spendMetricLabel').textContent='Spend · last 24 hours';
  $('abRangeLabel').textContent='last 24 hours';
+ $('mcpRangeLabel').textContent='Last 24 hours';
 }
 function applyPresetTimeRange(value){
- if(value==='custom'){
-  $('customRangeFields').classList.remove('hidden');
-  return
- }
- $('customRangeFields').classList.add('hidden');
  const durations={'1h':60*60*1000,'24h':24*60*60*1000,'7d':7*24*60*60*1000,'30d':30*24*60*60*1000};
  const duration=durations[value];
  if(!duration)return;
@@ -74,6 +87,22 @@ function applyCustomTimeRange(){
   setMessage('status','Select both a start and end time.','error');return
  }
  setTimeRange(start,end,`${start.toLocaleString()} – ${end.toLocaleString()}`)
+ $('customRangeFields').classList.add('hidden');
+ $('customRangeToggle').setAttribute('aria-expanded','false')
+}
+function formatLatency(value){
+ if(value===null||value===undefined||value==='')return '—';
+ const latency=Number(value);
+ if(!Number.isFinite(latency))return '—';
+ return latency>=1000?`${(latency/1000).toFixed(2)} s`:`${Math.round(latency)} ms`
+}
+function setTheme(theme){
+ const next=theme==='light'?'light':'dark';
+ document.documentElement.dataset.theme=next;
+ $('themeToggle').textContent=next==='dark'?'☼':'◐';
+ $('themeToggle').setAttribute('aria-label',`Switch to ${next==='dark'?'light':'dark'} theme`);
+ try{localStorage.setItem('tomato-theme',next)}
+ catch(error){setMessage('status','Theme applied for this session; browser storage is unavailable.','error')}
 }
 async function responseData(response){
  const text=await response.text();let data={};
@@ -136,7 +165,7 @@ function setAgentKey(key,teamId){
  agentApiKey=key;$('runAgentButton').disabled=!key;
  const state=$('agentKeyState');state.classList.toggle('ready',Boolean(key));
  state.querySelector('span').textContent=key?(publicAppAccess?'Connected to a temporary evaluation team; key remains in this browser session.':`Connected to team #${teamId}; key remains in this browser session.`):'No team key linked yet.';
- $('agentAccessHelp').textContent=key?'Team key connected. Run is enabled; requests use the configured team policy and limits.':'Run is disabled until a demo team key is connected. Demo provisioning requires TOMATO_EVAL_HOOKS_ENABLED=true.'
+ $('agentAccessHelp').textContent=key?'Team key connected. Requests use the configured team policy and limits.':'Connect a demo team key to enable the refund assistant.'
 }
 function setPublicAppAccess(enabled){
  publicAppAccess=Boolean(enabled);
@@ -145,20 +174,14 @@ function setPublicAppAccess(enabled){
  document.body.classList.toggle('admin-authenticated',Boolean(adminToken));
  $('adminAccess').textContent=adminToken?'Admin sign out':'Admin sign in';
  $('adminAccess').classList.toggle('hidden',publicAppAccess);
- $('publicAccessModeNote').classList.toggle('hidden',!publicAppAccess);
- $('publicAccessModeNote').textContent=publicAppAccess?'Public application access is enabled by TOMATO_PUBLIC_APP_ACCESS=true. Team, key, prompt and evaluation operations are available; global emergency controls remain admin-only.':'';
  const hasMcpAccess=publicAppAccess||Boolean(adminToken);
- $('mcpAccessBadge').textContent=publicAppAccess?'PUBLIC APP ACCESS':adminToken?'ADMIN AUTHENTICATED':'ADMIN SIGN-IN REQUIRED';
- $('mcpAccessNote').textContent=publicAppAccess
-  ?'Both read-only MCP tools are available anonymously under TOMATO_PUBLIC_APP_ACCESS.'
-  :adminToken?'MCP tools use the signed-in admin session.':'Sign in with the admin token to run MCP tools while public app access is disabled.';
  $('mcpSpendButton').disabled=!hasMcpAccess;
  $('mcpSummaryButton').disabled=!hasMcpAccess;
+ $('mcpQueryForm').querySelector('button[type="submit"]').disabled=!hasMcpAccess;
  $('teams-section').querySelector('th:last-child').textContent='Manage';
  $('promptRegistryNote').textContent=publicAppAccess?'Create and promote prompt versions, and run evaluations across configured providers. Global emergency controls remain admin-only.':'Version prompts, promote them instantly, and compare versions across configured providers.';
  $('promptVersionsTitle').textContent='Versions, diff & promotion';
  $('providerHealthNote').textContent=publicAppAccess?'Provider health probes are hidden from anonymous visitors. Provider credentials remain private.':'Health checks make a bounded authenticated GET to each provider’s models endpoint. They confirm API reachability and credentials, not model-generation quality. Provider API keys belong in the deployment secret manager, not this dashboard.';
- if(publicAppAccess&&!agentApiKey)$('agentResult').textContent='Connect a demo team key to enable the reference agent. The key stays in this browser session and is sent only to the Tomato gateway.';
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
@@ -257,8 +280,18 @@ async function checkProviderHealth(){
 }
 function renderTeams(teams){
  teamsData=teams;
- if(!teams.length){$('teams').innerHTML='<tr><td colspan="4" class="muted">No teams yet. Create one to provision a key.</td></tr>';return}
- $('teams').innerHTML=teams.map(team=>{
+ const query=$('teamSearch').value.trim().toLowerCase();
+ const filtered=teams.filter(team=>`${team.name} ${team.routing}`.toLowerCase().includes(query));
+ filtered.sort((left,right)=>{
+  const a=left[teamSort.field],b=right[teamSort.field];
+  const comparison=typeof a==='number'&&typeof b==='number'?a-b:String(a??'').localeCompare(String(b??''));
+  return comparison*(teamSort.direction==='asc'?1:-1)
+ });
+ const pageSize=10,pageCount=Math.max(1,Math.ceil(filtered.length/pageSize));
+ teamPage=Math.min(teamPage,pageCount);
+ const pageRows=filtered.slice((teamPage-1)*pageSize,teamPage*pageSize);
+ if(!filtered.length){$('teams').innerHTML=`<tr><td colspan="4" class="muted">${teams.length?'No teams match this search.':'No teams yet. Create one to provision a key.'}</td></tr>`;$('teamPagination').replaceChildren();return}
+ $('teams').innerHTML=pageRows.map(team=>{
   const id=Number(team.id),tokenLimit=Number(team.budget_tokens)>0?Number(team.budget_tokens).toLocaleString():'Unlimited';
   const spendPercent=Math.max(0,Math.min(100,Math.round(Number(team.used_inr)/Number(team.budget_inr)*100)));
   const tokenPercent=Number(team.budget_tokens)>0?Math.max(0,Math.min(100,Math.round(Number(team.used_tokens)/Number(team.budget_tokens)*100))):0;
@@ -268,6 +301,17 @@ function renderTeams(teams){
   const ab=team.ab_provider&&Number(team.ab_percent)>0?`<span class="subline">A/B ${escapeHtml(team.ab_provider)} · ${Number(team.ab_percent)}%</span>`:'';
   return `<tr><td><span class="team-name">${escapeHtml(team.name)}</span><span class="subline">Team #${id} · ${Number(team.rpm)} req/min</span></td><td>${escapeHtml(team.routing)}${ab}</td><td><div class="usage-stack"><span>₹${Number(team.used_inr).toFixed(2)} / ₹${Number(team.budget_inr).toFixed(2)}</span><div class="budget-track ${spendState}" role="progressbar" aria-label="INR budget usage" aria-valuenow="${spendPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${spendPercent}%"></i></div><span class="subline">${Number(team.used_tokens).toLocaleString()} / ${tokenLimit} tokens</span>${Number(team.budget_tokens)>0?`<div class="budget-track ${tokenState}" role="progressbar" aria-label="Token budget usage" aria-valuenow="${tokenPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${tokenPercent}%"></i></div>`:''}</div></td><td>${action}</td></tr>`
  }).join('')
+ renderPagination('teamPagination',filtered.length,teamPage,pageSize,value=>{teamPage=value;renderTeams(teamsData)},false)
+}
+function renderPagination(containerId,total,page,pageSize,onPageChange,unknownTotal=false){
+ const container=$(containerId);
+ const pageCount=Math.max(1,Math.ceil(total/pageSize));
+ const start=total?(page-1)*pageSize+1:0,end=Math.min(page*pageSize,total);
+ container.innerHTML=`<span>${start}–${end} of ${unknownTotal&&total>=500?'500+':total}</span><div><button class="secondary" type="button" data-page-step="-1" ${page<=1?'disabled':''}>Previous</button><span>Page ${page} of ${unknownTotal&&total>=500?'…':pageCount}</span><button class="secondary" type="button" data-page-step="1" ${page>=pageCount&&!(unknownTotal&&total>=500)?'disabled':''}>Next</button></div>`;
+ container.querySelectorAll('[data-page-step]').forEach(button=>button.addEventListener('click',()=>{
+  const next=page+Number(button.dataset.pageStep);
+  if(next>0&&(!unknownTotal||total<500?next<=pageCount:next<=pageCount))onPageChange(next)
+ }))
 }
 function renderAbMetrics(data){
  const arms=data.arms||{},names=Object.keys(arms);
@@ -285,6 +329,7 @@ function renderLineInsight(containerId,series,key,color,unit){
  if(!series.length){container.innerHTML='<p class="empty-state">No data in this time range.</p>';return}
  const width=640,height=190,left=38,right=12,top=14,bottom=28;
  const values=series.map(point=>Number(point[key])||0),max=Math.max(...values,1);
+ if(values.every(value=>value===0)){container.innerHTML='<p class="empty-state">No recorded data in this time range.</p>';return}
  const points=values.map((value,index)=>{
   const x=left+(width-left-right)*(series.length===1?0.5:index/(series.length-1));
   const y=top+(height-top-bottom)*(1-value/max);
@@ -337,30 +382,79 @@ function renderMcpResult(name,data){
  $('mcpResult').innerHTML=`<div class="mcp-result-heading"><span class="section-kicker">PLATFORM SUMMARY</span><span class="table-note">${escapeHtml(rangeLabel)}</span></div><div class="mcp-summary-grid">${cards.map(([label,value])=>`<div class="mcp-summary-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`
 }
 async function callMcpTool(name){
- const buttons=[$('mcpSpendButton'),$('mcpSummaryButton')];
+ const buttons=[$('mcpSpendButton'),$('mcpSummaryButton'),$('mcpQueryForm').querySelector('button[type="submit"]')];
  buttons.forEach(button=>button.disabled=true);
  $('mcpResult').textContent='Calling read-only MCP tool…';
  try{
   const request={jsonrpc:'2.0',id:Date.now(),method:'tools/call',params:{name,arguments:{start_time:selectedTimeRange.start.toISOString(),end_time:selectedTimeRange.end.toISOString()}}};
+  $('mcpRawRequest').textContent=JSON.stringify(request,null,2);
   const data=await responseData(await api('/mcp',{method:'POST',body:JSON.stringify(request)}));
+  $('mcpRawResponse').textContent=JSON.stringify(data,null,2);
   if(data.error)throw new Error(data.error.message||'MCP request failed.');
   const text=data.result?.content?.find(item=>item.type==='text')?.text||JSON.stringify(data.result);
   renderMcpResult(name,JSON.parse(text))
- }catch(error){$('mcpResult').textContent=`MCP request failed: ${error.message}`}
+ }catch(error){$('mcpResult').textContent=`MCP request failed: ${error.message}`;$('mcpRawResponse').textContent=JSON.stringify({error:error.message},null,2)}
  finally{
   const enabled=publicAppAccess||Boolean(adminToken);
   buttons.forEach(button=>button.disabled=!enabled)
  }
 }
+function parseMcpQuestion(question){
+ const normalized=question.toLowerCase();
+ const now=new Date();
+ let start=new Date(selectedTimeRange.start),end=new Date(selectedTimeRange.end),label=selectedTimeRange.label;
+ const hourMatch=normalized.match(/(?:last|past)\s+(\d+)\s+hours?/);
+ const dayMatch=normalized.match(/(?:last|past)\s+(\d+)\s+days?/);
+ if(normalized.includes('yesterday')){
+  end=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()));
+  start=new Date(end.getTime()-24*60*60*1000);label='Yesterday (UTC)'
+ }else if(normalized.includes('today')){
+  start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()));
+  end=now;label='Today (UTC)'
+ }else if(hourMatch){
+  const hours=Math.min(24*365,Number(hourMatch[1]));
+  end=now;start=new Date(now.getTime()-hours*60*60*1000);label=`Last ${hours} hours`
+ }else if(dayMatch){
+  const days=Math.min(3650,Number(dayMatch[1]));
+  end=now;start=new Date(now.getTime()-days*24*60*60*1000);label=`Last ${days} days`
+ }else if(normalized.includes('this month')){
+  start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1));end=now;label='This month (UTC)'
+ }
+ const isTopSpend=/\b(top|most|highest|spend|spent|cost|expensive|team)\b/.test(normalized);
+ const tool=isTopSpend?'tomato_top_spending_team':'tomato_platform_summary';
+ if(start.getTime()!==selectedTimeRange.start.getTime()||end.getTime()!==selectedTimeRange.end.getTime()){
+  setTimeRange(start,end,label)
+ }
+ return tool
+}
+async function submitMcpQuestion(event){
+ if(event)event.preventDefault();
+ const question=$('mcpQuery').value.trim();
+ if(!question){$('mcpQuery').focus();return}
+ const tool=parseMcpQuestion(question);
+ await callMcpTool(tool)
+}
 function renderTraces(traces){
- if(!traces.length){traceRecords.clear();$('traceRows').innerHTML='<tr><td colspan="9" class="muted">No traces yet. Run the refund agent or call the gateway to populate this view.</td></tr>';return}
- traceRecords=new Map(traces.map(trace=>[String(trace.id),trace]));
- $('traceRows').innerHTML=traces.map(trace=>{
+ allTraces=traces;
+ const query=$('traceSearch').value.trim().toLowerCase();
+ const filtered=traces.filter(trace=>`${trace.id} ${trace.team_id} ${trace.route||''} ${trace.provider||''} ${trace.error||''}`.toLowerCase().includes(query));
+ filtered.sort((left,right)=>{
+  const a=left[traceSort.field],b=right[traceSort.field];
+  const comparison=typeof a==='number'&&typeof b==='number'?a-b:String(a??'').localeCompare(String(b??''));
+  return comparison*(traceSort.direction==='asc'?1:-1)
+ });
+ const pageCount=Math.max(1,Math.ceil(filtered.length/tracePageSize));
+ tracePage=Math.min(tracePage,pageCount);
+ const pageRows=filtered.slice((tracePage-1)*tracePageSize,tracePage*tracePageSize);
+ if(!filtered.length){traceRecords.clear();$('traceRows').innerHTML=`<tr><td colspan="9" class="muted">${traces.length?'No traces match these filters.':'No traces in this time range.'}</td></tr>`;$('tracePagination').replaceChildren();return}
+ traceRecords=new Map(pageRows.map(trace=>[String(trace.id),trace]));
+ $('traceRows').innerHTML=pageRows.map(trace=>{
   const errorLabels={blocked_topic:'Blocked by policy',rate_limit_exceeded:'Rate limited',budget_exceeded:'Budget exceeded',token_budget_exceeded:'Token budget exceeded',provider_unavailable:'Provider unavailable'};
   const result=trace.error?`<span class="trace-error">${escapeHtml(errorLabels[trace.error]||trace.error.replace(/_/g,' '))}</span>`:`<span class="trace-ok">${trace.cache_hit?'Cached':trace.fallback?'Fallback OK':'OK'}</span>`;
-  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td>${escapeHtml(trace.provider||'—')}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>₹${Number(trace.cost_inr).toFixed(5)}</td><td>${Number(trace.latency_ms).toFixed(0)} ms</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
+  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td>${escapeHtml(trace.provider||'—')}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>₹${Number(trace.cost_inr).toFixed(5)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
  }).join('')
  document.querySelectorAll('.trace-open').forEach(button=>button.addEventListener('click',()=>openTraceDetails(traceRecords.get(button.dataset.traceId))))
+ renderPagination('tracePagination',filtered.length,tracePage,tracePageSize,value=>{tracePage=value;renderTraces(allTraces)},traces.length>=500)
 }
 function openTraceDetails(trace){
  if(!trace)return;
@@ -368,7 +462,7 @@ function openTraceDetails(trace){
   ['Trace ID',trace.id],['Time',new Date(trace.created_at).toLocaleString()],['Team',`#${Number(trace.team_id)}`],
   ['Route',trace.route||'—'],['Provider path',trace.provider||'—'],
   ['Input tokens',Number(trace.input_tokens).toLocaleString()],['Output tokens',Number(trace.output_tokens).toLocaleString()],
-  ['Cost',`₹${Number(trace.cost_inr).toFixed(5)}`],['Total latency',`${Number(trace.latency_ms).toFixed(0)} ms`],
+  ['Cost',`₹${Number(trace.cost_inr).toFixed(5)}`],['Total latency',formatLatency(trace.latency_ms)],
   ['Cache',trace.cache_hit?'Hit':'Miss'],['Fallback',trace.fallback?'Yes':'No'],['A/B arm',trace.ab_arm||'—'],
   ['Result',trace.error||'Success'],
  ];
@@ -385,8 +479,8 @@ async function refresh(){
   renderAbMetrics(ab);renderShadowReport(shadow);
   renderSystemStatus(system);
   $('requests').textContent=Number(metrics.requests).toLocaleString();
-  $('p50').textContent=(metrics.p50_ms===null?'—':metrics.p50_ms)+' ms';
-  $('p95').textContent=(metrics.p95_ms===null?'—':metrics.p95_ms)+' ms';
+   $('p50').textContent=formatLatency(metrics.p50_ms);
+   $('p95').textContent=formatLatency(metrics.p95_ms);
   $('spend').textContent='₹'+Number(metrics.spend_inr).toFixed(2);
   $('errorRate').textContent=(Number(metrics.error_rate)*100).toFixed(2)+'%';
   $('cacheRate').textContent=(Number(metrics.cache_hit_rate)*100).toFixed(1)+'%';
@@ -433,13 +527,15 @@ async function createTeam(nameOverride=''){
  }catch(error){openTeamProvision();setMessage('newKey',error.message,'error');return null}
 }
 async function createAgentTeam(){
- if(!publicAppAccess){await createTeam(`refund-demo-${Date.now()}`);return}
  try{
-  setMessage('agentStatus','Creating a temporary evaluation team…');
-  const data=await responseData(await api('/api/eval/team',{method:'POST',body:JSON.stringify({rpm:2,budget_inr:0.05})}));
-  setAgentKey(data.api_key,'evaluation');
-  $('agentResult').textContent='Evaluation team connected. Ask a question to run the refund-resolution agent through the gateway.';
-  setMessage('agentStatus','Temporary team connected. Its key is held only in this page session.','ok');
+  setMessage('agentStatus','Creating a demo team…');
+  const data=await responseData(await api('/api/teams',{method:'POST',body:JSON.stringify({
+   name:`refund-demo-${Date.now()}`,rpm:10,budget_inr:1,budget_tokens:20000,
+   routing:'cheapest',blocked_topics:[],cache_threshold:0.96,cache_ttl:300,
+   ab_provider:null,ab_percent:0,
+  })}));
+  setAgentKey(data.api_key,data.team_id);
+  setMessage('agentStatus','Demo team connected. Its key stays in this page session.','ok');
   await refresh()
  }catch(error){setMessage('agentStatus',error.message,'error')}
 }
@@ -601,20 +697,49 @@ function renderEvalResults(results){
  const rows=Object.values(groups).map(group=>`<tr><td>v${Number(group.version)}</td><td>${escapeHtml(group.provider)}</td><td>${(100*group.correct/group.cases).toFixed(0)}%</td><td>${(group.latency/group.cases).toFixed(0)} ms</td><td>₹${group.cost.toFixed(5)}</td><td>${group.cases}</td></tr>`).join('');
  $('evalResult').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Version</th><th>Provider</th><th>Accuracy</th><th>Avg latency</th><th>Cost</th><th>Cases</th></tr></thead><tbody>${rows||'<tr><td colspan="6">No evaluation results.</td></tr>'}</tbody></table></div>`
 }
+function renderRoute(path,replace=false){
+ const route=Object.prototype.hasOwnProperty.call(routeViews,path)?path:'/';
+ if(location.pathname!==route){
+  if(replace)history.replaceState({route},'',route);
+  else history.pushState({route},'',route)
+ }
+ document.querySelectorAll('[data-spa-view]').forEach(view=>{
+  const active=view.dataset.spaView===route;
+  view.classList.toggle('is-inactive',!active);
+  view.setAttribute('aria-hidden',String(!active))
+ });
+ document.querySelectorAll('.primary-nav [data-route]').forEach(link=>{
+  const active=link.dataset.route===route;
+  link.classList.toggle('active',active);
+  if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')
+ });
+ document.title=`${routeTitles[route]} · Tomato`;
+ $('routeTitle').textContent=routeTitles[route];
+ $('appMain').scrollTop=0;closeNavigation();
+ if(route==='/traces')loadTraces();
+ if(route==='/prompts')loadPrompts()
+}
+function navigateTo(path){
+ renderRoute(path);
+}
 function jumpToSection(id){
- const section=$(id);if(!section)return;
- location.hash=id;section.scrollIntoView({behavior:'smooth',block:'start'});closeNavigation()
+ const routeById={
+  'overview':'/','overview-view':'/','teams-section':'/teams',
+  'prompts-section':'/prompts','traces-section':'/traces',
+  'agent-section':'/sandbox','providers-section':'/providers','mcp-section':'/mcp',
+ };
+ navigateTo(routeById[id]||'/')
 }
 function getCommandCatalog(){
  const commands=[
-  {label:'Overview',detail:'Dashboard metrics',action:()=>jumpToSection('overview')},
-  {label:'Teams, budgets, and keys',detail:'Open team directory',action:()=>jumpToSection('teams-section')},
-  {label:'Prompts and versions',detail:'Prompt registry',action:()=>jumpToSection('prompts-section')},
-  {label:'Evaluation datasets',detail:$('evalDatasetName').value||'Create or edit dataset',action:()=>jumpToSection('prompts-section')},
-  {label:'Trace explorer',detail:'Request metadata',action:()=>jumpToSection('traces-section')},
-  {label:'Refund sandbox',detail:'Run the reference agent',action:()=>jumpToSection('agent-section')},
-  {label:'Providers and routing',detail:'Configured provider names',action:()=>jumpToSection('providers-section')},
-  {label:'MCP platform tools',detail:'Yesterday spend and 24-hour summary',action:()=>jumpToSection('mcp-section')},
+  {label:'Overview',detail:'Gateway metrics and spend insights',action:()=>navigateTo('/')},
+  {label:'Teams, budgets, and keys',detail:'Control-plane workspace',action:()=>navigateTo('/teams')},
+  {label:'Prompts and evaluations',detail:'Version registry and eval runs',action:()=>navigateTo('/prompts')},
+  {label:'Evaluation datasets',detail:$('evalDatasetName').value||'Create or edit dataset',action:()=>navigateTo('/prompts')},
+  {label:'Trace explorer',detail:'Search and inspect requests',action:()=>navigateTo('/traces')},
+  {label:'Refund sandbox',detail:'Conversational reference agent',action:()=>navigateTo('/sandbox')},
+  {label:'Providers and routing',detail:'Configured routes and shadow report',action:()=>navigateTo('/providers')},
+  {label:'MCP platform tools',detail:'Ask platform questions',action:()=>navigateTo('/mcp')},
  ];
  teamsData.forEach(team=>commands.push({
    label:`Manage keys and quotas · ${team.name}`,
@@ -627,7 +752,7 @@ function getCommandCatalog(){
  Array.from(traceRecords.values()).slice(0,40).forEach(trace=>commands.push({
   label:`Trace · ${trace.id}`,
   detail:`${trace.provider||'unknown provider'} · ${trace.route||'auto'}`,
-  action:()=>openTraceDetails(trace),
+  action:()=>{navigateTo('/traces');openTraceDetails(trace)},
  }));
  return commands
 }
@@ -678,17 +803,96 @@ function closeNavigation(){
  $('navToggle').setAttribute('aria-expanded','false');$('navToggle').setAttribute('aria-label','Open navigation')
 }
 async function loadTraces(){
- try{renderTraces(await responseData(await api(timeRangeUrl('/api/traces'))))}
+ try{renderTraces(await responseData(await api(timeRangeUrl('/api/traces?limit=500'))))}
  catch(error){$('traceRows').innerHTML=`<tr><td colspan="9" class="trace-error">${escapeHtml(error.message)}</td></tr>`}
 }
 async function askAgent(){
  if(!agentApiKey){setMessage('agentStatus','Create a demo team key before running the agent.','error');return}
+ const message=$('agentMessage').value.trim();
+ if(!message)return;
+ agentConversation.push({role:'user',content:message});
+ renderAgentConversation();
+ $('agentMessage').value='';
  try{
-  $('runAgentButton').disabled=true;setMessage('agentStatus','Calling the Tomato gateway…');
-  const response=await fetch('/api/refund-agent',{method:'POST',credentials:'same-origin',headers:{Authorization:'Bearer '+agentApiKey,'Content-Type':'application/json'},body:JSON.stringify({message:$('agentMessage').value,model:$('agentModel').value})});
-  const data=await responseData(response);$('agentResult').textContent=data.answer||JSON.stringify(data,null,2);renderAgentBadges(data);setMessage('agentStatus','Request completed through the gateway.','ok');await refresh()
- }catch(error){$('agentResult').textContent=error.message;setMessage('agentStatus',error.message,'error')}
+  $('runAgentButton').disabled=true;setMessage('agentStatus','Resolving through the Tomato gateway…');
+  const pending=document.createElement('div');pending.className='chat-message assistant-message pending-message';pending.innerHTML='<span class="chat-avatar">T</span><div class="chat-bubble"><span class="typing-indicator"><i></i><i></i><i></i></span><span>Checking order context…</span></div>';
+  $('agentConversation').append(pending);$('agentConversation').scrollTop=$('agentConversation').scrollHeight;
+  const history=agentConversation.slice(0,-1).slice(-20);
+  const response=await fetch('/api/refund-agent/stream',{method:'POST',credentials:'same-origin',headers:{Authorization:'Bearer '+agentApiKey,'Content-Type':'application/json'},body:JSON.stringify({message,history,model:$('agentModel').value})});
+  if(!response.ok)throw await responseData(response);
+  if(!response.body)throw new Error('This browser does not support streamed responses.');
+  const reader=response.body.getReader(),decoder=new TextDecoder();
+  let buffer='',assistantStarted=false,assistantText='',metadata={tool_calls:[],trace_ids:[]},streamFinished=false;
+  const handleEvent=payload=>{
+   const event=JSON.parse(payload);
+   if(event.type==='meta'){metadata={...metadata,...event};return}
+   if(event.type==='tool'){
+    const row=document.createElement('div');row.className='inspector-row';
+    const label=document.createElement('span');label.textContent='Tool executed';
+    const value=document.createElement('strong');value.textContent=`${event.name} · ${event.result?.status||event.result?.error||'completed'}`;
+    row.append(label,value);$('agentInspector').append(row);
+    const pendingMessage=$('agentConversation').querySelector('.pending-message .chat-bubble');
+    if(pendingMessage)pendingMessage.textContent=`Checked ${event.result?.item||'order record'}…`;
+    return
+   }
+   if(event.type==='delta'){
+    if(!assistantStarted){
+     assistantStarted=true;pending.remove();
+     agentConversation.push({role:'assistant',content:''})
+    }
+    assistantText+=event.content||'';
+    agentConversation[agentConversation.length-1].content=assistantText;
+    renderAgentConversation();return
+   }
+   if(event.type==='error')throw new Error(event.message||'The assistant request failed.');
+   if(event.type==='done'){metadata={...metadata,...event};streamFinished=true}
+  };
+  while(true){
+   const {value,done}=await reader.read();
+   if(done)break;
+   buffer+=decoder.decode(value,{stream:true});
+   let boundary;
+   while((boundary=buffer.indexOf('\n\n'))>=0){
+    const block=buffer.slice(0,boundary);buffer=buffer.slice(boundary+2);
+    const payload=block.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trim()).join('\n');
+    if(payload)handleEvent(payload)
+   }
+  }
+  if(buffer.trim()){
+   const payload=buffer.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trim()).join('\n');
+   if(payload)handleEvent(payload)
+  }
+  pending.remove();
+  if(!assistantStarted)agentConversation.push({role:'assistant',content:'The assistant returned no text.'});
+  if(!streamFinished)throw new Error('The assistant stream ended before completion.');
+  renderAgentConversation();renderAgentBadges(metadata);
+  setMessage('agentStatus','Response streamed through the gateway.','ok');
+  await refresh();renderAgentInspector(metadata)
+ }catch(error){
+  const pending=$('agentConversation').querySelector('.pending-message');if(pending)pending.remove();
+  if(agentConversation[agentConversation.length-1]?.role==='user'){
+   agentConversation.push({role:'assistant',content:`I couldn’t complete that request: ${error.message}`})
+  }else if(agentConversation[agentConversation.length-1]?.role==='assistant'&&!agentConversation[agentConversation.length-1].content){
+   agentConversation.pop();agentConversation.push({role:'assistant',content:`I couldn’t complete that request: ${error.message}`})
+  }
+  renderAgentConversation();setMessage('agentStatus',error.message,'error')
+ }
  finally{$('runAgentButton').disabled=!agentApiKey}
+}
+function renderAgentConversation(){
+ const thread=$('agentConversation');
+ thread.innerHTML='';
+ if(!agentConversation.length){
+  thread.innerHTML='<div class="chat-welcome"><span class="chat-avatar">T</span><div><strong>How can I help with your order?</strong><p>Ask about an order’s status or the next step for a refund.</p></div></div>';return
+ }
+ agentConversation.forEach(item=>{
+  const row=document.createElement('div');row.className=`chat-message ${item.role==='user'?'user-message':'assistant-message'}`;
+  if(item.role==='assistant'){const avatar=document.createElement('span');avatar.className='chat-avatar';avatar.textContent='T';row.append(avatar)}
+  const bubble=document.createElement('div');bubble.className='chat-bubble';bubble.textContent=item.content;row.append(bubble);
+  if(item.role==='user'){const avatar=document.createElement('span');avatar.className='chat-avatar user-avatar';avatar.textContent='You';row.append(avatar)}
+  thread.append(row)
+ });
+ thread.scrollTop=thread.scrollHeight
 }
 function renderAgentBadges(data){
  const badges=$('agentBadges');badges.replaceChildren();
@@ -703,10 +907,20 @@ function renderAgentBadges(data){
   const button=document.createElement('button');button.type='button';button.className='agent-badge trace-badge';button.textContent=`Trace · ${String(id).slice(0,8)}`;button.title=`Open trace ${id}`;
   button.addEventListener('click',()=>openAgentTrace(String(id)));badges.append(button)
  })
+ const empty=$('agentInspector').querySelector('.inspector-empty');
+ if(empty)empty.remove()
+}
+function renderAgentInspector(data){
+ const traces=(data.trace_ids||[]).map(id=>traceRecords.get(String(id))).filter(Boolean);
+ const items=[];
+ traces.forEach(trace=>{
+  items.push(['Route',trace.route||'Auto'],['Provider',trace.provider||'—'],['Tokens',`${Number(trace.input_tokens).toLocaleString()} in · ${Number(trace.output_tokens).toLocaleString()} out`],['Cost',`₹${Number(trace.cost_inr).toFixed(5)}`],['Latency',formatLatency(trace.latency_ms)]);
+ });
+ if(!items.length)items.push(['Routing','Completed through configured team policy'],['Tools',(data.tool_calls||[]).join(', ')||'No order lookup required'],['Trace','Trace saved asynchronously; use the trace link above']);
+ $('agentInspector').innerHTML=items.map(([label,value])=>`<div class="inspector-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')
 }
 async function openAgentTrace(traceId){
- jumpToSection('traces-section');
- await loadTraces();
+ navigateTo('/traces');
  const trace=traceRecords.get(traceId);
  if(trace)openTraceDetails(trace);
  else setMessage('agentStatus','Trace is still being written. Refresh the trace explorer in a moment.','');
@@ -736,17 +950,23 @@ async function signOutAdmin(){
  $('adminTokenInput').value='';
  $('adminLoginDialog').showModal();$('adminTokenInput').focus()
 }
-document.querySelectorAll('.primary-nav a').forEach(link=>link.addEventListener('click',closeNavigation));
-$('environmentBadge').textContent=({production:'PROD',staging:'STAGING',development:'DEV'})[document.body.dataset.environment];
-$('environmentBadge').title=document.body.dataset.environment==='production'
- ?'Production environment: changes affect live traffic.'
- :`${document.body.dataset.environment} environment.`;
-$('environmentBadge').setAttribute('aria-label',`${document.body.dataset.environment} environment`);
+document.querySelectorAll('.primary-nav [data-route]').forEach(link=>link.addEventListener('click',event=>{
+ event.preventDefault();navigateTo(link.dataset.route)
+}));
 document.body.dataset.density='comfortable';$('densityToggle').textContent='Compact rows';
+let savedTheme='';
+try{savedTheme=localStorage.getItem('tomato-theme')||''}catch(error){savedTheme=''}
+setTheme(savedTheme|| (matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'));
+$('themeToggle').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
 setFormSnapshot('prompt');
 $('commandPaletteOpen').addEventListener('click',openCommandPalette);
 $('promptSelector').addEventListener('change',loadPrompts);
-$('rangePreset').addEventListener('change',event=>applyPresetTimeRange(event.target.value));
+$('rangePresetGroup').querySelectorAll('[data-range-preset]').forEach(button=>button.addEventListener('click',()=>applyPresetTimeRange(button.dataset.rangePreset)));
+$('customRangeToggle').addEventListener('click',()=>{
+ const expanded=$('customRangeToggle').getAttribute('aria-expanded')==='true';
+ $('customRangeToggle').setAttribute('aria-expanded',String(!expanded));
+ $('customRangeFields').classList.toggle('hidden',expanded)
+});
 $('applyTimeRange').addEventListener('click',applyCustomTimeRange);
 $('adminAccess').addEventListener('click',()=>{
  if(adminToken){signOutAdmin();return}
@@ -755,6 +975,23 @@ $('adminAccess').addEventListener('click',()=>{
 $('adminLoginForm').addEventListener('submit',signInAdmin);
 $('mcpSpendButton').addEventListener('click',()=>callMcpTool('tomato_top_spending_team'));
 $('mcpSummaryButton').addEventListener('click',()=>callMcpTool('tomato_platform_summary'));
+$('mcpQueryForm').addEventListener('submit',submitMcpQuestion);
+$('agentComposer').addEventListener('submit',event=>{event.preventDefault();askAgent()});
+document.querySelectorAll('[data-agent-prompt]').forEach(button=>button.addEventListener('click',()=>{
+ $('agentMessage').value=button.dataset.agentPrompt;$('agentMessage').focus()
+}));
+$('agentMessage').addEventListener('keydown',event=>{
+ if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('agentComposer').requestSubmit()}
+});
+document.querySelectorAll('[data-team-sort]').forEach(button=>button.addEventListener('click',()=>{
+ const field=button.dataset.teamSort;teamSort={field,direction:teamSort.field===field&&teamSort.direction==='asc'?'desc':'asc'};teamPage=1;renderTeams(teamsData)
+}));
+$('teamSearch').addEventListener('input',()=>{teamPage=1;renderTeams(teamsData)});
+document.querySelectorAll('[data-trace-sort]').forEach(button=>button.addEventListener('click',()=>{
+ const field=button.dataset.traceSort;traceSort={field,direction:traceSort.field===field&&traceSort.direction==='asc'?'desc':'asc'};tracePage=1;renderTraces(allTraces)
+}));
+$('traceSearch').addEventListener('input',()=>{tracePage=1;renderTraces(allTraces)});
+$('tracePageSize').addEventListener('change',()=>{tracePageSize=Number($('tracePageSize').value);tracePage=1;renderTraces(allTraces)});
 $('adminLoginCancel').addEventListener('click',()=>$('adminLoginDialog').close());
 $('adminLoginDialog').addEventListener('cancel',event=>{
  if(!publicAppAccessConfigured)event.preventDefault()
@@ -813,18 +1050,13 @@ $('cancelRevokeButton').addEventListener('click',()=>{pendingRevocation=null;$('
 $('revokeDialog').addEventListener('close',()=>{pendingRevocation=null;$('revokeConfirmInput').value=''});
 $('closeTraceDrawer').addEventListener('click',()=>$('traceDrawer').close());
 $('navToggle').addEventListener('keydown',event=>{if(event.key==='Escape')closeNavigation()});
+$('customRangeFields').addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('input'))applyCustomTimeRange()});
+window.addEventListener('popstate',()=>renderRoute(location.pathname,true));
 addEvalCase('Where is order T1001?','delivered');
 setFormSnapshot('dataset');
 initializeTimeRangeControls();
 loadPrompts();
-if('IntersectionObserver' in window){
- const sectionObserver=new IntersectionObserver(entries=>{
-  entries.forEach(entry=>{
-   if(entry.isIntersecting)document.querySelectorAll('.primary-nav a').forEach(link=>link.classList.toggle('active',link.hash===`#${entry.target.id}`))
-  })
- },{rootMargin:'-15% 0px -70% 0px'});
- ['overview','teams-section','prompts-section','traces-section','agent-section','providers-section','mcp-section'].forEach(id=>sectionObserver.observe($(id)))
-}
+renderRoute(location.pathname,true);
 if(publicAppAccessConfigured){
  setPublicAppAccess(true);refresh();loadPrompts()
 }else{

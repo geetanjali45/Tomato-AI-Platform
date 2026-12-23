@@ -97,3 +97,10 @@ async def completion(request: Request):
     return await gateway_completion(
         payload, team, team["key_id"], chaos, request_started
     )
+
+
+@app.get("/{view_path}", response_class=HTMLResponse, include_in_schema=False)
+def dashboard_view(view_path: str):
+    if view_path not in {"traces", "prompts", "sandbox", "teams", "providers", "mcp"}:
+        raise HTTPException(status_code=404, detail="Page not found.")
+    return HTMLResponse(DASHBOARD_HTML)

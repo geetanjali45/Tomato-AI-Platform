@@ -362,17 +362,45 @@ def shadow_metrics(
 @router.get("/api/traces")
 def get_traces(
     limit: int = 100,
+    offset: int = 0,
+    sort_by: str = "created_at",
+    direction: str = "desc",
     start_time: Optional[str] = None,
     end_time: Optional[str] = None,
     _: Any = Depends(require_public_read),
 ):
+    sort_columns = {
+        "created_at": "created_at",
+        "team_id": "team_id",
+        "route": "route",
+        "provider": "provider",
+        "input_tokens": "input_tokens",
+        "output_tokens": "output_tokens",
+        "cost_inr": "cost_inr",
+        "latency_ms": "latency_ms",
+        "error": "error",
+    }
+    if sort_by not in sort_columns:
+        raise HTTPException(status_code=422, detail="Unsupported trace sort field.")
+    if direction not in {"asc", "desc"}:
+        raise HTTPException(status_code=422, detail="Trace sort direction must be asc or desc.")
+    if offset < 0:
+        raise HTTPException(status_code=422, detail="Trace offset cannot be negative.")
     start, end = _validated_time_range(start_time, end_time)
     with db() as c:
         rows = c.execute(
             """SELECT id,team_id,route,provider,input_tokens,output_tokens,cost_inr,latency_ms,
                cache_hit,fallback,ab_arm,error,created_at FROM traces
-               WHERE created_at>=? AND created_at<? ORDER BY created_at DESC LIMIT ?""",
-            (start.isoformat(), end.isoformat(), max(1, min(limit, 500))),
+               WHERE created_at>=? AND created_at<? ORDER BY """
+            + sort_columns[sort_by]
+            + (" ASC" if direction == "asc" else " DESC")
+            + ", id DESC LIMIT ? OFFSET ?",
+            (
+                start.isoformat(),
+                end.isoformat(),
+                max(1, min(limit, 500)),
+                offset,
+            ),
         ).fetchall()
     return [dict(row) for row in rows]
 
