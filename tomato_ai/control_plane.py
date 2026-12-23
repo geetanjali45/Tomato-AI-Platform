@@ -189,10 +189,11 @@ def create_eval_team(body: EvalTeamRequest = EvalTeamRequest()):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
+    team_name = "evaluation-" + secrets.token_hex(4)
     with db() as c:
         cursor = c.execute(
             "INSERT INTO teams(name,rpm,budget_inr,budget_tokens,routing,blocked_topics,cache_threshold,cache_ttl,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-            ("evaluation-team", body.rpm, body.budget_inr, 0, "cheapest",
+            (team_name, body.rpm, body.budget_inr, 0, "cheapest",
              json.dumps(body.blocked_topics), body.cache_threshold, body.cache_ttl, utc_now()),
         )
         team_id = cursor.lastrowid

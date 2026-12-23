@@ -403,20 +403,24 @@ function parseMcpQuestion(question){
  const normalized=question.toLowerCase();
  const now=new Date();
  let start=new Date(selectedTimeRange.start),end=new Date(selectedTimeRange.end),label=selectedTimeRange.label;
- const hourMatch=normalized.match(/(?:last|past)\s+(\d+)\s+hours?/);
- const dayMatch=normalized.match(/(?:last|past)\s+(\d+)\s+days?/);
+ const relativeMatch=normalized.match(/\b(?:last|past)\s+(?:(\d+(?:\.\d+)?)\s*)?(seconds?|secs?|s|minutes?|mins?|hours?|hrs?|h|days?|d|weeks?|w)\b/);
  if(normalized.includes('yesterday')){
   end=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()));
   start=new Date(end.getTime()-24*60*60*1000);label='Yesterday (UTC)'
  }else if(normalized.includes('today')){
   start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()));
   end=now;label='Today (UTC)'
- }else if(hourMatch){
-  const hours=Math.min(24*365,Number(hourMatch[1]));
-  end=now;start=new Date(now.getTime()-hours*60*60*1000);label=`Last ${hours} hours`
- }else if(dayMatch){
-  const days=Math.min(3650,Number(dayMatch[1]));
-  end=now;start=new Date(now.getTime()-days*24*60*60*1000);label=`Last ${days} days`
+ }else if(relativeMatch){
+  const amount=Number(relativeMatch[1]||1);
+  const unit=relativeMatch[2];
+  const unitMs=/^(?:s|sec|second)/.test(unit)?1000:/^(?:m|min|minute)/.test(unit)?60*1000:/^(?:h|hr|hour)/.test(unit)?60*60*1000:/^(?:d|day)/.test(unit)?24*60*60*1000:7*24*60*60*1000;
+  const maxRangeMs=3650*24*60*60*1000;
+  const durationMs=Math.min(amount*unitMs,maxRangeMs);
+  if(Number.isFinite(amount)&&amount>0&&Number.isFinite(durationMs)){
+   const boundedAmount=durationMs/unitMs;
+   const unitLabel=unitMs===1000?'second':unitMs===60*1000?'minute':unitMs===60*60*1000?'hour':unitMs===24*60*60*1000?'day':'week';
+   end=now;start=new Date(now.getTime()-durationMs);label=`Last ${Number(boundedAmount.toFixed(2))} ${unitLabel}${boundedAmount===1?'':'s'}`
+  }
  }else if(normalized.includes('this month')){
   start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1));end=now;label='This month (UTC)'
  }
