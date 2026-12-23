@@ -196,7 +196,7 @@ function setPublicAppAccess(enabled){
  $('mcpAccessHelp').textContent=hasMcpAccess?'':'Sign in with the admin token to use the MCP assistant. Public application access enables it without a sign-in prompt.';
  $('teams-section').querySelector('th:last-child').textContent='Manage';
  $('promptRegistryNote').textContent=publicAppAccess?'Create and promote prompt versions, and run evaluations across configured providers. Global emergency controls remain admin-only.':'Version prompts, promote them instantly, and compare versions across configured providers.';
- $('promptVersionsTitle').textContent='Versions, diff & promotion';
+ $('promptVersionsTitle').textContent='Versions & promotion';
  $('providerHealthNote').textContent='Read-only health checks make a bounded request to each configured provider. They confirm API reachability and credentials, not model-generation quality. Provider API keys remain private in the deployment secret manager.';
 }
 function renderProviders(data){
@@ -208,6 +208,13 @@ function renderProviders(data){
   select.innerHTML='<option value="">Disabled</option>'+configuredProviders.map(name=>`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
   select.value=selected
  })
+ syncAbTrafficControl('createAbProvider','createAbPercent','createAbPercentHelp');
+ syncAbTrafficControl('editAbProvider','editAbPercent','editAbPercentHelp')
+}
+function syncAbTrafficControl(providerId,percentId,hintId){
+ const enabled=Boolean($(providerId).value);
+ $(percentId).disabled=!enabled;
+ $(hintId).textContent=enabled?'Percentage of requests routed to this candidate.':'Choose an A/B candidate to set traffic allocation.'
 }
 function renderModels(data){
  const select=$('agentModel'),selected=select.value||'auto';
@@ -642,7 +649,7 @@ async function openTeamManager(id){
  selectedTeamId=Number(id);$('teamManagerTitle').textContent=`${team.name} · #${team.id}`;
  $('editTeamName').value=team.name;$('editRpm').value=team.rpm;$('editBudget').value=team.budget_inr;$('editTokenBudget').value=team.budget_tokens;
  $('editRouting').value=team.routing;$('editCacheThreshold').value=team.cache_threshold;$('editCacheTtl').value=team.cache_ttl;
- $('editAbProvider').value=team.ab_provider||'';$('editAbPercent').value=Number(team.ab_percent||0);
+ $('editAbProvider').value=team.ab_provider||'';$('editAbPercent').value=Number(team.ab_percent||0);syncAbTrafficControl('editAbProvider','editAbPercent','editAbPercentHelp');
  let topics=[];try{topics=JSON.parse(team.blocked_topics||'[]')}catch(error){setMessage('teamStatus','Stored blocked-topic policy is invalid.','error')}
  $('editBlockedTopics').value=Array.isArray(topics)?topics.join(', '):'';
  setFormSnapshot('team');
@@ -703,9 +710,9 @@ async function loadPrompts(){
   const names=Array.isArray(registry.prompts)?registry.prompts:[];
   const options=$('promptNameOptions');options.replaceChildren();
   names.forEach(value=>{const option=document.createElement('option');option.value=value;options.append(option)});
-  if(!name){$('prompts').innerHTML='<p class="empty-state">Choose or enter a prompt name.</p>';return}
+  if(!name){$('prompts').innerHTML='<p class="empty-state">Choose or enter a prompt name.</p>';$('promptComparison').innerHTML='<p class="table-note">Select a prompt to compare its saved versions.</p>';return}
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name)));
-  if(!data.length){$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Save a prompt version to create the first one.</p>';return}
+  if(!data.length){$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Save a prompt version to create the first one.</p>';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
   const active=data.find(prompt=>Number(prompt.active)===1);
   const promotedAt=active?.last_promoted_at||active?.created_at;
   const promotedLabel=active?.last_promoted_at?'Last promoted':'Promotion timestamp unavailable · active version created';
@@ -719,10 +726,11 @@ async function loadPrompts(){
   const v1=data.find(prompt=>Number(prompt.version)===1)||data[0];
   const v2=data.find(prompt=>Number(prompt.version)===2)||data.find(prompt=>Number(prompt.version)>Number(v1.version));
   const diff=v2&&v1.template!==undefined&&v2.template!==undefined
-   ?`<div class="prompt-diff"><h4>Prompt comparison · v${Number(v1.version)} vs v${Number(v2.version)}</h4><div class="prompt-diff-grid"><article class="prompt-diff-panel"><h5>Version ${Number(v1.version)}${Number(v1.active)===1?' · Active':''}</h5><pre>${escapeHtml(v1.template)}</pre></article><article class="prompt-diff-panel"><h5>Version ${Number(v2.version)}${Number(v2.active)===1?' · Active':''}</h5><pre>${escapeHtml(v2.template)}</pre></article></div></div>`
+   ?`<div class="prompt-diff"><h4>Version diff · v${Number(v1.version)} vs v${Number(v2.version)}</h4><div class="prompt-diff-grid"><article class="prompt-diff-panel"><h5>Version ${Number(v1.version)}${Number(v1.active)===1?' · Active':''}</h5><pre>${escapeHtml(v1.template)}</pre></article><article class="prompt-diff-panel"><h5>Version ${Number(v2.version)}${Number(v2.active)===1?' · Active':''}</h5><pre>${escapeHtml(v2.template)}</pre></article></div></div>`
    :'<p class="table-note">Prompt text comparison is available after at least two versions exist.</p>';
-  $('prompts').innerHTML=`<div class="prompt-version-list">${rows}</div>${diff}`
- }catch(error){$('prompts').textContent=error.message}
+  $('prompts').innerHTML=`<div class="prompt-version-list">${rows}</div>`;
+  $('promptComparison').innerHTML=diff
+ }catch(error){$('prompts').textContent=error.message;$('promptComparison').textContent=error.message}
 }
 async function promote(version){
  try{await responseData(await api(`/api/prompts/${encodeURIComponent($('promptSelector').value.trim())}/${version}/promote`,{method:'POST'}));setMessage('promptStatus',`Promoted version ${version}.`,'ok');await loadPrompts()}
@@ -1051,6 +1059,8 @@ $('themeToggle').addEventListener('click',()=>setTheme(document.documentElement.
 setFormSnapshot('prompt');
 $('commandPaletteOpen').addEventListener('click',openCommandPalette);
 $('promptSelector').addEventListener('change',loadPrompts);
+$('createAbProvider').addEventListener('change',()=>syncAbTrafficControl('createAbProvider','createAbPercent','createAbPercentHelp'));
+$('editAbProvider').addEventListener('change',()=>syncAbTrafficControl('editAbProvider','editAbPercent','editAbPercentHelp'));
 $('rangePresetGroup').querySelectorAll('[data-range-preset]').forEach(button=>button.addEventListener('click',()=>applyPresetTimeRange(button.dataset.rangePreset)));
 $('customRangeToggle').addEventListener('click',()=>{
  const expanded=$('customRangeToggle').getAttribute('aria-expanded')==='true';

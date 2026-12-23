@@ -44,20 +44,26 @@
 <section class="system-controls" data-admin-only aria-labelledby="systemControlsTitle"><div class="section-heading"><div><span class="section-kicker">Emergency controls</span><h2 id="systemControlsTitle">Traffic safety</h2><p>Pause new gateway requests or deactivate every existing API key.</p></div><span id="gatewayState" class="environment-badge">Loading status…</span></div><div class="system-control-actions"><div><strong id="activeKeyCount">— active keys</strong><p id="gatewayControlHelp" class="table-note">Pausing blocks new completions. In-flight requests may finish.</p></div><div class="button-row"><button id="gatewayToggle" type="button" class="secondary">Pause gateway</button><button id="disableAllKeys" type="button" class="danger">Disable all keys</button><button id="enableKeyIssuance" type="button" class="secondary hidden">Resume key issuance</button></div></div><p id="systemControlStatus" class="inline-status" role="status" aria-live="polite"></p></section>
 </section>
 <section id="teams-section" class="spa-view" data-spa-view="/teams" aria-labelledby="teamsTitle"><div class="section-heading"><div><span class="section-kicker">CONTROL PLANE</span><h2 id="teamsTitle">Teams &amp; budgets</h2><p>Manage route policies, rate limits, budgets, and aggregate usage.</p></div><button onclick="openTeamProvision()">+ New team</button></div>
-<dialog id="teamProvisionDialog" class="modal" aria-labelledby="teamProvisionTitle"><div id="teamProvision" class="modal-card team-provision"><div class="section-heading"><div><span class="section-kicker">NEW TEAM</span><h2 id="teamProvisionTitle">Provision a team</h2><p>Set the team’s routing and usage guardrails.</p></div><button class="secondary" type="button" onclick="closeTeamProvision()">Close</button></div><div class="field-grid">
-<label class="wide">Team name<input id="teamName" value="support-team" maxlength="100"></label>
+<dialog id="teamProvisionDialog" class="modal" aria-labelledby="teamProvisionTitle"><div id="teamProvision" class="modal-card team-provision"><div class="section-heading"><div><span class="section-kicker">NEW TEAM</span><h2 id="teamProvisionTitle">Provision a team</h2><p>Set the team’s routing and usage guardrails.</p></div><button class="secondary" type="button" onclick="closeTeamProvision()">Close</button></div>
+<div class="team-provision-fields">
+<label class="team-name-field">Team name<input id="teamName" value="support-team" maxlength="100"></label>
+<fieldset><legend>Usage &amp; routing</legend><div class="team-form-grid">
 <label>Requests / minute<input id="rpm" type="number" min="1" value="60"></label>
 <label>Budget (INR)<input id="budget" type="number" min="0.01" step="0.01" value="1000"></label>
 <label>Token budget<input id="tokenBudget" type="number" min="0" value="250000"></label>
 <label>Route policy<select id="routing"><option value="cheapest">Cheapest</option><option value="fastest">Fastest</option><option value="best_quality">Best quality</option></select></label>
 <label>A/B candidate<select id="createAbProvider"><option value="">Disabled</option></select></label>
-<label>Candidate traffic (%)<input id="createAbPercent" type="number" min="0" max="100" value="0"></label>
+<label>Candidate traffic (%)<input id="createAbPercent" type="number" min="0" max="100" value="0" aria-describedby="createAbPercentHelp" disabled><small id="createAbPercentHelp" class="field-hint">Choose an A/B candidate to set traffic allocation.</small></label>
+</div></fieldset>
+<fieldset><legend>Cache &amp; content rules</legend><div class="team-form-grid">
 <label>Cache similarity<input id="cacheThreshold" type="number" min="0.9" max="1" step="0.01" value="0.96"></label>
 <label>Cache TTL (seconds)<input id="cacheTtl" type="number" min="1" value="300"></label>
-<label class="wide">Blocked topics (comma-separated)<input id="blockedTopics" placeholder="e.g. medical advice, gambling"></label></div>
+<label class="team-topics-field">Blocked topics (comma-separated)<input id="blockedTopics" placeholder="e.g. medical advice, gambling"></label>
+</div></fieldset>
+</div>
 <div class="button-row"><button onclick="createTeam()">Create team</button><p id="newKey" class="inline-status" role="status"></p></div></div></dialog>
 <div class="surface-card team-directory"><div class="section-heading"><div><h3>Team directory</h3><p class="table-note">Spend and token usage against configured caps</p></div><label class="table-search">Search teams<input id="teamSearch" type="search" placeholder="Name or routing policy"></label></div><div class="table-wrap"><table><thead><tr><th><button class="sort-button" data-team-sort="name" type="button">Team ↕</button></th><th><button class="sort-button" data-team-sort="routing" type="button">Route ↕</button></th><th><button class="sort-button" data-team-sort="used_inr" type="button">Spend / tokens ↕</button></th><th>Manage</th></tr></thead><tbody id="teams"><tr><td colspan="4" class="muted">Loading teams…</td></tr></tbody></table></div><div id="teamPagination" class="table-pagination"></div></div>
-<div class="surface-card" style="margin-top:16px"><div class="section-heading"><h3>A/B routing · <span id="abRangeLabel">last 24 hours</span></h3></div><div id="abMetrics" class="table-note">Loading experiment metrics…</div></div>
+<div class="surface-card team-ab-card"><div class="section-heading"><h3>A/B routing · <span id="abRangeLabel">last 24 hours</span></h3></div><div id="abMetrics" class="table-note">Loading experiment metrics…</div></div>
 <dialog id="teamManager" class="team-drawer" aria-labelledby="teamManagerTitle"><div class="drawer-header"><div><span class="section-kicker">TEAM / SETTINGS &amp; KEYS</span><h3 id="teamManagerTitle">Manage team</h3></div><button class="secondary" type="button" onclick="closeTeamManager()">Close</button></div><div class="team-drawer-content">
 <div id="teamSettingsFields" class="field-grid">
 <label class="wide">Name<input id="editTeamName" maxlength="100"></label>
@@ -66,7 +72,7 @@
 <label>Token budget (0 = unlimited)<input id="editTokenBudget" type="number" min="0"></label>
 <label>Route policy<select id="editRouting"><option value="cheapest">Cheapest</option><option value="fastest">Fastest</option><option value="best_quality">Best quality</option></select></label>
 <label>A/B candidate<select id="editAbProvider"><option value="">Disabled</option></select></label>
-<label>Candidate traffic (%)<input id="editAbPercent" type="number" min="0" max="100"></label>
+<label>Candidate traffic (%)<input id="editAbPercent" type="number" min="0" max="100" aria-describedby="editAbPercentHelp" disabled><small id="editAbPercentHelp" class="field-hint">Choose an A/B candidate to set traffic allocation.</small></label>
 <label>Cache similarity<input id="editCacheThreshold" type="number" min="0.9" max="1" step="0.01"></label>
 <label>Cache TTL (seconds)<input id="editCacheTtl" type="number" min="1"></label>
 <label class="wide">Blocked topics<input id="editBlockedTopics" placeholder="Comma-separated"></label>
@@ -76,10 +82,11 @@
 <div class="button-row"><button id="teamDiscardChanges" class="secondary" type="button">Discard</button><button id="teamSaveChanges" type="button">Review &amp; Save</button></div></div></dialog></section>
 <section id="prompts-section" class="spa-view" data-spa-view="/prompts"><div class="section-heading"><div><span class="section-kicker">PROMPT OPERATIONS</span><h2>Prompt registry &amp; evaluations</h2><p id="promptRegistryNote">Version prompts, promote them instantly, and compare versions across configured providers.</p></div></div>
 <div class="prompt-selector-row"><label for="promptSelector">Prompt registry<input id="promptSelector" list="promptNameOptions" value="refund-resolution" maxlength="100" autocomplete="off"></label><datalist id="promptNameOptions"><option value="refund-resolution"></option></datalist><p id="lastPromoted" class="table-note">Loading promotion metadata…</p></div>
-<div class="grid"><div id="promptEditor" class="surface-card"><h3>Save a prompt version</h3>
-<label>Template<textarea id="template" rows="4">Resolve customer refund questions. Order context: {input}</textarea></label><div class="button-row"><button onclick="createPrompt()">Save new version</button></div><p id="promptStatus" class="inline-status" role="status">Versions are immutable; save edits as a new version, then promote when ready.</p></div>
+<div class="prompt-setup-grid"><div id="promptEditor" class="surface-card"><h3>Save a prompt version</h3>
+<label>Template<textarea id="template" rows="4">Resolve customer refund questions. Order context: {input}</textarea></label><p class="field-hint">Use {variable} placeholders for request-specific values.</p><div class="button-row"><button onclick="createPrompt()">Save new version</button></div><p id="promptStatus" class="inline-status" role="status">Versions are immutable; save edits as a new version, then promote when ready.</p></div>
 <div class="surface-card"><h3 id="promptVersionsTitle">Versions &amp; promotion</h3><div id="prompts"></div></div></div>
-<div id="evalEditor" class="surface-card" style="margin-top:16px"><h3>Run a cross-model evaluation</h3><p>Uses the selected prompt above. Save a dataset, then compare at least two prompt versions across two configured provider names.</p>
+<div class="surface-card prompt-comparison-card"><h3>Prompt comparison</h3><div id="promptComparison"><p class="table-note">Loading prompt versions…</p></div></div>
+<div id="evalEditor" class="surface-card eval-editor-card"><h3>Run a cross-model evaluation</h3><p>Uses the selected prompt above. Save a dataset, then compare at least two prompt versions across two configured provider names.</p>
 <div class="field-grid"><label>Dataset name<input id="evalDatasetName" value="refund-smoke"></label>
 <label>Prompt versions<input id="evalVersions" value="1,2" placeholder="1,2"></label><label>Providers<input id="evalModels" value="groq,openai" placeholder="groq,openai"></label>
 <div class="wide eval-field"><span class="field-label">Evaluation cases</span><div class="table-wrap"><table class="case-table"><thead><tr><th>Prompt</th><th>Expected answer</th><th></th></tr></thead><tbody id="evalCaseRows"></tbody></table></div><div class="button-row"><button class="secondary" type="button" onclick="addEvalCase()">+ Add case</button><span class="table-note">Use expected text for simple accuracy matching.</span></div></div></div>
