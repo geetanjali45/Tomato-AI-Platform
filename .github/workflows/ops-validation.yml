@@ -227,8 +227,13 @@ jobs:
                   provider_calls.append(payload)
                   has_tool_result = any(item.get("role") == "tool" for item in messages)
                   if payload.get("stream"):
-                      content = ("I checked the imported order record: it is marked shipped. "
-                                 "I cannot submit a refund; the store must confirm its refund policy.")
+                      has_order = any("ORD-REAL-2048" in str(item.get("content", "")) for item in messages)
+                      content = (
+                          "I checked the imported order record: it is marked shipped. "
+                          "I cannot submit a refund; the store must confirm its refund policy."
+                          if has_order else
+                          "I can help with your order or refund. Please share your order ID so I can check the imported record."
+                      )
                       body = ("data: " + json.dumps({"choices": [{"delta": {"content": content}}]}) + "\n\n"
                               "data: [DONE]\n\n").encode()
                       self.send_response(200)
