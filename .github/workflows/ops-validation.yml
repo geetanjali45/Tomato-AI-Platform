@@ -211,9 +211,11 @@ jobs:
           from datetime import datetime, timezone
           import json
           import threading
+          import subprocess
+          import sys
+          import time
+          import httpx
           from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-          from fastapi.testclient import TestClient
-          from app import app
           from tomato_ai.reference_agent import lookup_order, _local_refund_answer
           from tomato_ai.storage import db
 
@@ -259,7 +261,27 @@ jobs:
           provider_server = ThreadingHTTPServer(("127.0.0.1", 8765), RefundProviderHandler)
           threading.Thread(target=provider_server.serve_forever, daemon=True).start()
 
-          with TestClient(app) as client:
+          class LiveClient:
+              def __enter__(self):
+                  self.process = subprocess.Popen(
+                      [sys.executable, "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", "8128"],
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                  )
+                  self.client = httpx.Client(base_url="http://127.0.0.1:8128", timeout=30)
+                  for _ in range(40):
+                      try:
+                          if self.client.get("/healthz").status_code == 200:
+                              return self.client
+                      except httpx.HTTPError:
+                          pass
+                      time.sleep(0.25)
+                  raise RuntimeError("Application server did not start for refund-agent integration tests.")
+              def __exit__(self, *_args):
+                  self.client.close()
+                  self.process.terminate()
+                  self.process.wait(timeout=10)
+
+          with LiveClient() as client:
               first = client.post('/api/teams', json={
                   'name': 'orders-team-one', 'rpm': 30, 'budget_inr': 10,
                   'budget_tokens': 100000, 'routing': 'cheapest',
