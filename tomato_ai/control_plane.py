@@ -1082,7 +1082,39 @@ class EvalRun(BaseModel):
     versions: List[int]
     name: str
 
+async def _call_eval_provider(provider: str, payload: Dict[str, Any]):
+    """Retry one transient provider failure without silently switching providers."""
+    last_timeout = None
+    for attempt in range(2):
+        try:
+            response, client = await asyncio.wait_for(
+                call_provider(provider, payload), timeout=45.0
+            )
+        except (asyncio.TimeoutError, httpx.TimeoutException) as error:
+            last_timeout = error
+            if attempt == 0:
+                await asyncio.sleep(0.75)
+                continue
+            model = PROVIDERS[provider].get("model", "configured default")
+            raise RuntimeError(
+                "Provider " + provider + " (model " + str(model)
+                + ") timed out after 2 attempts (45 seconds each)."
+            ) from error
+        if response.status_code in (408, 425, 429) or response.status_code >= 500:
+            if attempt == 0:
+                await response.aclose()
+                await close_provider_client(client)
+                await asyncio.sleep(0.75)
+                continue
+        return response, client
+    model = PROVIDERS[provider].get("model", "configured default")
+    raise RuntimeError(
+        "Provider " + provider + " (model " + str(model) + ") request timed out."
+    ) from last_timeout
+
+
 async def run_eval(ident: int, run: EvalRun):
+    results = []
     try:
         with db() as c:
             c.execute("UPDATE eval_runs SET status='running' WHERE id=? AND status='queued'", (ident,))
@@ -1100,7 +1132,6 @@ async def run_eval(ident: int, run: EvalRun):
                 row["version"]: row["template"]
                 for row in c.execute("SELECT version,template FROM prompts WHERE name=?", (run.name,))
             }
-        results = []
         for version in run.versions:
             if version not in templates:
                 raise ValueError("Unknown prompt version " + str(version))
@@ -1114,9 +1145,7 @@ async def run_eval(ident: int, run: EvalRun):
                                                               {"role": "user", "content": prompt}]}
                     started = time.monotonic()
                     try:
-                        response, client = await asyncio.wait_for(call_provider(model, payload), timeout=45.0)
-                    except asyncio.TimeoutError as error:
-                        raise RuntimeError("Provider " + model + " (model " + str(PROVIDERS[model].get("model", "configured default")) + ") timed out after 45 seconds.") from error
+                        response, client = await _call_eval_provider(model, payload)
                     except Exception as error:
                         detail = redact_text(str(error)).strip()[:240] or error.__class__.__name__
                         raise RuntimeError("Provider " + model + " (model " + str(PROVIDERS[model].get("model", "configured default")) + ") request failed: " + detail) from error
@@ -1141,6 +1170,11 @@ async def run_eval(ident: int, run: EvalRun):
                             "cost_inr": round(provider_cost(model, usage), 8),
                             "usage": usage,
                         })
+                        with db() as c:
+                            c.execute(
+                                "UPDATE eval_runs SET result=? WHERE id=? AND status='running'",
+                                (json.dumps(results), ident),
+                            )
                     except Exception as error:
                         if str(error).startswith("Provider "):
                             raise
@@ -1153,9 +1187,12 @@ async def run_eval(ident: int, run: EvalRun):
             c.execute("UPDATE eval_runs SET status='completed',result=? WHERE id=?",
                       (json.dumps(results), ident))
     except Exception as error:
+        detail = redact_text(str(error)).strip()[:500] or error.__class__.__name__
         with db() as c:
-            c.execute("UPDATE eval_runs SET status='failed',error=? WHERE id=?",
-                      (str(error)[:500], ident))
+            c.execute(
+                "UPDATE eval_runs SET status='failed',error=?,result=? WHERE id=?",
+                (detail, json.dumps(results), ident),
+            )
 
 async def run_eval_with_timeout(ident: int, run: EvalRun):
     try:
@@ -1164,7 +1201,7 @@ async def run_eval_with_timeout(ident: int, run: EvalRun):
         with db() as c:
             c.execute(
                 "UPDATE eval_runs SET status='failed',error=? WHERE id=? AND status IN ('queued','running')",
-                ("Evaluation exceeded the server time limit. Reduce the dataset size or retry.", ident),
+                ("Evaluation exceeded the server time limit. Completed provider results, if any, are preserved below.", ident),
             )
 
 @router.post("/api/evals")
