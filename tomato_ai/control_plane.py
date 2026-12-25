@@ -877,6 +877,9 @@ class OrderImportRecord(BaseModel):
     amount: Optional[float] = Field(default=None, ge=0)
     currency: str = Field(default="INR", min_length=3, max_length=3)
 
+    class Config:
+        extra = "forbid"
+
 
 class OrderImportRequest(BaseModel):
     orders: List[OrderImportRecord] = Field(min_items=1, max_items=500)
@@ -919,10 +922,10 @@ def import_team_orders(
     normalized = []
     seen = set()
     for order in body.orders:
-        order_id = order.order_id.strip()
-        if not order_id or order_id in seen:
+        order_id = order.order_id.strip().upper()
+        if not order_id or order_id.casefold() in seen:
             raise HTTPException(status_code=422, detail="Order IDs must be non-empty and unique within an import.")
-        seen.add(order_id)
+        seen.add(order_id.casefold())
         normalized.append((
             team_id, order_id, order.item.strip(), order.status.strip(),
             order.amount, order.currency.upper(), timestamp, timestamp,
