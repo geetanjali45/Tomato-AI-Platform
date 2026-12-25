@@ -142,41 +142,56 @@ def eval_providers():
 @router.get("/api/models")
 async def configured_models():
     """Return configured models plus a short-lived live catalogue from provider APIs."""
+    async def discover(name: str, provider: Dict[str, Any]):
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=2.0)) as client:
+                response = await client.get(
+                    provider["url"] + "/models",
+                    headers={"Authorization": "Bearer " + provider["key"]},
+                )
+            if not response.is_success:
+                return []
+            discovered = []
+            for item in response.json().get("data", []):
+                model_id = str(item.get("id") or "").strip()
+                if not model_id:
+                    continue
+                if name == "openrouter":
+                    pricing = item.get("pricing") or {}
+                    try:
+                        is_free = float(pricing.get("prompt", -1)) == 0 and float(pricing.get("completion", -1)) == 0
+                    except (TypeError, ValueError):
+                        is_free = False
+                    if not is_free:
+                        continue
+                discovered.append(model_id)
+                if len(discovered) >= (24 if name == "openrouter" else 16):
+                    break
+            return discovered
+        except (httpx.HTTPError, ValueError, TypeError):
+            return []
+
     now = time.monotonic()
     async with _model_catalog_lock:
         if now - float(_model_catalog_cache["checked_at"]) > 900:
+            names = list(PROVIDERS.items())
+            results = await asyncio.gather(
+                *(discover(name, provider) for name, provider in names),
+                return_exceptions=True,
+            )
             discovered = []
-            for name, provider in PROVIDERS.items():
-                try:
-                    async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=2.0)) as client:
-                        response = await client.get(
-                            provider["url"] + "/models",
-                            headers={"Authorization": "Bearer " + provider["key"]},
-                        )
-                    if not response.is_success:
-                        continue
-                    entries = response.json().get("data", [])
-                    count = 0
-                    for item in entries:
-                        model_id = str(item.get("id") or "").strip()
-                        if not model_id:
-                            continue
-                        if name == "openrouter":
-                            pricing = item.get("pricing") or {}
-                            try:
-                                is_free = float(pricing.get("prompt", -1)) == 0 and float(pricing.get("completion", -1)) == 0
-                            except (TypeError, ValueError):
-                                is_free = False
-                            if not is_free:
-                                continue
-                        if model_id not in provider.setdefault("models", []):
-                            provider["models"].append(model_id)
-                        discovered.append({"id": model_id, "provider": name, "default": model_id == provider["model"], "catalog": "live"})
-                        count += 1
-                        if count >= (24 if name == "openrouter" else 16):
-                            break
-                except (httpx.HTTPError, ValueError, TypeError):
+            for (name, provider), result in zip(names, results):
+                if isinstance(result, Exception):
                     continue
+                for model_id in result:
+                    if model_id not in provider.setdefault("models", []):
+                        provider["models"].append(model_id)
+                    discovered.append({
+                        "id": model_id,
+                        "provider": name,
+                        "default": model_id == provider["model"],
+                        "catalog": "live",
+                    })
             _model_catalog_cache["models"] = discovered
             _model_catalog_cache["checked_at"] = now
     models = []
@@ -184,14 +199,23 @@ async def configured_models():
     for name, provider in PROVIDERS.items():
         for model in provider.get("models", [provider["model"]]):
             if model not in seen:
-                models.append({"id": model, "provider": name, "default": model == provider["model"], "catalog": "configured"})
+                models.append({
+                    "id": model,
+                    "provider": name,
+                    "default": model == provider["model"],
+                    "catalog": "configured",
+                })
                 seen.add(model)
     for item in _model_catalog_cache["models"]:
         if item["id"] not in seen and len(models) < 40:
             models.append(item)
             seen.add(item["id"])
-    return {"models": models[:40], "catalog_checked_at": datetime.now(timezone.utc).isoformat() if _model_catalog_cache["checked_at"] else None, "catalog_limit": 40}
-
+    return {
+        "models": models[:40],
+        "catalog_checked_at": datetime.now(timezone.utc).isoformat()
+        if _model_catalog_cache["checked_at"] else None,
+        "catalog_limit": 40,
+    }
 
 async def probe_provider(name: str) -> Dict[str, Any]:
     provider = PROVIDERS[name]
