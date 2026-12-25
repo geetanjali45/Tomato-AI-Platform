@@ -35,8 +35,8 @@ const defaultAgentTeamName='refund-assistant-default';
 let promptVersions=[];
 let promptComparisonChosen=false;
 let loadedPromptName='';
-const routeTitles={'/':'Overview','/traces':'Trace explorer','/prompts':'Prompts & evaluations','/sandbox':'Refund assistant','/teams':'Teams & budgets','/providers':'Providers & routing','/mcp':'MCP platform tools'};
-const routeViews={'/':'overview-view','/traces':'traces-section','/prompts':'prompts-section','/sandbox':'agent-section','/teams':'teams-section','/providers':'providers-section','/mcp':'mcp-section'};
+const routeTitles={'/':'Overview','/traces':'Trace explorer','/prompts':'Prompts & evaluations','/sandbox':'Refund assistant','/teams':'Teams & budgets','/providers':'Providers & routing','/mcp':'MCP platform tools','/audit':'Audit log'};
+const routeViews={'/':'overview-view','/traces':'traces-section','/prompts':'prompts-section','/sandbox':'agent-section','/teams':'teams-section','/providers':'providers-section','/mcp':'mcp-section','/audit':'audit-section'};
 function timeRangeUrl(path){
  const url=new URL(path,location.origin);
  url.searchParams.set('start_time',selectedTimeRange.start.toISOString());
@@ -239,7 +239,8 @@ function setPublicAppAccess(enabled){
  document.body.classList.toggle('public-demo',publicAppAccess);
  document.body.classList.toggle('admin-authenticated',Boolean(adminToken));
  $('adminAccess').textContent=adminToken?'Admin sign out':'Admin sign in';
- $('adminAccess').classList.toggle('hidden',publicAppAccess);
+ $('adminAccess').classList.toggle('hidden',Boolean(adminToken));
+  document.querySelectorAll('[data-admin-navigation],[data-admin-only]').forEach(item=>item.classList.toggle('hidden',!adminToken));
  const hasMcpAccess=publicAppAccess||Boolean(adminToken);
  $('mcpSendButton').disabled=!hasMcpAccess;
  document.querySelectorAll('[data-mcp-tool]').forEach(button=>button.disabled=!hasMcpAccess);
@@ -253,12 +254,12 @@ function setPublicAppAccess(enabled){
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
  if($('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
- $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<span class="provider-chip"><i></i>${escapeHtml(name)}<span class="subline" data-provider-health="${escapeHtml(name)}">Health check pending</span></span>`).join(''):'<span class="muted">No provider secrets are configured.</span>';
+ $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<article class="provider-intel-card"><div class="provider-intel-heading"><strong>${escapeHtml(name)}</strong><span class="provider-state" data-provider-state="${escapeHtml(name)}">Not checked</span></div><p class="subline" data-provider-health="${escapeHtml(name)}">Run a health check to inspect availability.</p><div class="provider-intel-stats" data-provider-stats="${escapeHtml(name)}"><span>24h requests <strong>—</strong></span><span>Fallbacks <strong>—</strong></span><span>Errors <strong>—</strong></span><span>Avg latency <strong>—</strong></span></div></article>`).join(''):'<p class="empty-state">No provider secrets are configured.</p>';
  ['createAbProvider','editAbProvider'].forEach(id=>{
   const select=$(id),selected=select.value;
   select.innerHTML='<option value="">Disabled</option>'+configuredProviders.map(name=>`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
   select.value=selected
- })
+ });
  syncAbTrafficControl('createAbProvider','createAbPercent','createAbPercentHelp');
  syncAbTrafficControl('editAbProvider','editAbPercent','editAbPercentHelp')
 }
@@ -341,16 +342,21 @@ async function checkProviderHealth(){
   const result=await responseData(await api('/api/providers/health'));
   result.providers.forEach(provider=>{
    const status=document.querySelector(`[data-provider-health="${CSS.escape(provider.provider)}"]`);
-   if(!status)return;
-   status.textContent=`${provider.status} · ${provider.latency_ms} ms · circuit ${provider.circuit} — ${provider.detail}`;
-   status.className=`subline provider-health ${provider.status}`;
-  })
-  showToast('Provider health check complete.','ok')
+   const state=document.querySelector(`[data-provider-state="${CSS.escape(provider.provider)}"]`);
+   const stats=document.querySelector(`[data-provider-stats="${CSS.escape(provider.provider)}"]`);
+   if(status){status.textContent=`${provider.detail} · ${provider.latency_ms} ms probe · circuit ${provider.circuit}`;status.className=`subline provider-health ${provider.status}`}
+   if(state){state.textContent=provider.status;state.className=`provider-state ${provider.status}`}
+   if(stats){
+    const activity=provider.activity_24h||{};
+    stats.innerHTML=`<span>24h requests <strong>${Number(activity.requests||0).toLocaleString()}</strong></span><span>Fallbacks <strong>${Number(activity.fallbacks||0).toLocaleString()}</strong></span><span>Errors <strong>${(Number(activity.error_rate||0)*100).toFixed(1)}%</strong></span><span>Avg latency <strong>${activity.avg_latency_ms==null?'—':formatLatency(activity.avg_latency_ms)}</strong></span>`
+   }
+  });
+  showToast('Provider health and 24-hour routing activity refreshed.','ok')
  }catch(error){
   configuredProviders.forEach(name=>{
    const status=document.querySelector(`[data-provider-health="${CSS.escape(name)}"]`);
    if(status){status.textContent=`Health check failed: ${error.message}`;status.className='subline provider-health unhealthy'}
-  })
+  });
   showToast(`Provider health check failed: ${error.message}`,'error')
  }finally{button.disabled=false;button.textContent='Check health'}
 }
@@ -1136,6 +1142,41 @@ function closeNavigation(){
  $('sidebar').classList.remove('open');$('sidebarBackdrop').classList.remove('open');
  $('navToggle').setAttribute('aria-expanded','false');$('navToggle').setAttribute('aria-label','Open navigation')
 }
+
+let auditOffset=0;
+async function loadAudit(offset=0){
+ auditOffset=Math.max(0,offset);
+ const body=$('auditRows');
+ body.innerHTML='<tr><td colspan="5" class="muted">Loading audit events…</td></tr>';
+ try{
+  const data=await responseData(await api(`/api/audit?limit=25&offset=${auditOffset}`));
+  $('auditSummary').textContent=`${Number(data.total).toLocaleString()} recorded administrative events`;
+  body.innerHTML=data.events.length?data.events.map(event=>{
+   const details=JSON.stringify(event.metadata||{});
+   return `<tr><td>${escapeHtml(new Date(event.created_at).toLocaleString())}</td><td>${escapeHtml(event.actor)}</td><td><strong>${escapeHtml(event.action)}</strong></td><td>${escapeHtml(event.resource_type)} · ${escapeHtml(event.resource_id||'—')}</td><td><code>${escapeHtml(details)}</code></td></tr>`
+  }).join(''):'<tr><td colspan="5" class="muted">No administrative events have been recorded yet.</td></tr>';
+  const previous=auditOffset>0,next=auditOffset+25<Number(data.total);
+  $('auditPagination').innerHTML=`<button class="secondary" type="button" data-audit-page="prev" ${previous?'':'disabled'}>Previous</button><span class="table-note">Showing ${data.total?auditOffset+1:0}–${Math.min(auditOffset+25,Number(data.total))} of ${Number(data.total)}</span><button class="secondary" type="button" data-audit-page="next" ${next?'':'disabled'}>Next</button>`;
+  $('auditPagination').querySelectorAll('[data-audit-page]').forEach(button=>button.addEventListener('click',()=>loadAudit(auditOffset+(button.dataset.auditPage==='next'?25:-25))))
+ }catch(error){
+  $('auditSummary').textContent='Audit access requires an authenticated administrator.';
+  body.innerHTML=`<tr><td colspan="5" class="trace-error">${escapeHtml(error.message)}</td></tr>`;
+  $('auditPagination').replaceChildren()
+ }
+}
+async function exportDiagnostics(){
+ const button=$('diagnosticsExport');if(button){button.disabled=true;button.textContent='Preparing…'}
+ try{
+  const data=await responseData(await api('/api/diagnostics/export'));
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download=`tomato-ai-diagnostics-${new Date().toISOString().replace(/[:.]/g,'-')}.json`;
+  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+  showToast('Sanitized diagnostics report exported.','ok')
+ }catch(error){showToast(`Diagnostics export failed: ${error.message}`,'error')}
+ finally{if(button){button.disabled=false;button.textContent='Export diagnostics'}}
+}
+
 async function loadTraces(){
  try{renderTraces(await responseData(await api(timeRangeUrl('/api/traces?limit=500'))))}
  catch(error){$('traceRows').innerHTML=`<tr><td colspan="9" class="trace-error">${escapeHtml(error.message)}</td></tr>`}
