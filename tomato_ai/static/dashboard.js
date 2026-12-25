@@ -119,6 +119,12 @@ function applyCustomTimeRange(){
  $('customRangeFields').classList.add('hidden');
  $('customRangeToggle').setAttribute('aria-expanded','false')
 }
+function formatInr(value){
+ const amount=Number(value);
+ if(!Number.isFinite(amount))return '—';
+ if(amount===0)return '₹0.00';
+ return '₹'+amount.toFixed(Math.abs(amount)<0.01?7:2)
+}
 function formatLatency(value){
  if(value===null||value===undefined||value==='')return '—';
  const latency=Number(value);
@@ -281,7 +287,8 @@ function renderProviders(data){
   select.value=selected
  });
  syncAbTrafficControl('createAbProvider','createAbPercent','createAbPercentHelp');
- syncAbTrafficControl('editAbProvider','editAbPercent','editAbPercentHelp')
+ syncAbTrafficControl('editAbProvider','editAbPercent','editAbPercentHelp');
+ restoreProviderHealth()
 }
 function syncAbTrafficControl(providerId,percentId,hintId){
  const enabled=Boolean($(providerId).value);
@@ -292,7 +299,15 @@ function renderModels(data){
  const select=$('agentModel'),selected=select.value||'auto';
  const models=Array.isArray(data.models)?data.models:[];
  select.innerHTML='<option value="auto">Auto · team routing policy</option>'+models.map(model=>`<option value="${escapeHtml(model.id)}">${escapeHtml(model.id)} · ${escapeHtml(model.provider)}${model.default?' · default':''}</option>`).join('');
- select.value=models.some(model=>model.id===selected)?selected:'auto'
+ select.value=models.some(model=>model.id===selected)?selected:'auto';
+ configuredProviders.forEach(name=>{
+  const state=document.querySelector(`[data-provider-state="${CSS.escape(name)}"]`),card=state?.closest('.provider-intel-card');
+  if(!card)return;
+  let list=card.querySelector('.provider-model-list');
+  if(!list){list=document.createElement('div');list.className='provider-model-list';card.append(list)}
+  const available=models.filter(item=>item.provider===name),visible=available.slice(0,4);
+  list.innerHTML=visible.length?'<span>Available models</span><div>'+visible.map(item=>'<code title="'+escapeHtml(item.id)+'">'+escapeHtml(item.id)+'</code>').join('')+(available.length>visible.length?'<small>+'+(available.length-visible.length)+' more in model selector</small>':'')+'</div>':'<span>No model IDs returned by the provider catalogue.</span>';
+ })
 }
 function renderSystemStatus(data){
  setPublicAppAccess(data.public_app_access);
@@ -352,6 +367,21 @@ async function confirmSystemAction(){
   await refresh()
  }catch(error){setMessage('systemControlStatus',error.message,'error')}
 }
+function restoreProviderHealth(){
+ try{
+  const saved=JSON.parse(localStorage.getItem('tomato-provider-health')||'null');
+  if(!saved||!Array.isArray(saved.providers)||Date.now()-Number(saved.checked_at)>86400000)return;
+  saved.providers.forEach(provider=>{
+   const status=document.querySelector(`[data-provider-health="${CSS.escape(provider.provider)}"]`);
+   const state=document.querySelector(`[data-provider-state="${CSS.escape(provider.provider)}"]`);
+   const stats=document.querySelector(`[data-provider-stats="${CSS.escape(provider.provider)}"]`);
+   if(status){status.textContent=`${provider.detail} · ${provider.latency_ms} ms probe · circuit ${provider.circuit} · last checked ${new Date(saved.checked_at).toLocaleString()}`;status.className=`subline provider-health ${provider.status}`}
+   if(state){state.textContent=provider.status;state.className=`provider-state ${provider.status}`}
+   if(stats){const a=provider.activity_24h||{};stats.innerHTML=`<span>24h requests <strong>${Number(a.requests||0).toLocaleString()}</strong></span><span>Fallbacks <strong>${Number(a.fallbacks||0).toLocaleString()}</strong></span><span>Errors <strong>${(Number(a.error_rate||0)*100).toFixed(1)}%</strong></span><span>Avg latency <strong>${a.avg_latency_ms==null?'—':formatLatency(a.avg_latency_ms)}</strong></span>`}
+  });
+  $('overviewProviderHealth').innerHTML=saved.providers.map(p=>{const a=p.activity_24h||{};return `<div class="provider-overview-row"><span><strong>${escapeHtml(p.provider)}</strong><small>${Number(a.requests||0).toLocaleString()} requests · ${Number(a.fallbacks||0).toLocaleString()} fallbacks · ${a.avg_latency_ms==null?'—':formatLatency(a.avg_latency_ms)} avg</small></span><span class="provider-state ${p.status}">${escapeHtml(p.status)}</span></div>`}).join('')
+ }catch(error){}
+}
 async function checkProviderHealth(){
  const button=$('checkProviderHealth');button.disabled=true;button.textContent='Checking…';providerHealthChecked=true;
  configuredProviders.forEach(name=>{
@@ -360,6 +390,7 @@ async function checkProviderHealth(){
  });
  try{
   const result=await responseData(await api('/api/providers/health'));
+  try{localStorage.setItem('tomato-provider-health',JSON.stringify({...result,checked_at:Date.now()}))}catch(error){}
   result.providers.forEach(provider=>{
    const status=document.querySelector(`[data-provider-health="${CSS.escape(provider.provider)}"]`);
    const state=document.querySelector(`[data-provider-state="${CSS.escape(provider.provider)}"]`);
@@ -418,13 +449,13 @@ function renderPagination(containerId,total,page,pageSize,onPageChange,unknownTo
 }
 function renderAbMetrics(data){
  const arms=data.arms||{},names=Object.keys(arms);
- $('abMetrics').innerHTML=names.length?`<div class="table-wrap"><table><thead><tr><th>Arm</th><th>Requests</th><th>Error rate</th><th>Spend</th><th>p50 / p95</th></tr></thead><tbody>${names.map(name=>{const arm=arms[name];return `<tr><td>${escapeHtml(name)}</td><td>${Number(arm.requests)}</td><td>${(Number(arm.error_rate)*100).toFixed(1)}%</td><td>₹${Number(arm.spend_inr).toFixed(5)}</td><td>${arm.p50_ms??'—'} / ${arm.p95_ms??'—'} ms</td></tr>`}).join('')}</tbody></table></div>`:`No A/B-routed requests in ${escapeHtml(selectedTimeRange.label.toLowerCase())}.`
+ $('abMetrics').innerHTML=names.length?`<div class="table-wrap"><table><thead><tr><th>Arm</th><th>Requests</th><th>Error rate</th><th>Spend</th><th>p50 / p95</th></tr></thead><tbody>${names.map(name=>{const arm=arms[name];return `<tr><td>${escapeHtml(name)}</td><td>${Number(arm.requests)}</td><td>${(Number(arm.error_rate)*100).toFixed(1)}%</td><td>${formatInr(arm.spend_inr)}</td><td>${arm.p50_ms??'—'} / ${arm.p95_ms??'—'} ms</td></tr>`}).join('')}</tbody></table></div>`:`No A/B-routed requests in ${escapeHtml(selectedTimeRange.label.toLowerCase())}.`
 }
 function renderShadowReport(data){
  const latest=(data.comparisons||[]).slice(0,5);
  const state=data.enabled?`Enabled · ${escapeHtml(data.candidate_model||data.candidate_provider)} · ${(Number(data.sample_rate)*100).toFixed(1)}% sample`:'Disabled; configure TOMATO_SHADOW_PROVIDER and TOMATO_SHADOW_SAMPLE_RATE to enable.';
- const summary=`<p>${state}</p><p>${Number(data.comparisons)} comparisons · mean similarity ${data.mean_similarity===null?'—':Number(data.mean_similarity).toFixed(4)} · shadow spend ₹${Number(data.shadow_spend_inr).toFixed(5)} (${escapeHtml(selectedTimeRange.label.toLowerCase())})</p>`;
- const rows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>₹${Number(item.cost_inr).toFixed(5)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:'<p>No shadow comparisons recorded.</p>';
+ const summary=`<p>${state}</p><p>${Number(data.comparisons)} comparisons · mean similarity ${data.mean_similarity===null?'—':Number(data.mean_similarity).toFixed(4)} · shadow spend ${formatInr(data.shadow_spend_inr)} (${escapeHtml(selectedTimeRange.label.toLowerCase())})</p>`;
+ const rows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>${formatInr(item.cost_inr)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:data.enabled?'<div class="empty-state">Waiting for eligible traffic. Shadow comparisons run only for sampled, non-streaming requests without tools or structured output, and the candidate must differ from the primary provider. Results appear after a real comparison completes; no synthetic rows are added.</div>':'<div class="empty-state">Shadow comparison is off. Configure a candidate provider and sample rate to collect real comparisons.</div>';
  $('shadowReport').innerHTML=summary+rows
 }
 function renderLineInsight(containerId,series,key,color,unit){
@@ -495,7 +526,7 @@ function renderMcpResult(name,data){
  let answer='';
  if(name==='tomato_top_spending_team'){
   const team=data.team;
-  const spend=`₹${mcpNumber(data.spend_inr,5)}`;
+  const spend=`₹${mcpNumber(data.spend_inr,8)}`;
   answer=team?`${team.name} had the highest recorded provider spend in this period: ${spend}.`:`No team spend was recorded in this period.`;
   $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p><div class="mcp-highlight"><div><strong>${team?escapeHtml(team.name):'No team spend recorded'}</strong>${team?`<span>Team #${Number(team.id)}</span>`:'<span>There are no matching spend records in this range.</span>'}</div><strong class="mcp-spend-value">${escapeHtml(spend)}</strong></div>`
  }else if(name==='tomato_cache_activity'){
@@ -506,8 +537,10 @@ function renderMcpResult(name,data){
   $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p><div class="mcp-summary-grid">${cards.map(([label,value])=>`<div class="mcp-summary-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div><div class="mcp-rate-meter" role="progressbar" aria-label="Semantic cache hit rate" aria-valuenow="${boundedRate.toFixed(1)}" aria-valuemin="0" aria-valuemax="100"><span>Cache hit rate</span><i style="width:${boundedRate}%"></i></div>`
  }else if(name==='tomato_provider_usage'){
   const providers=Array.isArray(data.providers)?data.providers:[];
-  answer=providers.length?`${mcpNumber(providers.length)} provider${providers.length===1?' has':'s have'} recorded usage in this period. ${providers[0].provider} leads provider spend at ₹${mcpNumber(providers[0].spend_inr,5)}.`:'No provider requests were recorded in this period.';
-  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p>${renderMcpTable(['Provider','Requests','Errors','Tokens','Spend','Avg. latency'],providers.map(item=>[item.provider,mcpNumber(item.requests),mcpNumber(item.errors),mcpNumber(item.tokens),`₹${mcpNumber(item.spend_inr,5)}`,`${mcpNumber(item.avg_latency_ms,1)} ms`]))}`
+  const rejected=providers.filter(item=>item.stage==='Before provider selection').reduce((sum,item)=>sum+Number(item.requests||0),0);
+  const routed=providers.filter(item=>item.stage==='provider_request');
+  answer=(routed.length?`${mcpNumber(routed.length)} provider/model route groups recorded activity.`:'No provider calls were recorded.')+(rejected?` ${mcpNumber(rejected)} requests were rejected before provider selection.`:'');
+  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p>${renderMcpTable(['Provider','Stage','Model / requested route','Requests','Errors','Tokens','Spend','Avg. latency'],providers.map(item=>[item.provider,item.stage==='Before provider selection'?'Rejected before provider selection':'Provider request',item.model||item.requested_route||'—',mcpNumber(item.requests),mcpNumber(item.errors),mcpNumber(item.tokens),`₹${mcpNumber(item.spend_inr,8)}`,`${mcpNumber(item.avg_latency_ms,1)} ms`]))}`
  }else if(name==='tomato_error_summary'){
   const providers=Array.isArray(data.providers)?data.providers:[];
   const errors=Number(data.errors)||0,requests=Number(data.requests)||0,rate=(Number(data.error_rate)||0)*100;
@@ -516,8 +549,8 @@ function renderMcpResult(name,data){
  }else{
   const requests=Number(data.requests)||0,errors=Number(data.errors)||0,rate=(Number(data.error_rate)||0)*100;
   const cacheHits=Number(data.cache_hits)||0;
-  answer=`The platform recorded ${mcpNumber(requests)} requests, ${mcpNumber(errors)} ${errors===1?'error':'errors'} (${mcpNumber(rate,1)}%), ${mcpNumber(cacheHits)} cache ${cacheHits===1?'hit':'hits'}, and ₹${mcpNumber(data.spend_inr,5)} in provider spend.`;
-  const cards=[['Requests',mcpNumber(requests)],['Errors',`${mcpNumber(errors)} · ${mcpNumber(rate,1)}%`],['Provider spend',`₹${mcpNumber(data.spend_inr,5)}`],['Cache hits',mcpNumber(cacheHits)]];
+  answer=`The platform recorded ${mcpNumber(requests)} requests, ${mcpNumber(errors)} ${errors===1?'error':'errors'} (${mcpNumber(rate,1)}%), ${mcpNumber(cacheHits)} cache ${cacheHits===1?'hit':'hits'}, and ₹${mcpNumber(data.spend_inr,8)} in provider spend.`;
+  const cards=[['Requests',mcpNumber(requests)],['Errors',`${mcpNumber(errors)} · ${mcpNumber(rate,1)}%`],['Provider spend',`₹${mcpNumber(data.spend_inr,8)}`],['Cache hits',mcpNumber(cacheHits)]];
   $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p><div class="mcp-summary-grid">${cards.map(([label,value])=>`<div class="mcp-summary-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`
  }
  $('mcpToolStatus').textContent=`${name.replace(/^tomato_/,'').replace(/_/g,' ')} · ${rangeLabel}`;
@@ -689,7 +722,7 @@ function renderTraces(traces){
  $('traceRows').innerHTML=pageRows.map(trace=>{
   const outcome=traceOutcome(trace);
   const result=`<span class="trace-result-badge ${trace.error?'failed':'succeeded'}" title="${escapeHtml(outcome.description)}">${escapeHtml(outcome.label)}</span>`;
-  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td title="${trace.provider?'Selected provider':trace.error?'Request stopped before a provider was selected':'Provider not recorded'}">${escapeHtml(trace.provider||(trace.error?'Not selected':'Not recorded'))}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>₹${Number(trace.cost_inr).toFixed(5)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
+  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td title="${trace.provider?'Selected provider':trace.error?'Request stopped before a provider was selected':'Provider not recorded'}">${escapeHtml(trace.provider||(trace.error?'Not selected':'Not recorded'))}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>${formatInr(trace.cost_inr)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
  }).join('')
  document.querySelectorAll('.trace-open').forEach(button=>button.addEventListener('click',()=>openTraceDetails(traceRecords.get(button.dataset.traceId))))
  renderPagination('tracePagination',filtered.length,tracePage,tracePageSize,value=>{tracePage=value;renderTraces(allTraces)},traces.length>=500)
@@ -701,7 +734,7 @@ function openTraceDetails(trace){
   ['Trace ID',trace.id],['Time',new Date(trace.created_at).toLocaleString()],['Team',`#${Number(trace.team_id)}`],
   ['Route',trace.route||'—'],['Provider path',trace.provider||(trace.error?'Not selected before provider routing':'Not recorded')],
   ['Input tokens',Number(trace.input_tokens).toLocaleString()],['Output tokens',Number(trace.output_tokens).toLocaleString()],
-  ['Cost',`₹${Number(trace.cost_inr).toFixed(5)}`],['Total latency',formatLatency(trace.latency_ms)],
+  ['Cost',`${formatInr(trace.cost_inr)}`],['Total latency',formatLatency(trace.latency_ms)],
   ['Cache',trace.cache_hit?'Hit':'Miss'],['Fallback',trace.fallback?'Yes':'No'],['A/B arm',trace.ab_arm||'—'],
   ['Result',outcome.label],
  ];
@@ -724,7 +757,7 @@ async function refresh(){
   $('requests').textContent=Number(metrics.requests).toLocaleString();
    $('p50').textContent=formatLatency(metrics.p50_ms);
    $('p95').textContent=formatLatency(metrics.p95_ms);
-  $('spend').textContent='₹'+Number(metrics.spend_inr).toFixed(2);
+  $('spend').textContent=formatInr(metrics.spend_inr);
   $('errorRate').textContent=(Number(metrics.error_rate)*100).toFixed(2)+'%';
   $('cacheRate').textContent=(Number(metrics.cache_hit_rate)*100).toFixed(1)+'%';
   $('traceDrops').textContent=Number(metrics.trace_queue_drops).toLocaleString();
@@ -1061,7 +1094,7 @@ async function pollEval(id,remaining){
 function renderEvalResults(results){
  const groups={};
  for(const result of results){const key=`${result.version}|${result.provider}`;const group=groups[key]||(groups[key]={version:result.version,provider:result.provider,cases:0,correct:0,latency:0,cost:0});group.cases++;group.correct+=result.correct?1:0;group.latency+=Number(result.latency_ms);group.cost+=Number(result.cost_inr)}
- const rows=Object.values(groups).map(group=>`<tr><td>v${Number(group.version)}</td><td>${escapeHtml(group.provider)}</td><td>${(100*group.correct/group.cases).toFixed(0)}%</td><td>${(group.latency/group.cases).toFixed(0)} ms</td><td>₹${group.cost.toFixed(5)}</td><td>${group.cases}</td></tr>`).join('');
+ const rows=Object.values(groups).map(group=>`<tr><td>v${Number(group.version)}</td><td>${escapeHtml(group.provider)}</td><td>${(100*group.correct/group.cases).toFixed(0)}%</td><td>${(group.latency/group.cases).toFixed(0)} ms</td><td>${formatInr(group.cost)}</td><td>${group.cases}</td></tr>`).join('');
  $('evalResult').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Version</th><th>Provider</th><th>Accuracy</th><th>Avg latency</th><th>Cost</th><th>Cases</th></tr></thead><tbody>${rows||'<tr><td colspan="6">No evaluation results.</td></tr>'}</tbody></table></div>`
 }
 function renderRoute(path,replace=false){
@@ -1163,10 +1196,24 @@ function toggleDensity(){
  const density=document.body.dataset.density==='compact'?'comfortable':'compact';
  document.body.dataset.density=density;$('densityToggle').textContent=density==='compact'?'Comfortable rows':'Compact rows'
 }
+function setSidebarCollapsed(collapsed){
+ document.body.classList.toggle('sidebar-collapsed',collapsed);
+ try{localStorage.setItem('tomato-sidebar-collapsed',collapsed?'true':'false')}catch(error){}
+ document.querySelectorAll('.primary-nav a,.nav-guide-button').forEach(item=>{
+  const label=item.dataset.navLabel||item.textContent.trim();item.dataset.navLabel=label;
+  item.title=collapsed?label:'';item.setAttribute('aria-label',label)
+ });
+ $('navToggle').setAttribute('aria-label',collapsed?'Expand sidebar':'Collapse sidebar');
+ $('navToggle').setAttribute('aria-expanded',String(!collapsed))
+}
 function toggleNavigation(){
- const open=!$('sidebar').classList.contains('open');
- $('sidebar').classList.toggle('open',open);$('sidebarBackdrop').classList.toggle('open',open);
- $('navToggle').setAttribute('aria-expanded',String(open));$('navToggle').setAttribute('aria-label',open?'Close navigation':'Open navigation')
+ if(window.matchMedia('(max-width: 900px)').matches){
+  const open=!$('sidebar').classList.contains('open');
+  $('sidebar').classList.toggle('open',open);$('sidebarBackdrop').classList.toggle('open',open);
+  $('navToggle').setAttribute('aria-expanded',String(open));$('navToggle').setAttribute('aria-label',open?'Close navigation':'Open navigation');
+  return
+ }
+ setSidebarCollapsed(!document.body.classList.contains('sidebar-collapsed'))
 }
 function closeNavigation(){
  $('sidebar').classList.remove('open');$('sidebarBackdrop').classList.remove('open');
@@ -1331,7 +1378,7 @@ function renderAgentInspector(data){
  const traces=(data.trace_ids||[]).map(id=>traceRecords.get(String(id))).filter(Boolean);
  const items=[];
  traces.forEach(trace=>{
-  items.push(['Route',trace.route||'Auto'],['Provider',trace.provider||'—'],['Tokens',`${Number(trace.input_tokens).toLocaleString()} in · ${Number(trace.output_tokens).toLocaleString()} out`],['Cost',`₹${Number(trace.cost_inr).toFixed(5)}`],['Latency',formatLatency(trace.latency_ms)]);
+  items.push(['Route',trace.route||'Auto'],['Provider',trace.provider||'—'],['Tokens',`${Number(trace.input_tokens).toLocaleString()} in · ${Number(trace.output_tokens).toLocaleString()} out`],['Cost',`${formatInr(trace.cost_inr)}`],['Latency',formatLatency(trace.latency_ms)]);
  });
  if(!items.length)items.push(['Routing','Completed through configured team policy'],['Provider',data.provider||'Provider metadata unavailable'],['Tools',(data.tool_calls||[]).join(', ')||'No order lookup required'],['Trace','Trace saved asynchronously; use the trace link above']);
  $('agentInspector').innerHTML=items.map(([label,value])=>`<div class="inspector-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')
@@ -1519,11 +1566,12 @@ window.addEventListener('popstate',()=>renderRoute(location.pathname,true));
 addEvalCase('Where is order T1001?','delivered');
 setFormSnapshot('dataset');
 initializeTimeRangeControls();
+try{setSidebarCollapsed(localStorage.getItem('tomato-sidebar-collapsed')==='true')}catch(error){}
 setPublicAppAccess(publicAppAccessConfigured);
 loadPrompts();
 renderRoute(location.pathname,true);
 if(publicAppAccessConfigured){
- refresh();loadPrompts()
+ refresh().then(()=>checkProviderHealth());loadPrompts()
 }else{
  $('adminLoginCancel').classList.add('hidden');
  $('adminLoginDialog').showModal();$('adminTokenInput').focus()

@@ -233,6 +233,16 @@ jobs:
               }, route);
             }
             await page.goto(base + '/', { waitUntil: 'networkidle' });
+            if (await page.locator('.usage-guide-trigger').count() !== 0) {
+              throw new Error('Usage Guide should be in sidebar navigation, not the top bar.');
+            }
+            await page.locator('#navToggle').click();
+            await page.waitForFunction(() => document.body.classList.contains('sidebar-collapsed'));
+            await page.reload({ waitUntil: 'networkidle' });
+            await page.waitForFunction(() => document.body.classList.contains('sidebar-collapsed'));
+            await page.locator('#usageGuideOpen').click();
+            await page.waitForFunction(() => document.querySelector('#usageGuideDialog').open);
+            await page.locator('#usageGuideClose').click();
             await page.locator('#themeToggle').click();
             await page.waitForFunction(() => document.querySelector('#adminAccess').classList.contains('hidden'));
             await page.locator('a[data-route="/audit"]').click();

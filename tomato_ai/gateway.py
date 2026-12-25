@@ -378,6 +378,7 @@ async def gateway_completion(
     if safe_payload.get("stream"):
         async def relay():
             usage = {}
+            actual_model = None
             try:
                 async for line in response.aiter_lines():
                     if line.startswith("data: ") and line[6:] != "[DONE]":
@@ -385,6 +386,8 @@ async def gateway_completion(
                             event = json.loads(line[6:])
                             if event.get("usage"):
                                 usage.update(event["usage"])
+                            if event.get("model"):
+                                actual_model = str(event["model"])
                         except (json.JSONDecodeError, TypeError):
                             pass
                     yield (line + "\n").encode("utf-8")
@@ -394,7 +397,7 @@ async def gateway_completion(
                     tokens = int(usage.get("prompt_tokens", 0) or 0) + int(usage.get("completion_tokens", 0) or 0)
                 await run_write(settle_budget, team["id"], reservation, tokens, cost)
                 await enqueue_trace({
-                    "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
+                    "id": trace_id, "team_id": team["id"], "route": actual_model or route, "provider": selected,
                     "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
                     "output_tokens": int(usage.get("completion_tokens", 0) or 0),
                     "cost_inr": cost, "latency_ms": (time.perf_counter() - started) * 1000,
@@ -421,7 +424,7 @@ async def gateway_completion(
             relay(), media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
                      "X-Request-Id": trace_id, "X-Tomato-Provider": selected,
-                     "X-Tomato-Model": provider_model(selected, requested_model),
+                     "X-Tomato-Model": actual_model,
                      **({"X-Tomato-AB-Arm": ab_arm} if ab_arm else {}),
                      **gateway_timing_headers(
                          started, gateway_started, provider_elapsed,
@@ -432,6 +435,7 @@ async def gateway_completion(
     try:
         data = response.json()
         usage = data.get("usage") or {}
+        actual_model = str(data.get("model") or provider_model(selected, requested_model))
         schema_error = None
         if schema:
             data, schema_error, repair_elapsed = await repair_json_output(
@@ -447,7 +451,7 @@ async def gateway_completion(
         if can_cache and not fallback and not schema_error and cache_vector is not None:
             await run_write(save_cache, team["id"], signature, text, data, cache_vector)
         await enqueue_trace({
-            "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
+            "id": trace_id, "team_id": team["id"], "route": actual_model, "provider": selected,
             "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
             "output_tokens": int(usage.get("completion_tokens", 0) or 0),
             "cost_inr": cost, "latency_ms": (time.perf_counter() - started) * 1000,
