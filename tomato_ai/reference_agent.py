@@ -169,8 +169,8 @@ async def refund_agent(request: Request):
 
 @router.post("/api/refund-agent/stream")
 async def refund_agent_stream(request: Request):
-    message, model, authorization, messages = await _agent_input(request)
-    requires_order_lookup = re.search(r"\bT\d{4}\b", message, re.IGNORECASE) is not None
+    message, model, authorization, messages, team_id = await _agent_input(request)
+    order_id = extract_order_id(message)
 
     async def events():
         tool_names = []
@@ -210,14 +210,18 @@ async def refund_agent_stream(request: Request):
                             "model": response.headers.get("x-tomato-model"),
                         })
                         if tool_turn:
-                            data = await response.aread()
-                            message_data = json.loads(data)["choices"][0]["message"]
+                            body = json.loads(await response.aread())
+                            message_data = body["choices"][0]["message"]
+                            actual_model = body.get("model") or response.headers.get("x-tomato-model")
+                            if actual_model:
+                                yield _sse({"type": "meta", "provider": response.headers.get("x-tomato-provider"), "model": actual_model})
                             content = message_data.get("content")
                             if isinstance(content, str) and content:
                                 yield _sse({"type": "delta", "content": content})
                         else:
                             content_parts = []
                             calls = {}
+                            actual_model = response.headers.get("x-tomato-model")
                             async for line in response.aiter_lines():
                                 if not line.startswith("data: ") or line[6:] == "[DONE]":
                                     continue
@@ -225,6 +229,8 @@ async def refund_agent_stream(request: Request):
                                     event = json.loads(line[6:])
                                 except json.JSONDecodeError:
                                     continue
+                                if event.get("model"):
+                                    actual_model = str(event["model"])
                                 choices = event.get("choices") or []
                                 if not choices:
                                     continue
@@ -248,6 +254,8 @@ async def refund_agent_stream(request: Request):
                                 "content": "".join(content_parts) or None,
                                 "tool_calls": [calls[index] for index in sorted(calls)] or None,
                             }
+                            if actual_model:
+                                yield _sse({"type": "meta", "provider": response.headers.get("x-tomato-provider"), "model": actual_model})
                 except httpx.TimeoutException:
                     yield _sse({"type": "error", "message": "The gateway timed out while contacting a model provider.", "status": 504})
                     return
@@ -265,6 +273,8 @@ async def refund_agent_stream(request: Request):
                         "type": "done",
                         "tool_calls": tool_names,
                         "trace_ids": trace_ids,
+                        "provider": response.headers.get("x-tomato-provider"),
+                        "model": actual_model,
                     })
                     return
                 for call in calls:
