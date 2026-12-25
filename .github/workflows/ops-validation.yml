@@ -163,7 +163,7 @@ jobs:
               assert created.json()["api_key"] not in serialized
               assert "prompts" in report["redactions"]
               assert "database_backend" not in report["service"], report
-              assert report["service"]["configured_providers"] == ["groq"], report
+              assert report["service"]["configured_providers"] == ["groq", "openai"], report
               assert "inventory" not in report and "trace_id" not in serialized, report
               assert "generated_at" not in report and "database_schema" not in serialized, report
               assert "mock failure" not in serialized
