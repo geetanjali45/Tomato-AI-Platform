@@ -8,6 +8,24 @@ async function api(url,opts={}){
  if(adminToken&&!headers.Authorization&&!headers.authorization)headers.Authorization='Bearer '+adminToken;
  return fetch(url,{...opts,credentials:'same-origin',headers})
 }
+function teamApi(url,teamId,opts={}){
+ const headers={...(opts.headers||{})};
+ if(!adminToken&&!headers.Authorization&&!headers.authorization){
+  const record=[...agentKeyRecords.values()].find(item=>Number(item.teamId)===Number(teamId)&&item.key);
+  if(record)headers.Authorization='Bearer '+record.key;
+ }
+ return api(url,{...opts,headers})
+}
+function hasTeamManagementAccess(teamId){
+ return Boolean(adminToken||[...agentKeyRecords.values()].some(item=>Number(item.teamId)===Number(teamId)&&item.key))
+}
+function updateTeamManagementControls(){
+ if(!selectedTeamId)return;
+ const allowed=hasTeamManagementAccess(selectedTeamId);
+ document.querySelectorAll('[data-team-mutation]').forEach(button=>button.disabled=!allowed);
+ $('teamManagementAccessNote').textContent=allowed?'This team is connected. You can update its settings and manage its keys.':'Connect this team’s API key to manage its settings and keys. Read-only team information remains available.';
+}
+
 let configuredProviders=[];
 let providerHealthChecked=false;
 let teamsData=[];
@@ -212,7 +230,7 @@ function registerAgentKey(key,teamId,label,keyId=null,isDefault=false){
  const record={id,key,teamId:Number(teamId),keyId:keyId?Number(keyId):null,label};
  agentKeyRecords.set(id,record);
  if(isDefault)defaultAgentKeyId=id;
- updateAgentKeyControls(id);
+ updateAgentKeyControls(id);updateTeamManagementControls();
  return record
 }
 function connectAgentKey(recordId){
@@ -761,30 +779,22 @@ async function createTeam(nameOverride=''){
  finally{button.disabled=false;button.textContent='Create team'}
 }
 async function connectDefaultAgentTeam(){
- if(agentKeyRecords.has(defaultAgentKeyId)){
-  connectAgentKey(defaultAgentKeyId);setMessage('agentStatus','Default team connected.','ok');return
- }
+ const existing=[...agentKeyRecords.values()].find(record=>record.key);
+ if(existing){connectAgentKey(existing.id);setMessage('agentStatus','Connected team is ready for the refund assistant.','ok');return}
+ const button=$('defaultAgentKeyButton');button.disabled=true;button.textContent='Creating team…';
  try{
-  setMessage('agentStatus','Connecting the default team…');
-  teamsData=await responseData(await api('/api/teams'));
-  let team=teamsData.find(item=>item.name===defaultAgentTeamName);
-  let keyRecord;
-  if(team){
-   const label='refund-assistant-session';
-   const key=await responseData(await api(`/api/teams/${team.id}/keys`,{method:'POST',body:JSON.stringify({label})}));
-   keyRecord=registerAgentKey(key.api_key,team.id,`${defaultAgentTeamName} · ${label}`,key.id,true)
-  }else{
-   const data=await responseData(await api('/api/teams',{method:'POST',body:JSON.stringify({
-    name:defaultAgentTeamName,rpm:30,budget_inr:10,budget_tokens:100000,
-    routing:'cheapest',blocked_topics:[],cache_threshold:0.96,cache_ttl:300,
-    ab_provider:null,ab_percent:0,
-   })}));
-   keyRecord=registerAgentKey(data.api_key,data.team_id,`${defaultAgentTeamName} · initial key`,data.key_id,true)
-  }
+  const suffix=crypto.randomUUID().slice(0,8);
+  const data=await responseData(await api('/api/teams',{method:'POST',body:JSON.stringify({
+   name:defaultAgentTeamName+'-'+suffix,rpm:30,budget_inr:10,budget_tokens:100000,
+   routing:'cheapest',blocked_topics:[],cache_threshold:0.96,cache_ttl:300,
+   ab_provider:null,ab_percent:0,
+  })}));
+  const keyRecord=registerAgentKey(data.api_key,data.team_id,`Refund assistant · team #${data.team_id}`,data.key_id,true);
   connectAgentKey(keyRecord.id);
-  setMessage('agentStatus','Default team connected. Its key stays in this page session.','ok');
-  await refresh()
+  setMessage('agentStatus','Your team was created and connected. The key stays in this page session.','ok');
+  await refresh();
  }catch(error){setMessage('agentStatus',error.message,'error')}
+ finally{button.disabled=false;button.textContent='Create & connect team'}
 }
 function closeTeamManager(){
  if(dirtyForms.has('team')){setMessage('teamStatus','Save or discard team edits before closing this drawer.','error');return}
@@ -804,21 +814,21 @@ async function openTeamManager(id){
  $('editBlockedTopics').value=Array.isArray(topics)?topics.join(', '):'';
  setFormSnapshot('team');
  if(!$('teamManager').open)$('teamManager').showModal();
- await loadTeamKeys(selectedTeamId)
+ updateTeamManagementControls();await loadTeamKeys(selectedTeamId)
 }
 async function saveTeamSettings(){
  if(!selectedTeamId)return false;
  try{
   const abProvider=$('editAbProvider').value||null;
   const body={name:$('editTeamName').value.trim(),rpm:Number($('editRpm').value),budget_inr:Number($('editBudget').value),budget_tokens:Number($('editTokenBudget').value),routing:$('editRouting').value,cache_threshold:Number($('editCacheThreshold').value),cache_ttl:Number($('editCacheTtl').value),blocked_topics:parseTopics($('editBlockedTopics').value),ab_provider:abProvider,ab_percent:abProvider?Number($('editAbPercent').value):0};
-  await responseData(await api(`/api/teams/${selectedTeamId}`,{method:'PATCH',body:JSON.stringify(body)}));
+  await responseData(await teamApi(`/api/teams/${selectedTeamId}`,selectedTeamId,{method:'PATCH',body:JSON.stringify(body)}));
   setFormSnapshot('team');setMessage('teamStatus','Team limits and policy saved.','ok');await refresh();await openTeamManager(selectedTeamId);return true
  }catch(error){setMessage('teamStatus',error.message,'error');return false}
 }
 async function loadTeamKeys(id){
  try{
   const keys=await responseData(await api(`/api/teams/${id}/keys`));
-  $('keyList').innerHTML=keys.length?keys.map(key=>`<div class="key-item"><span><strong>${escapeHtml(key.label)}</strong><span class="subline">Key #${Number(key.id)} · ${key.active?'ACTIVE':'DISABLED'} · ${Number(key.rpm)} req/min · created ${escapeHtml(new Date(key.created_at).toLocaleDateString())}</span></span><button class="secondary revoke-key" type="button" data-key-id="${Number(key.id)}" data-key-label="${escapeHtml(key.label)}">Revoke</button></div>`).join(''):'<p class="muted">No keys for this team.</p>';
+  $('keyList').innerHTML=keys.length?keys.map(key=>`<div class="key-item"><span><strong>${escapeHtml(key.label)}</strong><span class="subline">Key #${Number(key.id)} · ${key.active?'ACTIVE':'DISABLED'} · ${Number(key.rpm)} req/min · created ${escapeHtml(new Date(key.created_at).toLocaleDateString())}</span></span><button class="secondary revoke-key" data-team-mutation type="button" data-key-id="${Number(key.id)}" data-key-label="${escapeHtml(key.label)}">Revoke</button></div>`).join(''):'<p class="muted">No keys for this team.</p>';
   document.querySelectorAll('.revoke-key').forEach(button=>button.addEventListener('click',()=>requestRevoke(Number(button.dataset.keyId),button.dataset.keyLabel||'')))
  }catch(error){$('keyList').textContent=error.message}
 }
@@ -826,7 +836,7 @@ async function createTeamKey(){
  if(!selectedTeamId)return;
  try{
   const label=$('keyLabel').value.trim()||'team-key';
-  const data=await responseData(await api(`/api/teams/${selectedTeamId}/keys`,{method:'POST',body:JSON.stringify({label})}));
+  const data=await responseData(await teamApi(`/api/teams/${selectedTeamId}/keys`,selectedTeamId,{method:'POST',body:JSON.stringify({label})}));
   const team=teamsData.find(item=>Number(item.id)===Number(selectedTeamId));
   const keyRecord=registerAgentKey(data.api_key,selectedTeamId,`${team?.name||`Team #${selectedTeamId}`} · ${label}`,data.id);
   showKeyReveal(data.api_key,`Key "${label}" for team #${selectedTeamId}. Copy it now; it cannot be retrieved again.`,keyRecord.id);
@@ -844,7 +854,7 @@ function updateRevokeConfirmation(){
 async function revokeTeamKey(){
  if(!selectedTeamId||!pendingRevocation||$('revokeConfirmInput').value!==pendingRevocation.label)return;
  try{
-  await responseData(await api(`/api/teams/${selectedTeamId}/keys/${pendingRevocation.id}`,{method:'DELETE'}));
+  await responseData(await teamApi(`/api/teams/${selectedTeamId}/keys/${pendingRevocation.id}`,selectedTeamId,{method:'DELETE'}));
   for(const [id,record] of agentKeyRecords){
    if(record.teamId===Number(selectedTeamId)&&record.keyId===Number(pendingRevocation.id)){
     agentKeyRecords.delete(id);
@@ -1014,6 +1024,10 @@ function collectEvalCases(){
  })
 }
 async function runEval(){
+ const button=document.querySelector('#evalEditor .button-row button:last-child');
+ if(button?.disabled)return;
+ const original=button?.innerHTML;
+ if(button){button.disabled=true;button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Starting comparison…';button.setAttribute('aria-busy','true')}
  try{
   const models=$('evalModels').value.split(',').map(value=>value.trim()).filter(Boolean);
   const versions=[$('evalVersionA').value,$('evalVersionB').value].map(value=>Number(value));
@@ -1021,19 +1035,29 @@ async function runEval(){
   const unknown=models.filter(model=>!configuredProviders.includes(model));if(unknown.length)throw new Error(`Provider(s) not configured: ${unknown.join(', ')}.`);
   if(versions.some(version=>!Number.isInteger(version)||version<1)||versions[0]===versions[1])throw new Error('Choose two different saved prompt versions.');
   const data=await responseData(await api('/api/evals',{method:'POST',body:JSON.stringify({name:$('promptSelector').value.trim(),dataset:$('evalDatasetName').value.trim(),models,versions})}));
-  setMessage('evalStatus',`Evaluation #${data.id} queued; comparing ${versions.length} versions across ${models.length} providers.`);$('evalResult').textContent='';
-  pollEval(data.id,60)
+  $('evalResult').innerHTML='<div class="eval-running"><span class="button-spinner" aria-hidden="true"></span><strong>Evaluation is running</strong><p>Comparing prompt versions across providers. Results will appear here automatically.</p></div>';
+  if(button)button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Comparing…';
+  setMessage('evalStatus',`Evaluation #${data.id} started. This may take a few seconds; keep this page open for live results.`);
+  await pollEval(data.id,120);
  }catch(error){setMessage('evalStatus',error.message,'error')}
+ finally{if(button){button.disabled=false;button.innerHTML=original;button.removeAttribute('aria-busy')}}
 }
 async function pollEval(id,remaining){
- try{
-  const run=await responseData(await api(`/api/evals/${id}`));
-  if(run.status==='completed'){renderEvalResults(run.result);setMessage('evalStatus',`Evaluation #${id} completed.`,'ok');return}
-  if(run.status==='failed'){setMessage('evalStatus',run.error||'Evaluation failed.','error');return}
-  if(remaining<=0){setMessage('evalStatus',`Evaluation #${id} is still ${run.status}; check again shortly.`);return}
-  setMessage('evalStatus',`Evaluation #${id}: ${run.status}…`);setTimeout(()=>pollEval(id,remaining-1),1500)
- }catch(error){setMessage('evalStatus',error.message,'error')}
+ for(let attempt=0;attempt<remaining;attempt++){
+  try{
+   const run=await responseData(await api(`/api/evals/${id}`));
+   if(run.status==='completed'){renderEvalResults(run.result);setMessage('evalStatus',`Evaluation #${id} completed. Results are ready below.`,'ok');return}
+   if(run.status==='failed')throw new Error(run.error||'Evaluation failed. Check provider configuration and the run details.');
+   setMessage('evalStatus',`Evaluation #${id} is ${run.status}. The comparison is still running; results will update automatically.`);
+  }catch(error){
+   if(attempt===remaining-1){setMessage('evalStatus',`Evaluation #${id} is still running or temporarily unreachable. Refresh the page and reopen evaluations to check its final state.`,'error');return}
+   setMessage('evalStatus','Reconnecting to the evaluation worker…');
+  }
+  await new Promise(resolve=>setTimeout(resolve,1500));
+ }
+ setMessage('evalStatus',`Evaluation #${id} is taking longer than expected. It may still be running; refresh evaluations to check again.`);
 }
+
 function renderEvalResults(results){
  const groups={};
  for(const result of results){const key=`${result.version}|${result.provider}`;const group=groups[key]||(groups[key]={version:result.version,provider:result.provider,cases:0,correct:0,latency:0,cost:0});group.cases++;group.correct+=result.correct?1:0;group.latency+=Number(result.latency_ms);group.cost+=Number(result.cost_inr)}
@@ -1153,17 +1177,27 @@ let auditOffset=0;
 async function loadAudit(offset=0){
  auditOffset=Math.max(0,offset);
  const body=$('auditRows');
- body.innerHTML='<tr><td colspan="5" class="muted">Loading audit events…</td></tr>';
+ body.innerHTML='<tr><td colspan="5" class="muted">Loading activity…</td></tr>';
  try{
-  const data=await responseData(await api(`/api/audit?limit=25&offset=${auditOffset}`));
-  $('auditSummary').textContent=`${Number(data.total).toLocaleString()} recorded administrative events`;
-  body.innerHTML=data.events.length?data.events.map(event=>{
-   const details=JSON.stringify(event.metadata||{});
-   return `<tr><td>${escapeHtml(new Date(event.created_at).toLocaleString())}</td><td>${escapeHtml(event.actor)}</td><td><strong>${escapeHtml(event.action)}</strong></td><td>${escapeHtml(event.resource_type)} · ${escapeHtml(event.resource_id||'—')}</td><td><code>${escapeHtml(details)}</code></td></tr>`
-  }).join(''):'<tr><td colspan="5" class="muted">No administrative events have been recorded yet.</td></tr>';
-  const previous=auditOffset>0,next=auditOffset+25<Number(data.total);
-  $('auditPagination').innerHTML=`<button class="secondary" type="button" data-audit-page="prev" ${previous?'':'disabled'}>Previous</button><span class="table-note">Showing ${data.total?auditOffset+1:0}–${Math.min(auditOffset+25,Number(data.total))} of ${Number(data.total)}</span><button class="secondary" type="button" data-audit-page="next" ${next?'':'disabled'}>Next</button>`;
-  $('auditPagination').querySelectorAll('[data-audit-page]').forEach(button=>button.addEventListener('click',()=>loadAudit(auditOffset+(button.dataset.auditPage==='next'?25:-25))))
+  const data=await responseData(await api(`/api/audit?limit=100&offset=${auditOffset}`));
+  const query=$('auditSearch').value.trim().toLowerCase();
+  const action=$('auditActionFilter').value;
+  const filtered=data.events.filter(event=>{
+   const text=[event.summary,event.action,event.actor,event.resource_type,event.resource_id,JSON.stringify(event.metadata||{})].join(' ').toLowerCase();
+   return (!query||text.includes(query))&&(!action||event.action.startsWith(action));
+  });
+  $('auditSummary').textContent=`${Number(data.total).toLocaleString()} events · ${filtered.length} shown`;
+  const labels={team_id:'Team',rpm:'Rate limit',routing:'Routing',changed_fields:'Changed settings',version:'Version',dataset:'Dataset',prompt:'Prompt',providers:'Providers',versions:'Compared versions',outcome:'Outcome',enabled:'Enabled',disabled_count:'Keys disabled',start_time:'Window start',end_time:'Window end'};
+  body.innerHTML=filtered.length?filtered.map(event=>{
+   const details=Object.entries(event.metadata||{}).map(([key,value])=>{
+    const display=Array.isArray(value)?value.join(', '):typeof value==='boolean'?(value?'Yes':'No'):String(value);
+    return `<span class="audit-detail"><strong>${escapeHtml(labels[key]||key.replaceAll('_',' '))}</strong><span>${escapeHtml(display)}</span></span>`;
+   }).join('');
+   return `<tr><td><time datetime="${escapeHtml(event.created_at)}">${escapeHtml(new Date(event.created_at).toLocaleString())}</time></td><td><span class="audit-actor">${escapeHtml(event.actor==='public'?'Public user':'Admin')}</span></td><td><strong>${escapeHtml(event.summary||event.action)}</strong><small class="audit-action-code">${escapeHtml(event.action)}</small></td><td>${escapeHtml(event.resource_type.replaceAll('_',' '))} <span class="muted">#${escapeHtml(event.resource_id||'—')}</span></td><td><div class="audit-details">${details||'<span class="muted">No additional details</span>'}</div></td></tr>`;
+  }).join(''):'<tr><td colspan="5" class="muted">No events match these filters.</td></tr>';
+  const previous=auditOffset>0,next=auditOffset+100<Number(data.total);
+  $('auditPagination').innerHTML=`<button class="secondary" type="button" data-audit-page="prev" ${previous?'':'disabled'}>Previous</button><span class="table-note">Showing ${data.total?auditOffset+1:0}–${Math.min(auditOffset+100,Number(data.total))} of ${Number(data.total)}</span><button class="secondary" type="button" data-audit-page="next" ${next?'':'disabled'}>Next</button>`;
+  $('auditPagination').querySelectorAll('[data-audit-page]').forEach(button=>button.addEventListener('click',()=>loadAudit(auditOffset+(button.dataset.auditPage==='next'?100:-100))))
  }catch(error){
   $('auditSummary').textContent='Unable to load the audit log. Check your connection and try again.';
   body.innerHTML=`<tr><td colspan="5" class="trace-error">${escapeHtml(error.message)}</td></tr>`;
@@ -1396,6 +1430,8 @@ $('adminLoginDialog').addEventListener('cancel',event=>{
 $('checkProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
+$('auditSearch').addEventListener('input',()=>loadAudit(0));
+$('auditActionFilter').addEventListener('change',()=>loadAudit(0));
 $('diagnosticsExport').addEventListener('click',exportDiagnostics);
 $('gatewayToggle').addEventListener('click',()=>requestSystemAction($('gatewayToggle').dataset.enabled==='true'?'pause':'resume'));
 $('disableAllKeys').addEventListener('click',()=>requestSystemAction('disable_keys'));
@@ -1417,6 +1453,20 @@ $('commandSearch').addEventListener('keydown',event=>{
 $('agentKeySelect').addEventListener('change',()=>updateAgentKeyControls($('agentKeySelect').value));
 $('connectAgentKeyButton').addEventListener('click',()=>{
  if(connectAgentKey($('agentKeySelect').value))setMessage('agentStatus','Selected team key connected.','ok')
+});
+$('connectTeamManagementKey').addEventListener('click',async()=>{
+ if(!selectedTeamId)return;
+ const key=$('teamManagementKey').value.trim();
+ if(!key){setMessage('teamStatus','Paste the API key for this team first.','error');return}
+ const button=$('connectTeamManagementKey');button.disabled=true;button.textContent='Checking…';
+ try{
+  await responseData(await api(`/api/teams/${selectedTeamId}/access`,{headers:{Authorization:'Bearer '+key}}));
+  registerAgentKey(key,selectedTeamId,`Team #${selectedTeamId} management key`);
+  $('teamManagementKey').value='';
+  updateTeamManagementControls();
+  setMessage('teamStatus','Team key connected for this page session.','ok');
+ }catch(error){setMessage('teamStatus','That key could not access this team. Check the key and try again.','error')}
+ finally{button.disabled=false;button.textContent='Connect key'}
 });
 $('defaultAgentKeyButton').addEventListener('click',connectDefaultAgentTeam);
 $('newPromptButton').addEventListener('click',()=>{

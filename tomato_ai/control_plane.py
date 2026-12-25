@@ -33,6 +33,7 @@ from .security import (
     require_admin,
     require_public_app,
     require_public_read,
+    require_team_access,
     utc_now,
 )
 from .service_state import (
@@ -329,6 +330,24 @@ def metrics(
     }
 
 
+
+def _audit_event_summary(action: str, metadata: Dict[str, Any]) -> str:
+    labels = {
+        "team.created": "Created a team",
+        "team.updated": "Updated team settings",
+        "api_key.created": "Created an API key",
+        "api_key.revoked": "Revoked an API key",
+        "prompt.version_created": "Saved a prompt version",
+        "prompt.promoted": "Promoted a prompt version",
+        "evaluation.started": "Started an evaluation",
+        "mcp.tool_executed": "Executed an MCP analytics tool",
+        "gateway.paused": "Paused gateway traffic",
+        "gateway.enabled": "Enabled gateway traffic",
+        "api_keys.disabled_all": "Disabled all API keys",
+    }
+    return labels.get(action, action.replace(".", " ").replace("_", " ").capitalize())
+
+
 @router.get("/api/audit")
 def list_audit_events(
     limit: int = 50,
@@ -348,11 +367,47 @@ def list_audit_events(
     for row in rows:
         item = dict(row)
         try:
-            item["metadata"] = json.loads(item["metadata"] or "{}")
+            raw_metadata = json.loads(item["metadata"] or "{}")
         except (TypeError, ValueError):
-            item["metadata"] = {}
+            raw_metadata = {}
+        allowed = {
+            "routing", "rpm", "team_id", "changed_fields", "version",
+            "dataset", "prompt", "providers", "versions", "outcome",
+            "enabled", "disabled_count", "start_time", "end_time",
+        }
+        item["metadata"] = {
+            key: value for key, value in raw_metadata.items()
+            if key in allowed and isinstance(value, (str, int, float, bool, list, type(None)))
+        }
+        item["summary"] = _audit_event_summary(item["action"], item["metadata"])
         events.append(item)
     return {"events": events, "total": int(total), "limit": limit, "offset": offset}
+
+
+
+def _diagnostic_error_category(error: str, provider_selected: bool) -> str:
+    value = error.lower()
+    if any(token in value for token in ("invalid api key", "unauthorized", "authentication")):
+        return "authentication"
+    if any(token in value for token in ("validation", "invalid request", "unsupported_model", "422")):
+        return "request_validation"
+    if any(token in value for token in ("rate limit", "too many requests", "429")):
+        return "rate_limited"
+    if any(token in value for token in ("timeout", "timed out")):
+        return "timeout"
+    if any(token in value for token in ("circuit", "unavailable", "connection", "502", "503")):
+        return "provider_unavailable" if provider_selected else "gateway_or_route_unavailable"
+    return "provider_error" if provider_selected else "rejected_before_provider_selection"
+
+
+def _diagnostic_error_breakdown(rows: List[Any]) -> Dict[str, int]:
+    counts: Dict[str, int] = {}
+    for row in rows:
+        category = _diagnostic_error_category(
+            str(row["error"] or ""), bool(row["provider"])
+        )
+        counts[category] = counts.get(category, 0) + 1
+    return counts
 
 
 @router.get("/api/diagnostics/export")
@@ -370,7 +425,7 @@ def export_diagnostics(_: bool = Depends(require_public_read)):
             (start,),
         ).fetchone()
         recent_errors = c.execute(
-            """SELECT provider,latency_ms FROM traces
+            """SELECT provider,latency_ms,error FROM traces
                WHERE error IS NOT NULL AND error<>'' AND created_at>=?
                ORDER BY created_at DESC LIMIT 20""",
             (start,),
@@ -396,9 +451,14 @@ def export_diagnostics(_: bool = Depends(require_public_read)):
             "spend_inr": round(float(metrics_row["spend_inr"] or 0), 6),
             "fallbacks": int(metrics_row["fallbacks"] or 0),
         },
-         "recent_errors": [
-            {"provider": row["provider"], "category": "request_failed",
-             "latency_ms": round(float(row["latency_ms"]), 1)}
+        "error_breakdown": _diagnostic_error_breakdown(recent_errors),
+        "recent_errors": [
+            {
+                "provider": row["provider"] or "not_selected",
+                "stage": "before_provider_selection" if not row["provider"] else "provider_request",
+                "category": _diagnostic_error_category(str(row["error"] or ""), bool(row["provider"])),
+                "latency_ms": round(float(row["latency_ms"]), 1),
+            }
             for row in recent_errors
         ],
         "redactions": ["API keys", "provider credentials", "prompts", "request and response bodies", "raw error messages", "trace identifiers", "exact timestamps", "team and key inventory", "database schema details"],
@@ -541,7 +601,7 @@ def list_teams(_: bool = Depends(require_public_read)):
         )]
 
 @router.patch("/api/teams/{team_id}")
-def update_team(team_id: int, update: TeamUpdate, is_admin: bool = Depends(require_admin)):
+def update_team(team_id: int, update: TeamUpdate, is_admin: bool = Depends(require_team_access)):
     values = update.dict(exclude_unset=True)
     if "name" in values:
         values["name"] = values["name"].strip()
@@ -599,7 +659,7 @@ class TeamCreate(BaseModel):
     ab_percent: int = Field(default=0, ge=0, le=100)
 
 @router.post("/api/teams")
-def create_team(body: TeamCreate, is_admin: bool = Depends(require_admin)):
+def create_team(body: TeamCreate, is_admin: bool = Depends(require_public_app)):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     if body.routing not in ("cheapest", "fastest", "best_quality"):
@@ -652,8 +712,13 @@ def list_team_keys(team_id: int, _: Any = Depends(require_public_read)):
         ).fetchall()
     return [dict(row) for row in rows]
 
+@router.get("/api/teams/{team_id}/access")
+def verify_team_access(team_id: int, _: bool = Depends(require_team_access)):
+    return {"connected": True, "team_id": team_id}
+
+
 @router.post("/api/teams/{team_id}/keys")
-def create_team_key(team_id: int, body: KeyCreate, is_admin: bool = Depends(require_admin)):
+def create_team_key(team_id: int, body: KeyCreate, is_admin: bool = Depends(require_team_access)):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
@@ -671,7 +736,7 @@ def create_team_key(team_id: int, body: KeyCreate, is_admin: bool = Depends(requ
     return {"id": cursor.lastrowid, "api_key": raw_key}
 
 @router.delete("/api/teams/{team_id}/keys/{key_id}")
-def revoke_team_key(team_id: int, key_id: int, is_admin: bool = Depends(require_admin)):
+def revoke_team_key(team_id: int, key_id: int, is_admin: bool = Depends(require_team_access)):
     with db() as c:
         cursor = c.execute("DELETE FROM api_keys WHERE id=? AND team_id=?", (key_id, team_id))
         if cursor.rowcount:

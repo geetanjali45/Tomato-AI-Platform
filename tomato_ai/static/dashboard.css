@@ -1051,3 +1051,22 @@ input:disabled{background:var(--md-sys-color-surface-container);color:var(--text
 .provider-overview-row>span:first-child{display:grid;gap:2px;min-width:0}
 .provider-overview-row strong{color:var(--text);font-size:13px}
 .provider-overview-row small{color:var(--muted);font-size:11px}
+
+
+/* Operational UI polish: retain the existing Tomato visual language. */
+.button-spinner{display:inline-block;width:1em;height:1em;margin-right:.45rem;vertical-align:-.14em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:tomato-spin .7s linear infinite}
+@keyframes tomato-spin{to{transform:rotate(360deg)}}
+.eval-running{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;padding:1rem;border:1px solid var(--border-color);border-radius:12px;background:var(--surface)}
+.eval-running p{flex-basis:100%;margin:.1rem 0 0;color:var(--muted)}
+.audit-toolbar{display:flex;align-items:end;gap:1rem;flex-wrap:wrap}
+.audit-toolbar label{min-width:180px}
+.audit-details{display:flex;gap:.45rem;flex-wrap:wrap;max-width:520px}
+.audit-detail{display:inline-flex;align-items:center;gap:.35rem;padding:.28rem .5rem;border:1px solid var(--border-color);border-radius:8px;font-size:.82rem}
+.audit-detail strong{font-weight:600;color:var(--muted)}
+.audit-action-code{display:block;margin-top:.2rem;color:var(--muted);font-size:.75rem}
+.audit-actor{display:inline-flex;padding:.22rem .5rem;border-radius:999px;background:var(--surface-2);font-size:.8rem}
+.team-key-connect{display:flex;align-items:end;gap:.65rem;flex-wrap:wrap;margin:.6rem 0 1rem}
+.team-key-connect label{flex:1;min-width:220px}
+.team-key-connect input{display:block;width:100%;margin-top:.35rem}
+[data-team-mutation]:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:640px){.audit-toolbar{align-items:stretch}.audit-toolbar label{width:100%;min-width:0}.audit-details{max-width:100%}.team-key-connect>*{width:100%}}

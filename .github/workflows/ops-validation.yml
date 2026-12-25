@@ -66,6 +66,7 @@ jobs:
         run: |
           python - <<'PY'
           from datetime import datetime, timezone
+          import asyncio
           from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
           import threading
           from fastapi.testclient import TestClient
@@ -101,22 +102,31 @@ jobs:
 
           from app import app
           from tomato_ai.storage import db
+          from tomato_ai.reference_agent import lookup_order
+
+          assert asyncio.run(lookup_order("ORD-TEST"))["error"] == "order_integration_not_configured"
 
           admin = {"Authorization": "Bearer ops-smoke-admin-token"}
           with TestClient(app) as client:
               assert client.get("/healthz").status_code == 200
               assert client.get("/audit").status_code == 200
-              public_create = client.post("/api/teams", json={
-                  "name": "public-must-not-create", "rpm": 20, "budget_inr": 100,
-                  "budget_tokens": 1000, "routing": "cheapest"
-              })
-              assert public_create.status_code == 401, public_create.text
-              created = client.post("/api/teams", headers=admin, json={
+              created = client.post("/api/teams", json={
                   "name": "ops-smoke-team", "rpm": 20, "budget_inr": 100,
                   "budget_tokens": 1000, "routing": "cheapest"
               })
               assert created.status_code == 200, created.text
               team_id = created.json()["team_id"]
+              team_key = created.json()["api_key"]
+              team_headers = {"Authorization": "Bearer " + team_key}
+              created_key = client.post(f"/api/teams/{team_id}/keys", headers=team_headers, json={"label": "self-service-key"})
+              assert created_key.status_code == 200, created_key.text
+              assert client.patch(f"/api/teams/{team_id}", headers=team_headers, json={"budget_inr": 150}).status_code == 200
+              other = client.post("/api/teams", json={"name": "other-smoke-team", "rpm": 20, "budget_inr": 100, "budget_tokens": 1000, "routing": "cheapest"})
+              assert other.status_code == 200, other.text
+              cross_team = client.patch(f"/api/teams/{other.json()['team_id']}", headers=team_headers, json={"budget_inr": 999})
+              assert cross_team.status_code == 403, cross_team.text
+              revoked = client.delete(f"/api/teams/{team_id}/keys/{created_key.json()['id']}", headers=team_headers)
+              assert revoked.status_code == 200, revoked.text
 
               now = datetime.now(timezone.utc).isoformat()
               with db() as connection:
@@ -148,12 +158,18 @@ jobs:
                   "params": {"name": "tomato_platform_summary", "arguments": {}}
               })
               assert mcp.status_code == 200, mcp.text
+              recent_failures = client.post("/mcp", json={
+                  "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                  "params": {"name": "tomato_recent_failures", "arguments": {}}
+              })
+              assert recent_failures.status_code == 200, recent_failures.text
 
               audit = client.get("/api/audit")
               assert audit.status_code == 200, audit.text
               actions = [event["action"] for event in audit.json()["events"]]
               assert "team.created" in actions, actions
-              assert "api_key.created" in actions, actions
+              assert "api_key.created" in actions
+              assert audit.json()["events"][0]["summary"], audit.json()
               assert "mcp.tool_executed" in actions, actions
 
               diagnostics = client.get("/api/diagnostics/export")
@@ -167,10 +183,13 @@ jobs:
               assert "inventory" not in report and "trace_id" not in serialized, report
               assert "generated_at" not in report and "database_schema" not in serialized, report
               assert "mock failure" not in serialized
+              assert "error_breakdown" in report and report["usage"]["errors"] == 1, report
+              assert report["recent_errors"][0]["provider"] == "groq", report
               assert client.get("/api/audit", headers={"Authorization": "Bearer invalid-token"}).status_code == 401
               assert client.get("/api/diagnostics/export", headers={"Authorization": "Bearer invalid-token"}).status_code == 401
+              invalid_admin = client.get("/api/system/status", headers={"Authorization": "Bearer invalid-token"})
+              assert invalid_admin.status_code == 401 and "www-authenticate" not in invalid_admin.headers, invalid_admin.headers
 
-              team_key = created.json()["api_key"]
               explicit = client.post("/v1/chat/completions", headers={"Authorization": "Bearer " + team_key}, json={
                   "model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": "test explicit provider pin"}]
               })
