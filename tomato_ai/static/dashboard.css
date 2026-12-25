@@ -1026,20 +1026,20 @@ input:disabled{background:var(--md-sys-color-surface-container);color:var(--text
 
 /* Operational intelligence additions use the existing Tomato Material surface tokens. */
 .provider-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
-.provider-intel-card{min-width:0;padding:16px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface)}
+.provider-intel-card{min-width:0;padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .provider-intel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.provider-intel-heading>strong{font-size:15px;font-weight:600;color:var(--text-primary)}
-.provider-state{display:inline-flex;align-items:center;padding:4px 9px;border:1px solid var(--border-subtle);border-radius:999px;color:var(--text-muted);font-size:11px;font-weight:600;text-transform:capitalize}
-.provider-state.healthy{border-color:color-mix(in srgb,#8be8bd 45%,var(--border-subtle));color:#8be8bd}
-.provider-state.degraded{border-color:color-mix(in srgb,var(--yellow) 45%,var(--border-subtle));color:var(--yellow)}
-.provider-state.unhealthy{border-color:color-mix(in srgb,#ff9285 45%,var(--border-subtle));color:#ff9285}
-.provider-intel-card .provider-health{min-height:36px;margin:10px 0;color:var(--text-muted);font-size:12px}
-.provider-intel-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding-top:12px;border-top:1px solid var(--border-subtle)}
-.provider-intel-stats>span{display:flex;justify-content:space-between;gap:8px;color:var(--text-muted);font-size:11px}
-.provider-intel-stats strong{color:var(--text-primary);font-size:12px;font-variant-numeric:tabular-nums}
+.provider-intel-heading>strong{font-size:15px;font-weight:600;color:var(--text)}
+.provider-state{display:inline-flex;align-items:center;padding:4px 9px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:11px;font-weight:600;text-transform:capitalize}
+.provider-state.healthy{border-color:color-mix(in srgb,#8be8bd 45%,var(--line));color:#8be8bd}
+.provider-state.degraded{border-color:color-mix(in srgb,var(--yellow) 45%,var(--line));color:var(--yellow)}
+.provider-state.unhealthy{border-color:color-mix(in srgb,#ff9285 45%,var(--line));color:#ff9285}
+.provider-intel-card .provider-health{min-height:36px;margin:10px 0;color:var(--muted);font-size:12px}
+.provider-intel-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding-top:12px;border-top:1px solid var(--line)}
+.provider-intel-stats>span{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:11px}
+.provider-intel-stats strong{color:var(--text);font-size:12px;font-variant-numeric:tabular-nums}
 #audit-section .table-wrap{overflow-x:auto}
 #audit-section table{min-width:760px}
-#audit-section td code{display:block;max-width:360px;overflow-wrap:anywhere;white-space:normal;color:var(--text-muted);font-size:11px}
+#audit-section td code{display:block;max-width:360px;overflow-wrap:anywhere;white-space:normal;color:var(--muted);font-size:11px}
 #auditPagination{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:14px}
 #diagnosticsExport{white-space:nowrap}
 @media(max-width:600px){.provider-intel-stats{grid-template-columns:1fr}#auditPagination{justify-content:space-between}}
@@ -1047,7 +1047,7 @@ input:disabled{background:var(--md-sys-color-surface-container);color:var(--text
 .provider-overview{margin:0 0 16px;padding:18px}
 .provider-overview .section-heading{margin-bottom:12px}
 .provider-overview-list{display:grid;gap:8px}
-.provider-overview-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--border-subtle);border-radius:6px;background:var(--bg-canvas)}
+.provider-overview-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .provider-overview-row>span:first-child{display:grid;gap:2px;min-width:0}
-.provider-overview-row strong{color:var(--text-primary);font-size:13px}
-.provider-overview-row small{color:var(--text-muted);font-size:11px}
+.provider-overview-row strong{color:var(--text);font-size:13px}
+.provider-overview-row small{color:var(--muted);font-size:11px}
