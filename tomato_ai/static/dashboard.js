@@ -1146,6 +1146,7 @@ function renderRoute(path,replace=false){
  $('routeTitle').textContent=routeTitles[route];
  $('appMain').scrollTop=0;closeNavigation();
  if(route==='/traces')loadTraces();
+ if(route==='/sandbox')refreshOrderIntegrationStatus();
  if(route==='/prompts')loadPrompts();
  if(route==='/providers'&&configuredProviders.length&&!providerHealthChecked)checkProviderHealth();
  if(route==='/audit'&&(publicAppAccess||adminToken))loadAudit(0)
@@ -1297,6 +1298,24 @@ async function loadTraces(){
  try{renderTraces(await responseData(await api(timeRangeUrl('/api/traces?limit=500'))))}
  catch(error){$('traceRows').innerHTML=`<tr><td colspan="9" class="trace-error">${escapeHtml(error.message)}</td></tr>`}
 }
+async function refreshOrderIntegrationStatus(){
+ const status=$('orderIntegrationStatus');
+ if(!status)return;
+ status.textContent='Checking live order source…';
+ status.dataset.state='checking';
+ try{
+  const response=await fetch('/api/refund-agent/status',{credentials:'same-origin'});
+  const data=await responseData(response);
+  status.textContent=data.connected
+   ? `Connected · ${data.provider}. Order lookups use live store data.`
+   : data.message||'No live order source is connected. No sample orders are used.';
+  status.dataset.state=data.connected?'connected':'disconnected';
+ }catch(error){
+  status.textContent='Could not verify the order connection. Retry the status check.';
+  status.dataset.state='error';
+ }
+}
+
 async function askAgent(){
  if(!agentApiKey){setMessage('agentStatus','Connect a team key from the toolbar before running the agent.','error');return}
  const message=$('agentMessage').value.trim();
