@@ -452,11 +452,27 @@ function renderAbMetrics(data){
  $('abMetrics').innerHTML=names.length?`<div class="table-wrap"><table><thead><tr><th>Arm</th><th>Requests</th><th>Error rate</th><th>Spend</th><th>p50 / p95</th></tr></thead><tbody>${names.map(name=>{const arm=arms[name];return `<tr><td>${escapeHtml(name)}</td><td>${Number(arm.requests)}</td><td>${(Number(arm.error_rate)*100).toFixed(1)}%</td><td>${formatInr(arm.spend_inr)}</td><td>${arm.p50_ms??'—'} / ${arm.p95_ms??'—'} ms</td></tr>`}).join('')}</tbody></table></div>`:`No A/B-routed requests in ${escapeHtml(selectedTimeRange.label.toLowerCase())}.`
 }
 function renderShadowReport(data){
- const latest=(data.comparisons||[]).slice(0,5);
+ const comparisonRows=Array.isArray(data?.recent_comparisons)?data.recent_comparisons:(Array.isArray(data?.comparisons)?data.comparisons:[]);
+ const latest=comparisonRows.slice(0,5);
  const state=data.enabled?`Enabled · ${escapeHtml(data.candidate_model||data.candidate_provider)} · ${(Number(data.sample_rate)*100).toFixed(1)}% sample`:'Disabled; configure TOMATO_SHADOW_PROVIDER and TOMATO_SHADOW_SAMPLE_RATE to enable.';
  const summary=`<p>${state}</p><p>${Number(data.comparisons)} comparisons · mean similarity ${data.mean_similarity===null?'—':Number(data.mean_similarity).toFixed(4)} · shadow spend ${formatInr(data.shadow_spend_inr)} (${escapeHtml(selectedTimeRange.label.toLowerCase())})</p>`;
- const rows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>${formatInr(item.cost_inr)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:data.enabled?'<div class="empty-state">Waiting for eligible traffic. Shadow comparisons run only for sampled, non-streaming requests without tools or structured output, and the candidate must differ from the primary provider. Results appear after a real comparison completes; no synthetic rows are added.</div>':'<div class="empty-state">Shadow comparison is off. Configure a candidate provider and sample rate to collect real comparisons.</div>';
- $('shadowReport').innerHTML=summary+rows
+ const tableRows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>${formatInr(item.cost_inr)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:data.enabled?'<div class="empty-state">Waiting for eligible traffic. Shadow comparisons run only for sampled, non-streaming requests without tools or structured output, and the candidate must differ from the primary provider. Results appear after a real comparison completes; no synthetic rows are added.</div>':'<div class="empty-state">Shadow comparison is off. Configure a candidate provider and sample rate to collect real comparisons.</div>';
+ $('shadowReport').innerHTML=summary+tableRows
+}
+async function refreshShadowReport(showFeedback=true){
+ const panel=$('shadowReport');
+ if(!panel)return;
+ panel.innerHTML='<div class="shadow-loading" role="status"><span class="material-progress" aria-hidden="true"></span><span>Loading shadow comparisons…</span></div>';
+ try{
+  const response=await api(timeRangeUrl('/api/shadow/metrics'));
+  const data=await responseData(response);
+  if(!data||typeof data!=='object'||Array.isArray(data))throw new Error('Shadow report returned an unexpected response.');
+  renderShadowReport(data);
+  if(showFeedback)showToast('Shadow report refreshed.','ok');
+ }catch(error){
+  panel.innerHTML='<div class="empty-state shadow-error" role="alert"><strong>Shadow report unavailable</strong><p>'+escapeHtml(error.message||'Unable to load comparison data.')+'</p><button class="secondary" type="button" onclick="refreshShadowReport()">Try again</button></div>';
+  if(showFeedback)showToast('Could not refresh shadow comparisons.','error');
+ }
 }
 function renderLineInsight(containerId,series,key,color,unit){
  const container=$(containerId);
@@ -747,12 +763,12 @@ function openTraceDetails(trace){
 }
 async function refresh(){
  try{
-  const [providerResponse,modelResponse,metricResponse,teamResponse,systemResponse,abResponse,shadowResponse]=await Promise.all([fetch('/api/eval/providers'),fetch('/api/models'),api(timeRangeUrl('/api/metrics')),api('/api/teams'),api('/api/system/status'),api(timeRangeUrl('/api/ab/metrics')),api(timeRangeUrl('/api/shadow/metrics'))]);
-  const providerData=await responseData(providerResponse),modelData=await responseData(modelResponse),metrics=await responseData(metricResponse),teams=await responseData(teamResponse),system=await responseData(systemResponse),ab=await responseData(abResponse),shadow=await responseData(shadowResponse);
+  const [providerResponse,modelResponse,metricResponse,teamResponse,systemResponse,abResponse]=await Promise.all([fetch('/api/eval/providers'),fetch('/api/models'),api(timeRangeUrl('/api/metrics')),api('/api/teams'),api('/api/system/status'),api(timeRangeUrl('/api/ab/metrics'))]);
+  const providerData=await responseData(providerResponse),modelData=await responseData(modelResponse),metrics=await responseData(metricResponse),teams=await responseData(teamResponse),system=await responseData(systemResponse),ab=await responseData(abResponse);
   setPublicAppAccess(system.public_app_access);
   await loadPrompts();
   clearMetricLoading();renderProviders(providerData);renderModels(modelData);renderTeams(teams);
-  renderAbMetrics(ab);renderShadowReport(shadow);
+  renderAbMetrics(ab);await refreshShadowReport(false);
   renderSystemStatus(system);
   $('requests').textContent=Number(metrics.requests).toLocaleString();
    $('p50').textContent=formatLatency(metrics.p50_ms);
