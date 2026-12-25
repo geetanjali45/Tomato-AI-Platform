@@ -65,7 +65,11 @@ DATABASE_URL = (
     os.getenv("TOMATO_DATABASE_URL") or os.getenv("SUPABASE_DATABASE_URL") or ""
 ).strip()
 DB_SCHEMA = os.getenv("TOMATO_DB_SCHEMA", "tomato_ai").strip()
-DB_POOL_MAX_SIZE = max(2, int(os.getenv("TOMATO_DB_POOL_MAX_SIZE", "20")))
+DB_POOL_MAX_SIZE = max(2, int(os.getenv("TOMATO_DB_POOL_MAX_SIZE", "8")))
+DB_POOL_TIMEOUT_SECONDS = max(1.0, float(os.getenv("TOMATO_DB_POOL_TIMEOUT_SECONDS", "10")))
+DB_POOL_MAX_WAITING = max(
+    1, int(os.getenv("TOMATO_DB_POOL_MAX_WAITING", str(DB_POOL_MAX_SIZE * 2)))
+)
 if not re.fullmatch(r"[a-z_][a-z0-9_]*", DB_SCHEMA):
     raise ValueError("TOMATO_DB_SCHEMA must be a lowercase PostgreSQL identifier.")
 DB_CREATE_SCHEMA = os.getenv("TOMATO_DB_CREATE_SCHEMA", "true").lower() in (
