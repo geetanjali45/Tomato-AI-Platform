@@ -75,8 +75,8 @@ For live prompt updates, promote a version through the admin API and reference i
 ```json
 {
   "model": "auto",
-  "tomato_prompt": {"name": "refund-resolution", "variables": {"input": "Where is order T1001?"}},
-  "messages": [{"role": "user", "content": "Where is order T1001?"}]
+  "tomato_prompt": {"name": "refund-resolution", "variables": {"input": "Where is order YOUR_ORDER_ID?"}},
+  "messages": [{"role": "user", "content": "Where is order YOUR_ORDER_ID?"}]
 }
 ```
 
@@ -108,7 +108,7 @@ The included [Dockerfile](./Dockerfile) is optional for hosts that prefer contai
 | Per-key RPM, team INR/token budgets, provider usage accounting | Implemented; optional single-instance fast path uses process-local rolling RPM and budget reservations; settled provider usage is persisted |
 | Team-isolated vector cache with TTL/threshold | Uses OpenRouter's free dense embedding model when configured; `TOMATO_EMBEDDING_MODEL=disabled` selects local lexical vectors. Tools and streams bypass cache |
 | PII redaction, blocked topics, JSON Schema repair attempt | Implemented |
-| Prompt versioning/promotion and background cross-model evals | Implemented; seeded v1/v2 and refund-smoke dataset; eval model calls need 2+ configured providers |
+| Prompt versioning/promotion and background cross-model evals | Implemented; seeded prompt v1/v2, with user-managed evaluation datasets and no fictional order fixture; eval model calls need 2+ configured providers |
 | Async trace persistence and latency/spend dashboard | Implemented; SQLite and in-process queue/breaker are single-instance |
 | Hindi-script PII redaction | Devanagari-digit Indian phone numbers and Aadhaar values, plus Unicode email local parts; shared with provider-input scrubbing |
 | Weighted A/B routing | Implemented per team; deterministic user cohort, trace arm, and per-arm metrics |
