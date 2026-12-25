@@ -205,6 +205,48 @@ jobs:
           provider_server.shutdown()
           PY
 
+      - name: Verify isolated team order import and refund lookup
+        run: |
+          python - <<'PY'
+          from fastapi.testclient import TestClient
+          from app import app
+          from tomato_ai.reference_agent import lookup_order
+
+          with TestClient(app) as client:
+              first = client.post('/api/teams', json={
+                  'name': 'orders-team-one', 'rpm': 30, 'budget_inr': 10,
+                  'budget_tokens': 100000, 'routing': 'cheapest',
+                  'blocked_topics': [], 'cache_threshold': 0.96, 'cache_ttl': 300,
+              })
+              assert first.status_code == 200, first.text
+              first_data = first.json()
+              auth = {'Authorization': 'Bearer ' + first_data['api_key']}
+              team_id = first_data['team_id']
+              imported = client.post(
+                  f'/api/teams/{team_id}/orders/import',
+                  headers=auth,
+                  json={'orders': [{
+                      'order_id': 'ORD-REAL-2048', 'item': 'Test item',
+                      'status': 'shipped', 'amount': 1299.0, 'currency': 'INR',
+                  }]},
+              )
+              assert imported.status_code == 200, imported.text
+              assert imported.json()['imported'] == 1
+              status = client.get(f'/api/teams/{team_id}/orders/status', headers=auth)
+              assert status.status_code == 200 and status.json()['order_count'] == 1, status.text
+              assert lookup_order('ORD-REAL-2048', team_id)['status'] == 'shipped'
+              second = client.post('/api/teams', json={
+                  'name': 'orders-team-two', 'rpm': 30, 'budget_inr': 10,
+                  'budget_tokens': 100000, 'routing': 'cheapest',
+                  'blocked_topics': [], 'cache_threshold': 0.96, 'cache_ttl': 300,
+              })
+              assert second.status_code == 200, second.text
+              other = lookup_order('ORD-REAL-2048', second.json()['team_id'])
+              assert other['error'] == 'order_not_found', other
+              listing = client.get(f'/api/teams/{team_id}/orders', headers=auth)
+              assert listing.status_code == 200 and len(listing.json()['orders']) == 1
+          print('Team-scoped order import, lookup, and isolation checks passed.')
+          PY
       - name: Walk through dashboard routes in Chromium
         run: |
           set -euo pipefail
