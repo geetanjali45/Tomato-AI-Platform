@@ -1093,8 +1093,9 @@ function collectEvalCases(){
   return {prompt,expected}
  })
 }
+let activeEvalId=null;
 async function runEval(){
- const button=document.querySelector('#evalEditor .button-row button:last-child');
+ const button=document.querySelector('#evalEditor button[onclick="runEval()"]');
  if(button?.disabled)return;
  const original=button?.innerHTML;
  if(button){button.disabled=true;button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Starting comparison…';button.setAttribute('aria-busy','true')}
@@ -1104,28 +1105,51 @@ async function runEval(){
   if(models.length<2)throw new Error('Choose at least two configured providers.');
   const unknown=models.filter(model=>!configuredProviders.includes(model));if(unknown.length)throw new Error(`Provider(s) not configured: ${unknown.join(', ')}.`);
   if(versions.some(version=>!Number.isInteger(version)||version<1)||versions[0]===versions[1])throw new Error('Choose two different saved prompt versions.');
-  const data=await responseData(await api('/api/evals',{method:'POST',body:JSON.stringify({name:$('promptSelector').value.trim(),dataset:$('evalDatasetName').value.trim(),models,versions})}));
-  $('evalResult').innerHTML='<div class="eval-running"><span class="button-spinner" aria-hidden="true"></span><strong>Evaluation is running</strong><p>Comparing prompt versions across providers. Results will appear here automatically.</p></div>';
+  const data=await responseData(await api('/api/evals',{method:'POST',signal:AbortSignal.timeout(15000),body:JSON.stringify({name:$('promptSelector').value.trim(),dataset:$('evalDatasetName').value.trim(),models,versions})}));
+  activeEvalId=data.id;
+  $('cancelEvalButton').classList.remove('hidden');$('cancelEvalButton').disabled=false;$('cancelEvalButton').textContent='Cancel evaluation';
+  $('evalResult').innerHTML='<div class="eval-running"><span class="button-spinner" aria-hidden="true"></span><strong>Evaluation is running</strong><p>Comparing prompt versions across providers. You can cancel this run at any time.</p></div>';
   if(button)button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Comparing…';
-  setMessage('evalStatus',`Evaluation #${data.id} started. This may take a few seconds; keep this page open for live results.`);
+  setMessage('evalStatus',`Evaluation #${data.id} started. Results will appear here automatically.`);
   await pollEval(data.id,120);
- }catch(error){setMessage('evalStatus',error.message,'error')}
- finally{if(button){button.disabled=false;button.innerHTML=original;button.removeAttribute('aria-busy')}}
+ }catch(error){
+  const message=error.name==='TimeoutError'?'Starting the evaluation timed out. Check the connection and retry.':error.message;
+  $('evalResult').innerHTML='<p class="empty-state status-error">'+escapeHtml(message)+'</p>';
+  setMessage('evalStatus',message,'error');
+ }finally{
+  activeEvalId=null;$('cancelEvalButton').classList.add('hidden');$('cancelEvalButton').disabled=false;
+  if(button){button.disabled=false;button.innerHTML=original;button.removeAttribute('aria-busy')}
+ }
+}
+async function cancelEval(){
+ if(!activeEvalId)return;
+ const button=$('cancelEvalButton');button.disabled=true;button.textContent='Cancelling…';
+ try{
+  await responseData(await api(`/api/evals/${activeEvalId}`,{method:'DELETE',signal:AbortSignal.timeout(10000)}));
+  setMessage('evalStatus','Cancellation requested. Waiting for the evaluation to stop.');
+ }catch(error){button.disabled=false;button.textContent='Cancel evaluation';setMessage('evalStatus',`Could not cancel the evaluation: ${error.message}. It will still stop when the timeout is reached.`,'error')}
 }
 async function pollEval(id,remaining){
+ let consecutiveFailures=0;
  for(let attempt=0;attempt<remaining;attempt++){
+  let run;
   try{
-   const run=await responseData(await api(`/api/evals/${id}`));
-   if(run.status==='completed'){renderEvalResults(run.result);setMessage('evalStatus',`Evaluation #${id} completed. Results are ready below.`,'ok');return}
-   if(run.status==='failed')throw new Error(run.error||'Evaluation failed. Check provider configuration and the run details.');
-   setMessage('evalStatus',`Evaluation #${id} is ${run.status}. The comparison is still running; results will update automatically.`);
+   run=await responseData(await api(`/api/evals/${id}`,{signal:AbortSignal.timeout(8000)}));
+   consecutiveFailures=0;
   }catch(error){
-   if(attempt===remaining-1){setMessage('evalStatus',`Evaluation #${id} is still running or temporarily unreachable. Refresh the page and reopen evaluations to check its final state.`,'error');return}
-   setMessage('evalStatus','Reconnecting to the evaluation worker…');
+   consecutiveFailures++;
+   if(consecutiveFailures>=5)throw new Error(`Lost contact with evaluation #${id} after 5 attempts. The run may have stopped; retry the comparison. (Last error: ${error.message})`);
+   setMessage('evalStatus',`Reconnecting to the evaluation worker… (${consecutiveFailures}/5)`);
+   await new Promise(resolve=>setTimeout(resolve,1500));
+   continue;
   }
+  if(run.status==='completed'){renderEvalResults(run.result);setMessage('evalStatus',`Evaluation #${id} completed. Results are ready below.`,'ok');return}
+  if(run.status==='failed')throw new Error(run.error||'Evaluation failed. Check provider configuration and retry.');
+  if(run.status==='cancelled')throw new Error(`Evaluation #${id} was cancelled. You can change the settings and run it again.`);
+  setMessage('evalStatus',`Evaluation #${id} is ${run.status}. The comparison is still running.`);
   await new Promise(resolve=>setTimeout(resolve,1500));
  }
- setMessage('evalStatus',`Evaluation #${id} is taking longer than expected. It may still be running; refresh evaluations to check again.`);
+ throw new Error(`Evaluation #${id} exceeded the 3-minute wait limit. The run may still be processing on the server; retry or check the run again shortly.`);
 }
 
 function renderEvalResults(results){
