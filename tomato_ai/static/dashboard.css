@@ -1133,3 +1133,27 @@ body.sidebar-collapsed .nav-guide-tag{display:none}
 .order-data-status[data-state="empty"]{border-left-color:var(--md-sys-color-tertiary)}
 .order-data-status[data-state="error"]{border-left-color:var(--md-sys-color-error)}
 .order-data-panel .button-row{align-items:center;flex-wrap:wrap}
+
+
+/* Sidebar-owned Material 3 navigation control. */
+.sidebar-header{display:flex;align-items:center;gap:10px;min-width:0;margin:0 4px 22px}
+.sidebar-header .brand{min-width:0;margin:0;gap:10px}
+.sidebar-header .nav-toggle{display:inline-flex;flex:none;width:40px;height:40px;padding:8px;align-items:center;justify-content:center;border:1px solid var(--border-subtle);border-radius:999px;background:var(--md-sys-color-surface-container);color:var(--md-sys-color-on-surface-variant);box-shadow:none}
+.sidebar-header .nav-toggle:hover{background:var(--md-sys-color-surface-container-high);color:var(--md-sys-color-on-surface)}
+.mobile-nav-toggle{display:none}
+body.sidebar-collapsed .sidebar-header{flex-direction:column;gap:8px;margin-inline:0}
+body.sidebar-collapsed .sidebar-header .brand{justify-content:center;margin:0}
+body.sidebar-collapsed .sidebar-header .brand>span:last-child{display:none}
+body.sidebar-collapsed .sidebar-header .nav-toggle{width:44px;height:44px}
+body.sidebar-collapsed .primary-nav{scrollbar-width:none}
+body.sidebar-collapsed .primary-nav::-webkit-scrollbar{width:0;height:0}
+@media(max-width:900px){
+ .mobile-nav-toggle{display:inline-flex;flex:none}
+ .sidebar-header{margin:0 4px 22px}
+ body.sidebar-collapsed .sidebar-header{flex-direction:row;align-items:center}
+ body.sidebar-collapsed .sidebar-header .brand{justify-content:flex-start}
+ body.sidebar-collapsed .sidebar-header .brand>span:last-child{display:inline}
+ body.sidebar-collapsed .sidebar-header .nav-toggle{width:40px;height:40px}
+ body.sidebar-collapsed .primary-nav{scrollbar-width:thin}
+ body.sidebar-collapsed .primary-nav::-webkit-scrollbar{width:8px}
+}
