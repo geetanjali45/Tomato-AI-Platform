@@ -771,7 +771,7 @@ function openTraceDetails(trace){
   ['Trace ID',trace.id],['Time',new Date(trace.created_at).toLocaleString()],['Team',`#${Number(trace.team_id)}`],
   ['Route',trace.route||'—'],['Provider path',trace.provider||(trace.error?'Not selected before provider routing':'Not recorded')],
   ['Input tokens',Number(trace.input_tokens).toLocaleString()],['Output tokens',Number(trace.output_tokens).toLocaleString()],
-  ['Cost',`${formatInr(trace.cost_inr)}`],['Total latency',formatLatency(trace.latency_ms)],
+  ['Cost',`${formatTraceCost(trace.provider,trace.cost_inr)}`],['Total latency',formatLatency(trace.latency_ms)],
   ['Cache',trace.cache_hit?'Hit':'Miss'],['Fallback',trace.fallback?'Yes':'No'],['A/B arm',trace.ab_arm||'—'],
   ['Result',outcome.label],
  ];
@@ -1453,7 +1453,7 @@ function renderAgentInspector(data){
  const traces=(data.trace_ids||[]).map(id=>traceRecords.get(String(id))).filter(Boolean);
  const items=[];
  traces.forEach(trace=>{
-  items.push(['Route',trace.route||'Auto'],['Provider',trace.provider||'—'],['Actual model',trace.route||data.model||'—'],['Tokens',`${Number(trace.input_tokens).toLocaleString()} in · ${Number(trace.output_tokens).toLocaleString()} out`],['Cost',`${formatInr(trace.cost_inr)}`],['Latency',formatLatency(trace.latency_ms)]);
+  items.push(['Route',trace.route||'Auto'],['Provider',trace.provider||'—'],['Actual model',trace.route||data.model||'—'],['Tokens',`${Number(trace.input_tokens).toLocaleString()} in · ${Number(trace.output_tokens).toLocaleString()} out`],['Cost',`${formatTraceCost(trace.provider,trace.cost_inr)}`],['Latency',formatLatency(trace.latency_ms)]);
  });
  if(!items.length)items.push(['Routing','Completed through configured team policy'],['Provider',data.provider||'Provider metadata unavailable'],['Actual model',data.model||'Model metadata unavailable'],['Tools',(data.tool_calls||[]).join(', ')||'No order lookup required'],['Trace','Trace saved asynchronously; use the trace link above']);
  $('agentInspector').innerHTML=items.map(([label,value])=>`<div class="inspector-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')
