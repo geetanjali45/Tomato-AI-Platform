@@ -895,7 +895,7 @@ async function refresh(){
  }else if(route==='/teams'){
   await loadTeamsDashboard();
  }else if(route==='/providers'){
-  await loadProviderCatalog();
+  await Promise.allSettled([loadProviderCatalog(),refreshShadowReport(false)]);
  }else if(route==='/traces'){
   await loadTraces();
  }
@@ -1319,7 +1319,10 @@ function renderRoute(path,replace=false){
  if(route==='/traces')loadTraces();
  if(route==='/prompts')loadPrompts();
  if(route==='/teams')loadTeamsDashboard();
- if(route==='/providers')loadProviderCatalog().then(()=>{if(configuredProviders.length&&!providerHealthChecked)checkProviderHealth()});
+ if(route==='/providers'){
+  loadProviderCatalog().then(()=>{if(configuredProviders.length&&!providerHealthChecked)checkProviderHealth()});
+  refreshShadowReport(false);
+ }
  if(route==='/audit'&&(publicAppAccess||adminToken))loadAudit(0)
 }
 function navigateTo(path){
