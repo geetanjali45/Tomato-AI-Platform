@@ -1117,8 +1117,9 @@ async function runEval(){
   const preflight=await responseData(await api('/api/eval/preflight?providers='+encodeURIComponent(models.join(',')),{signal:AbortSignal.timeout(12000)}));
   const blocked=(preflight.providers||[]).filter(item=>item.status!=='healthy');
   if(blocked.length)throw new Error(blocked.map(item=>`${item.provider} (${item.model||'configured model'}): ${item.detail||item.status}`).join(' · '));
-  const cases=collectEvalCases();let dataset='';const requestedDataset=$('evalDatasetName').value.trim();
+  let dataset='';let cases;const requestedDataset=$('evalDatasetName').value.trim();
   if(requestedDataset&&!dirtyForms.has('dataset')){try{await responseData(await api('/api/eval/datasets/'+encodeURIComponent(requestedDataset),{signal:AbortSignal.timeout(5000)}));dataset=requestedDataset}catch(error){if(!/not found/i.test(error.message))throw error}}
+  if(!dataset)cases=collectEvalCases();
   const payload={name:$('promptSelector').value.trim(),models,versions,...(dataset?{dataset}:{cases})};
   const data=await responseData(await api('/api/evals',{method:'POST',signal:AbortSignal.timeout(15000),body:JSON.stringify(payload)}));
   activeEvalId=data.id;
