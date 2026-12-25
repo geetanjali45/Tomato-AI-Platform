@@ -856,8 +856,8 @@ async function loadOverviewMetrics(){
 }
 async function loadTeamsDashboard(){
  const results=await Promise.allSettled([
-  responseData(api('/api/teams')),
-  responseData(api(timeRangeUrl('/api/ab/metrics')))
+  api('/api/teams').then(responseData),
+  api(timeRangeUrl('/api/ab/metrics')).then(responseData)
  ]);
  if(results[0].status==='fulfilled')renderTeams(results[0].value);
  else if($('teams'))$('teams').innerHTML='<tr><td colspan="4" class="muted">Team data could not be loaded. Use Refresh to try again.</td></tr>';
