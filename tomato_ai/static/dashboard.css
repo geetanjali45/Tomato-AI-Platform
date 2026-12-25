@@ -1251,10 +1251,10 @@ td button{white-space:nowrap}
 }
 
 /* Material 3 semantic button variants and navigation states */
-button:not(.secondary):not(.danger):not(.nav-toggle):not(.sort-button):not(.toast-dismiss):not(.icon-button):not(.nav-guide-button):not(.sidebar-close):not(.palette-trigger):not(.range-pills button){
+button:not(.secondary):not(.danger):not(.nav-toggle):not(.sort-button):not(.toast-dismiss):not(.icon-button):not(.nav-guide-button):not(.sidebar-close):not(.palette-trigger):not(.range-pills button):not(.remove-case){
  background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);border-color:transparent
 }
-button:not(.secondary):not(.danger):not(.nav-toggle):not(.sort-button):not(.toast-dismiss):not(.icon-button):not(.nav-guide-button):not(.sidebar-close):not(.palette-trigger):not(.range-pills button):hover:not(:disabled){
+button:not(.secondary):not(.danger):not(.nav-toggle):not(.sort-button):not(.toast-dismiss):not(.icon-button):not(.nav-guide-button):not(.sidebar-close):not(.palette-trigger):not(.range-pills button):not(.remove-case):hover:not(:disabled){
  background:color-mix(in srgb,var(--md-sys-color-primary) 88%,var(--md-sys-color-on-primary));color:var(--md-sys-color-on-primary)
 }
 .primary-nav a.active{background:var(--md-sys-color-secondary-container);border-color:var(--md-sys-color-outline-variant);color:var(--md-sys-color-on-secondary-container);box-shadow:inset 3px 0 var(--md-sys-color-primary)}
