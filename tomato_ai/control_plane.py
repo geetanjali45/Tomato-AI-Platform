@@ -1068,6 +1068,8 @@ class EvalRun(BaseModel):
 
 async def run_eval(ident: int, run: EvalRun):
     try:
+        with db() as c:
+            c.execute("UPDATE eval_runs SET status='running' WHERE id=? AND status='queued'", (ident,))
         cases = run.cases
         if run.dataset:
             with db() as c:
@@ -1120,6 +1122,16 @@ async def run_eval(ident: int, run: EvalRun):
             c.execute("UPDATE eval_runs SET status='failed',error=? WHERE id=?",
                       (str(error)[:500], ident))
 
+async def run_eval_with_timeout(ident: int, run: EvalRun):
+    try:
+        await asyncio.wait_for(run_eval(ident, run), timeout=300.0)
+    except asyncio.TimeoutError:
+        with db() as c:
+            c.execute(
+                "UPDATE eval_runs SET status='failed',error=? WHERE id=? AND status IN ('queued','running')",
+                ("Evaluation exceeded the 5-minute server time limit. Reduce the dataset size or retry.", ident),
+            )
+
 @router.post("/api/evals")
 async def evaluate(run: EvalRun, is_admin: bool = Depends(require_public_app)):
     if (not run.cases and not run.dataset) or not run.models or not run.versions:
@@ -1135,16 +1147,17 @@ async def evaluate(run: EvalRun, is_admin: bool = Depends(require_public_app)):
         )
         ident = cursor.lastrowid
         record_audit_event(c, "admin" if is_admin else "public", "evaluation.started", "evaluation", ident, {"prompt": run.name, "providers": sorted(set(run.models)), "versions": run.versions, "dataset": run.dataset})
-    eval_tasks[ident] = asyncio.create_task(run_eval(ident, run))
+    eval_tasks[ident] = asyncio.create_task(run_eval_with_timeout(ident, run))
     return {"id": ident, "status": "queued"}
 
 @router.get("/api/evals/{ident}")
 def eval_result(ident: int, _: Any = Depends(require_public_read)):
+    task = eval_tasks.get(ident)
     with db() as c:
         row = c.execute("SELECT id,name,status,result,error,created_at FROM eval_runs WHERE id=?", (ident,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Evaluation not found.")
-        if row["status"] in ("queued", "running") and ident not in eval_tasks:
+        if row["status"] in ("queued", "running") and (task is None or task.done()):
             message = "Evaluation worker is no longer available (the process may have restarted). Start a new comparison."
             c.execute("UPDATE eval_runs SET status='failed',error=? WHERE id=? AND status IN ('queued','running')", (message, ident))
             row = c.execute("SELECT id,name,status,result,error,created_at FROM eval_runs WHERE id=?", (ident,)).fetchone()
