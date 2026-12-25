@@ -236,10 +236,12 @@ def create_eval_team(body: EvalTeamRequest = EvalTeamRequest()):
              json.dumps(body.blocked_topics), body.cache_threshold, body.cache_ttl, utc_now()),
         )
         team_id = cursor.lastrowid
-        c.execute(
+        key_cursor = c.execute(
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), "evaluation-key", body.rpm, utc_now()),
         )
+        record_audit_event(c, "system", "eval_team.created", "team", team_id, {"source": "evaluation_hook"})
+        record_audit_event(c, "system", "api_key.created", "api_key", key_cursor.lastrowid, {"team_id": team_id, "source": "evaluation_hook", "rpm": body.rpm})
     get_team_key("Bearer " + raw_key)
     return {"api_key": raw_key}
 
