@@ -123,7 +123,9 @@ function formatInr(value){
  const amount=Number(value);
  if(!Number.isFinite(amount))return '—';
  if(amount===0)return '₹0.00';
- return '₹'+amount.toFixed(Math.abs(amount)<0.01?7:2)
+ if(Math.abs(amount)<0.00005)return '<₹0.0001';
+ if(Math.abs(amount)<0.01)return '₹'+amount.toFixed(4);
+ return '₹'+amount.toFixed(2)
 }
 function formatLatency(value){
  if(value===null||value===undefined||value==='')return '—';
@@ -300,6 +302,17 @@ function renderModels(data){
  const models=Array.isArray(data.models)?data.models:[];
  select.innerHTML='<option value="auto">Auto · team routing policy</option>'+models.map(model=>`<option value="${escapeHtml(model.id)}">${escapeHtml(model.id)} · ${escapeHtml(model.provider)}${model.default?' · default':''}</option>`).join('');
  select.value=models.some(model=>model.id===selected)?selected:'auto';
+ const catalogStatus=$('modelCatalogStatus');
+ if(catalogStatus){
+  const checked=data.catalog_checked_at?new Date(data.catalog_checked_at).toLocaleString():'not checked yet';
+  const lastGood=data.catalog_last_success_at?new Date(data.catalog_last_success_at).toLocaleString():null;
+  const state=data.catalog_status||'never';
+  const detail=state==='failed'?(lastGood?`Live refresh failed. Showing last successful catalogue from ${lastGood}.`:'Live model discovery is unavailable; showing configured model IDs.'):
+   state==='partial'?`Some providers could not be checked. Last check: ${checked}. Previously discovered models are retained.`:
+   `Up to 40 account-visible model IDs. Last checked: ${checked}.`;
+  catalogStatus.textContent=detail;
+  catalogStatus.dataset.state=state;
+ }
  configuredProviders.forEach(name=>{
   const state=document.querySelector(`[data-provider-state="${CSS.escape(name)}"]`),card=state?.closest('.provider-intel-card');
   if(!card)return;
@@ -1214,7 +1227,7 @@ function toggleDensity(){
 }
 function setSidebarCollapsed(collapsed){
  document.body.classList.toggle('sidebar-collapsed',collapsed);
- try{localStorage.setItem('tomato-sidebar-collapsed',collapsed?'true':'false')}catch(error){}
+ try{localStorage.setItem('tomato-sidebar-collapsed-v2',collapsed?'true':'false')}catch(error){}
  document.querySelectorAll('.primary-nav a,.nav-guide-button').forEach(item=>{
   const label=item.dataset.navLabel||item.textContent.trim();item.dataset.navLabel=label;
   item.title=collapsed?label:'';item.setAttribute('aria-label',label)
@@ -1579,10 +1592,9 @@ $('closeTraceDrawer').addEventListener('click',()=>$('traceDrawer').close());
 $('navToggle').addEventListener('keydown',event=>{if(event.key==='Escape')closeNavigation()});
 $('customRangeFields').addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('input'))applyCustomTimeRange()});
 window.addEventListener('popstate',()=>renderRoute(location.pathname,true));
-addEvalCase('Where is order T1001?','delivered');
 setFormSnapshot('dataset');
 initializeTimeRangeControls();
-try{setSidebarCollapsed(localStorage.getItem('tomato-sidebar-collapsed')==='true')}catch(error){}
+try{setSidebarCollapsed(localStorage.getItem('tomato-sidebar-collapsed-v2')==='true')}catch(error){}
 setPublicAppAccess(publicAppAccessConfigured);
 loadPrompts();
 renderRoute(location.pathname,true);
