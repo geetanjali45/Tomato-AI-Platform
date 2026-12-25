@@ -188,6 +188,17 @@ async def circuit_result(provider: str, success: bool):
                 state["opened_until"] = time.monotonic() + 15.0
 
 def provider_cost(provider: str, usage: Dict[str, Any]) -> float:
+    # OpenRouter returns the actual per-generation charge in USD. Prefer it
+    # over provider-level estimates, especially for openrouter/free aliases.
+    if provider == "openrouter":
+        actual_usd = usage.get("cost")
+        if actual_usd is not None:
+            try:
+                actual_usd = float(actual_usd)
+                if actual_usd >= 0:
+                    return actual_usd * USD_TO_INR
+            except (TypeError, ValueError):
+                pass
     prompt = int(usage.get("prompt_tokens", 0) or 0)
     completion = int(usage.get("completion_tokens", 0) or 0)
     cfg = PROVIDERS[provider]
