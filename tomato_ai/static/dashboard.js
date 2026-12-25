@@ -1092,7 +1092,7 @@ function startNewPrompt(event){
  const name=$('newPromptName').value.trim();
  if(!name||name.length>100){setMessage('promptStatus','Prompt names must contain 1–100 characters.','error');return}
  const existing=Array.from($('promptSelector').options).some(option=>option.value===name);
- if(existing){$('promptSelector').value=name;$('newPromptForm').classList.add('hidden');setMessage('promptStatus','That prompt already exists; it is now selected.','ok');loadPrompts();return}
+ if(existing){$('promptSelector').value=name;$('newPromptForm').classList.add('hidden');setMessage('promptStatus','That prompt already exists; it is now selected.','ok');setPromptStep(1,true);loadPrompts();return}
  const option=document.createElement('option');option.value=name;option.textContent=name;$('promptSelector').append(option);$('promptSelector').value=name;
  loadedPromptName=name;promptVersions=[];promptComparisonChosen=false;renderEvalVersionSelectors([],false);
  $('template').value='';$('prompts').innerHTML='<p class="empty-state">Write a template and save it to create the first version.</p>';
