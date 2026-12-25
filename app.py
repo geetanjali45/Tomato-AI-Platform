@@ -3,8 +3,9 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from psycopg_pool import PoolTimeout, TooManyRequests
 
 from tomato_ai.config import (
     DATABASE_URL,
@@ -33,6 +34,16 @@ from tomato_ai.storage import close_db_pool, init_db
 from tomato_ai.telemetry import start_trace_worker, stop_trace_worker
 
 app = FastAPI(title="Tomato AI Gateway", version="1.0.0")
+
+
+@app.exception_handler(PoolTimeout)
+@app.exception_handler(TooManyRequests)
+async def database_pool_timeout(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=503,
+        headers={"Retry-After": "2"},
+        content={"detail": "Database is temporarily busy. Please retry shortly."},
+    )
 app.mount(
     "/static",
     StaticFiles(directory=Path(__file__).parent / "tomato_ai" / "static"),
