@@ -38,6 +38,11 @@ TOOLS = [
         "description": "Summarize request errors and error counts by provider in a UTC time range.",
         "inputSchema": _RANGE_SCHEMA,
     },
+    {
+        "name": "tomato_recent_failures",
+        "description": "Show recent failed request categories, whether a provider had been selected, and latency. Never returns raw error messages or request content.",
+        "inputSchema": _RANGE_SCHEMA,
+    },
 ]
 
 TOOL_NAMES = frozenset(tool["name"] for tool in TOOLS)
@@ -162,12 +167,54 @@ def _error_summary(start_time: str, end_time: str) -> Dict[str, Any]:
     }
 
 
+
+def _recent_failures(start_time: str, end_time: str) -> Dict[str, Any]:
+    with db() as connection:
+        rows = connection.execute(
+            """SELECT provider,latency_ms,error FROM traces
+               WHERE created_at>=? AND created_at<? AND error IS NOT NULL
+               ORDER BY created_at DESC LIMIT 25""",
+            (start_time, end_time),
+        ).fetchall()
+    categories: Dict[str, int] = {}
+    recent = []
+    for row in rows:
+        error = str(row["error"] or "").lower()
+        provider = row["provider"]
+        if any(token in error for token in ("invalid api key", "unauthorized", "authentication")):
+            category = "authentication"
+        elif any(token in error for token in ("validation", "invalid request", "unsupported_model", "422")):
+            category = "request_validation"
+        elif any(token in error for token in ("rate limit", "too many requests", "429")):
+            category = "rate_limited"
+        elif any(token in error for token in ("timeout", "timed out")):
+            category = "timeout"
+        elif any(token in error for token in ("circuit", "unavailable", "connection", "502", "503")):
+            category = "provider_unavailable" if provider else "gateway_or_route_unavailable"
+        else:
+            category = "provider_error" if provider else "rejected_before_provider_selection"
+        categories[category] = categories.get(category, 0) + 1
+        recent.append({
+            "provider": str(provider) if provider else "not_selected",
+            "stage": "provider_request" if provider else "before_provider_selection",
+            "category": category,
+            "latency_ms": round(float(row["latency_ms"] or 0), 1),
+        })
+    return {
+        "window": _window(start_time, end_time),
+        "failures": len(recent),
+        "categories": categories,
+        "recent": recent,
+    }
+
+
 _HANDLERS: Dict[str, Callable[[str, str], Dict[str, Any]]] = {
     "tomato_top_spending_team": _top_spending_team,
     "tomato_platform_summary": _platform_summary,
     "tomato_cache_activity": _cache_activity,
     "tomato_provider_usage": _provider_usage,
     "tomato_error_summary": _error_summary,
+    "tomato_recent_failures": _recent_failures,
 }
 
 
