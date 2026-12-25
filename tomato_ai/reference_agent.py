@@ -1,5 +1,7 @@
 import json
+import os
 import re
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -7,16 +9,47 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 router = APIRouter()
 
-ORDERS = {
-    "T1001": {"item": "Tomato basket", "status": "delivered", "amount": 249},
-    "T1002": {"item": "Cherry tomatoes", "status": "shipped", "amount": 129},
-}
+ORDER_API_BASE_URL = os.getenv("TOMATO_ORDER_API_BASE_URL", "").strip().rstrip("/")
+ORDER_API_TOKEN = os.getenv("TOMATO_ORDER_API_TOKEN", "").strip()
+ORDER_API_TIMEOUT = max(2.0, min(float(os.getenv("TOMATO_ORDER_API_TIMEOUT_SECONDS", "8")), 20.0))
+
+
+async def lookup_order(order_id: str) -> dict:
+    if not ORDER_API_BASE_URL:
+        return {"error": "order_integration_not_configured", "message": "The order system is not connected. Configure TOMATO_ORDER_API_BASE_URL in the deployment environment."}
+    if not ORDER_API_BASE_URL.startswith("https://") and not ORDER_API_BASE_URL.startswith("http://127.0.0.1"):
+        return {"error": "order_integration_invalid", "message": "The configured order service must use HTTPS."}
+    headers = {"Accept": "application/json"}
+    if ORDER_API_TOKEN:
+        headers["Authorization"] = "Bearer " + ORDER_API_TOKEN
+    try:
+        async with httpx.AsyncClient(timeout=ORDER_API_TIMEOUT, follow_redirects=False) as client:
+            response = await client.get(ORDER_API_BASE_URL + "/orders/" + quote(order_id, safe=""), headers=headers)
+        if response.status_code == 404:
+            return {"error": "order_not_found", "message": "No matching order was found."}
+        response.raise_for_status()
+        payload = response.json()
+        order = payload.get("order", payload) if isinstance(payload, dict) else {}
+        if not isinstance(order, dict):
+            return {"error": "order_response_invalid", "message": "The order service returned an unsupported response."}
+        return {
+            "order_id": str(order.get("order_id") or order.get("id") or order_id),
+            "item": str(order.get("item") or order.get("product_name") or order.get("title") or "Order item"),
+            "status": str(order.get("status") or order.get("fulfillment_status") or "status unavailable"),
+            "amount": order.get("amount") if order.get("amount") is not None else order.get("total_price"),
+            "currency": str(order.get("currency") or "INR"),
+        }
+    except httpx.TimeoutException:
+        return {"error": "order_service_timeout", "message": "The connected order service did not respond in time."}
+    except (httpx.HTTPError, ValueError):
+        return {"error": "order_service_unavailable", "message": "The connected order service is temporarily unavailable."}
+
 
 REFUND_TOOLS = [{
     "type": "function",
     "function": {
         "name": "lookup_order",
-        "description": "Look up order status and amount in Tomato's mock orders database.",
+        "description": "Look up order status and amount in configured live order-management service.",
         "parameters": {
             "type": "object", "properties": {"order_id": {"type": "string"}},
             "required": ["order_id"], "additionalProperties": False,
@@ -57,10 +90,10 @@ async def _agent_input(request: Request):
     if not authorization:
         raise HTTPException(status_code=401, detail="Provide a team API key in the Authorization header.")
     messages = [
-        {"role": "system", "content": "Resolve Tomato refund questions. Use lookup_order for order facts. "
-         "When an order ID is provided, look it up before answering and include its item, status, and amount. "
-         "Order amounts are in INR; format them with the ₹ symbol. Never invent order details. "
-         "Never claim a refund has been issued; explain the next step. Do not request or repeat personal data."},
+        {"role": "system", "content": "Resolve customer refund questions. Use lookup_order for all order facts. "
+         "When an order ID is provided, look it up before answering. If the order system is not configured or is unavailable, say so and never invent order information. "
+         "Use the currency returned by the order service. Never invent order details. "
+         "Never claim a refund has been issued unless the connected system confirms it. Do not request or repeat personal data."},
         *conversation,
         {"role": "user", "content": message},
     ]
@@ -112,7 +145,7 @@ async def refund_agent(request: Request):
                     args = json.loads(function["arguments"])
                 except (KeyError, json.JSONDecodeError):
                     args = {}
-                result = ORDERS.get(args.get("order_id"), {"error": "Order not found"})
+                result = await lookup_order(str(args.get("order_id") or ""))
                 messages.append({
                     "role": "tool", "tool_call_id": call["id"], "content": json.dumps(result),
                 })
@@ -221,9 +254,7 @@ async def refund_agent_stream(request: Request):
                         arguments = json.loads(function.get("arguments", "{}"))
                     except json.JSONDecodeError:
                         arguments = {}
-                    result = ORDERS.get(
-                        arguments.get("order_id"), {"error": "Order not found"}
-                    )
+                    result = await lookup_order(str(arguments.get("order_id") or ""))
                     messages.append({
                         "role": "tool",
                         "tool_call_id": call["id"],
