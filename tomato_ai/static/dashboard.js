@@ -835,28 +835,46 @@ function openTraceDetails(trace){
  $('traceDrawer').showModal()
 }
 async function refresh(){
- try{
-  const [providerResponse,modelResponse,metricResponse,teamResponse,systemResponse,abResponse]=await Promise.all([fetch('/api/eval/providers'),fetch('/api/models'),api(timeRangeUrl('/api/metrics')),api('/api/teams'),api('/api/system/status'),api(timeRangeUrl('/api/ab/metrics'))]);
-  const providerData=await responseData(providerResponse),modelData=await responseData(modelResponse),metrics=await responseData(metricResponse),teams=await responseData(teamResponse),system=await responseData(systemResponse),ab=await responseData(abResponse);
-  setPublicAppAccess(system.public_app_access);
-  await loadPrompts();
-  clearMetricLoading();renderProviders(providerData);renderModels(modelData);renderTeams(teams);
-  renderAbMetrics(ab);await refreshShadowReport(false);
-  renderSystemStatus(system);
-  $('requests').textContent=Number(metrics.requests).toLocaleString();
+ clearMetricLoading();
+ const metricsTask=(async()=>{
+  try{
+   const metrics=await responseData(await api(timeRangeUrl('/api/metrics')));
+   $('requests').textContent=Number(metrics.requests).toLocaleString();
    $('p50').textContent=formatLatency(metrics.p50_ms);
    $('p95').textContent=formatLatency(metrics.p95_ms);
-  $('spend').textContent=formatInr(metrics.spend_inr);
-  $('errorRate').textContent=(Number(metrics.error_rate)*100).toFixed(2)+'%';
-  $('cacheRate').textContent=(Number(metrics.cache_hit_rate)*100).toFixed(1)+'%';
-  $('traceDrops').textContent=Number(metrics.trace_queue_drops).toLocaleString();
-  renderInsightCharts(metrics);
-  setMessage('status','');await loadTraces()
- }catch(error){
-  clearMetricLoading();setMessage('status',error.message,'error');
-  if($('teams').textContent.includes('Loading teams'))$('teams').innerHTML='<tr><td colspan="4" class="muted">Team data could not be loaded. Use Refresh after the service recovers.</td></tr>';
-  if($('traceRows').textContent.includes('Loading traces'))loadTraces()
- }
+   $('spend').textContent=formatInr(metrics.spend_inr);
+   $('errorRate').textContent=(Number(metrics.error_rate)*100).toFixed(2)+'%';
+   $('cacheRate').textContent=(Number(metrics.cache_hit_rate)*100).toFixed(1)+'%';
+   $('traceDrops').textContent=Number(metrics.trace_queue_drops).toLocaleString();
+   renderInsightCharts(metrics);
+   setMessage('status','');
+  }catch(error){
+   setMessage('status',error.message,'error');
+   throw error;
+  }
+ })();
+ const supportingTask=(async()=>{
+  try{
+   const [providerResponse,modelResponse,teamResponse,systemResponse,abResponse]=await Promise.all([
+    fetch('/api/eval/providers'),fetch('/api/models'),api('/api/teams'),api('/api/system/status'),api(timeRangeUrl('/api/ab/metrics'))
+   ]);
+   const [providerData,modelData,teams,system,ab]=await Promise.all([
+    responseData(providerResponse),responseData(modelResponse),responseData(teamResponse),responseData(systemResponse),responseData(abResponse)
+   ]);
+   setPublicAppAccess(system.public_app_access);
+   renderProviders(providerData);renderModels(modelData);renderTeams(teams);
+   renderAbMetrics(ab);renderSystemStatus(system);
+  }catch(error){
+   if($('teams').textContent.includes('Loading teams'))$('teams').innerHTML='<tr><td colspan="4" class="muted">Team data could not be loaded. Use Refresh after the service recovers.</td></tr>';
+   if(!$('status').textContent.trim())setMessage('status','Some supporting dashboard data could not be loaded: '+error.message,'error');
+  }
+ })();
+ const optionalTasks=[
+  loadPrompts(),
+  refreshShadowReport(false),
+  loadTraces()
+ ];
+ await Promise.allSettled([metricsTask,supportingTask,...optionalTasks]);
 }
 function parseTopics(value){return value.split(',').map(topic=>topic.trim()).filter(Boolean)}
 function openTeamProvision(){
