@@ -263,9 +263,10 @@ jobs:
 
           class LiveClient:
               def __enter__(self):
+                  self.log = open("/tmp/refund-agent-uvicorn.log", "w")
                   self.process = subprocess.Popen(
                       [sys.executable, "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", "8128"],
-                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                      stdout=self.log, stderr=subprocess.STDOUT,
                   )
                   self.client = httpx.Client(base_url="http://127.0.0.1:8128", timeout=30)
                   for _ in range(40):
@@ -280,6 +281,9 @@ jobs:
                   self.client.close()
                   self.process.terminate()
                   self.process.wait(timeout=10)
+                  self.log.close()
+                  with open("/tmp/refund-agent-uvicorn.log") as log_file:
+                      print("Refund agent ASGI test server log:\\n" + log_file.read()[-8000:])
 
           with LiveClient() as client:
               first = client.post('/api/teams', json={
