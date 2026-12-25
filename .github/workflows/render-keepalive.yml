@@ -18,18 +18,17 @@ jobs:
         id: window
         if: ${{ github.event_name == 'schedule' }}
         run: |
-          python - <<'PY'
+          active="$(python - <<'PY'
           from datetime import datetime, timezone
-          import os
           cutoff = datetime.fromisoformat("2027-01-29T18:30:00+00:00")
           now = datetime.now(timezone.utc)
-          active = now < cutoff
           print(f"Keep-alive window ends at {cutoff.isoformat()}")
-          print(f"Current UTC time: {now.isoformat()}")
-          print("Keep-alive is active." if active else "35-day window ended; skipping ping.")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"active={str(active).lower()}\\n")
+          print("true" if now < cutoff else "false")
           PY
+          )"
+          active="$(printf '%s\\n' "$active" | tail -n 1)"
+          echo "active=$active" >> "$GITHUB_OUTPUT"
+          echo "Scheduled keep-alive active: $active"
 
       - name: GET the application's health endpoint
         if: ${{ github.event_name == 'workflow_dispatch' || steps.window.outputs.active == 'true' }}
