@@ -247,12 +247,19 @@ function registerAgentKey(key,teamId,label,keyId=null,isDefault=false){
  updateAgentKeyControls(id);updateTeamManagementControls();
  return record
 }
+function setAgentSendEnabled(enabled){
+ const button=$('runAgentButton'),wrap=$('agentSendHelpWrap'),hint=$('agentSendKeyHint');
+ button.disabled=!enabled;
+ button.title=enabled?'Send your message to the connected refund assistant.':'Connect a team key or generate a new key before sending.';
+ if(wrap)wrap.classList.toggle('is-enabled',Boolean(enabled));
+ if(hint)hint.textContent=enabled?'Team key connected. You can send your message.':'Connect a team key or generate a new key, then proceed.';
+}
 function connectAgentKey(recordId){
  const record=agentKeyRecords.get(String(recordId));
  if(!record)return false;
  agentApiKey=record.key;activeAgentKeyId=record.id;
  refreshOrderDataStatus();
- $('runAgentButton').disabled=false;$('runAgentButton').title='Send your message to the connected refund assistant.';$('agentMessage').title='Ask about an order. Your message will be sent using the connected team key.';
+ setAgentSendEnabled(true);$('agentMessage').title='Ask about an order. Your message will be sent using the connected team key.';
  const state=$('agentKeyState');state.classList.add('ready');
  state.querySelector('span').textContent=`Connected to ${record.label} · team #${record.teamId}. Key stays in this page session.`;
  $('agentAccessHelp').textContent='Assistant requests use this team’s routing policy, budget, and rate limits.';
@@ -261,8 +268,8 @@ function connectAgentKey(recordId){
 }
 function clearAgentKeys(){
  agentApiKey='';agentKeyRecords.clear();activeAgentKeyId='';defaultAgentKeyId='';
- $('runAgentButton').disabled=true;
- refreshOrderDataStatus();$('runAgentButton').title='Connect a team key above before sending a message.';$('agentMessage').title='Connect a team key above to enable the refund assistant.';
+ setAgentSendEnabled(false);
+ refreshOrderDataStatus();$('agentMessage').title='Connect a team key above to enable the refund assistant.';
  const state=$('agentKeyState');state.classList.remove('ready');
  state.querySelector('span').textContent='No team key linked yet.';
  $('agentAccessHelp').textContent='Connect a team key above to enable Send. Hover over Send for details.';
@@ -929,7 +936,7 @@ async function revokeTeamKey(){
    if(record.teamId===Number(selectedTeamId)&&record.keyId===Number(pendingRevocation.id)){
     agentKeyRecords.delete(id);
     if(activeAgentKeyId===id){
-     agentApiKey='';activeAgentKeyId='';$('runAgentButton').disabled=true;
+     agentApiKey='';activeAgentKeyId='';setAgentSendEnabled(false);
      const state=$('agentKeyState');state.classList.remove('ready');state.querySelector('span').textContent='Connected key was revoked.';
      $('agentAccessHelp').textContent='Connect another team key to continue using the refund assistant.'
     }
@@ -1442,7 +1449,7 @@ async function askAgent(){
   }
   renderAgentConversation();setMessage('agentStatus',error.message,'error')
  }
- finally{$('runAgentButton').disabled=!agentApiKey;$('runAgentButton').title=agentApiKey?'Send your message to the connected refund assistant.':'Connect a team key above before sending a message.'}
+ finally{setAgentSendEnabled(Boolean(agentApiKey))}
 }
 function renderAgentConversation(){
  const thread=$('agentConversation');

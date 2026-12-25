@@ -321,6 +321,14 @@ tbody tr:hover{background:var(--bg-raised)}
 .chat-composer textarea:focus{outline:0}
 .composer-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--text-muted);font-size:9px}
 .composer-footer button{padding:7px 10px}
+
+/* Disabled refund Send control explains the next step on hover and keyboard focus. */
+.agent-send-help-wrap{position:relative;display:inline-flex;align-items:center;flex:none}
+.agent-send-key-hint{position:absolute;z-index:20;right:0;bottom:calc(100% + 9px);width:max-content;max-width:min(280px,75vw);padding:9px 12px;border:1px solid var(--md-sys-color-outline-variant);border-radius:var(--shape-corner-small);background:var(--md-sys-color-inverse-surface);color:var(--md-sys-color-inverse-on-surface);font-size:12px;line-height:1.4;box-shadow:var(--md-sys-elevation-level2);opacity:0;visibility:hidden;transform:translateY(4px);transition:opacity .14s ease,transform .14s ease,visibility .14s}
+.agent-send-help-wrap:not(.is-enabled):hover .agent-send-key-hint,.agent-send-help-wrap:not(.is-enabled):focus .agent-send-key-hint,.agent-send-help-wrap:not(.is-enabled):focus-within .agent-send-key-hint{opacity:1;visibility:visible;transform:translateY(0)}
+.agent-send-help-wrap.is-enabled .agent-send-key-hint{display:none}
+.agent-send-help-wrap:focus{outline:2px solid var(--md-sys-color-primary);outline-offset:4px;border-radius:var(--shape-corner-small)}
+
 .agent-chat>.inline-status{padding:0 13px 6px}
 .execution-inspector{min-width:0;padding:0!important;overflow:hidden}
 .inspector-empty{margin:0;padding:14px;color:var(--text-muted);font-size:11px}
