@@ -24,7 +24,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     env:
       TOMATO_LOAD_DOTENV: "false"
       TOMATO_DB_PATH: /tmp/tomato-ops-smoke.sqlite3
@@ -117,3 +117,59 @@ jobs:
               assert client.get("/api/diagnostics/export").status_code == 401
               print("Operational API smoke checks passed.")
           PY
+
+      - name: Walk through dashboard routes in Chromium
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright@1.55.0
+          npx playwright install --with-deps chromium
+          python -m uvicorn app:app --host 127.0.0.1 --port 8127 > /tmp/tomato-ui.log 2>&1 &
+          echo $! > /tmp/tomato-ui.pid
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8127/healthz > /dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --show-error --fail http://127.0.0.1:8127/healthz
+          node <<'JS'
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch({ headless: true });
+            const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+            const pageErrors = [];
+            page.on('pageerror', error => pageErrors.push(error.message));
+            const base = 'http://127.0.0.1:8127';
+            for (const route of ['/', '/providers', '/traces', '/prompts', '/sandbox', '/teams', '/mcp']) {
+              await page.goto(base + route, { waitUntil: 'networkidle' });
+              await page.waitForFunction(path => {
+                const view = document.querySelector('[data-spa-view="' + path + '"]');
+                return view && !view.classList.contains('is-inactive');
+              }, route);
+            }
+            await page.goto(base + '/', { waitUntil: 'networkidle' });
+            await page.locator('#themeToggle').click();
+            await page.locator('#adminAccess').click();
+            await page.locator('#adminTokenInput').fill('ops-smoke-admin-token');
+            await page.locator('#adminLoginForm button[type="submit"]').click();
+            await page.waitForFunction(() => document.querySelector('#adminAccess').textContent.includes('sign out'));
+            await page.locator('a[data-route="/audit"]').click();
+            await page.locator('#refreshAudit').click();
+            await page.waitForFunction(() => !document.querySelector('#auditRows').textContent.includes('Loading audit'));
+            const [download] = await Promise.all([
+              page.waitForEvent('download'),
+              page.locator('#diagnosticsExport').click()
+            ]);
+            if (!download.suggestedFilename().startsWith('tomato-ai-diagnostics-')) {
+              throw new Error('Diagnostics export filename was unexpected.');
+            }
+            const mobile = await browser.newPage({ viewport: { width: 375, height: 812 } });
+            await mobile.goto(base + '/', { waitUntil: 'networkidle' });
+            await mobile.locator('#navToggle').click();
+            await mobile.waitForFunction(() => document.querySelector('#sidebar').classList.contains('open'));
+            await mobile.locator('a[data-route="/providers"]').click();
+            await mobile.waitForFunction(() => location.pathname === '/providers');
+            if (pageErrors.length) throw new Error('Browser page errors: ' + pageErrors.join('; '));
+            console.log('Chromium dashboard walkthrough passed: routes, theme, admin audit, diagnostics download, and mobile navigation.');
+            await browser.close();
+          })().catch(error => { console.error(error); process.exit(1); });
+          JS
+          kill "$(cat /tmp/tomato-ui.pid)" || true
