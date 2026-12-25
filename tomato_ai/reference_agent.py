@@ -16,6 +16,12 @@ def extract_order_id(message: str):
     match = re.search(r"\bT\d{4,}\b", message, re.IGNORECASE)
     if match:
         return match.group(0)
+    match = re.search(r"\bORD(?:[-_][A-Z0-9-]{3,}|\d{3,})\b", message, re.IGNORECASE)
+    if match:
+        return match.group(0)
+    standalone = message.strip()
+    if re.fullmatch(r"(?:\d{4,}|ORD[-_][A-Z0-9-]{3,})", standalone, re.IGNORECASE):
+        return standalone
     match = re.search(r"\b(?:order|shipment|refund)\s*(?:id|number|no\.?|#)\s*[:#-]?\s*([A-Z0-9-]{3,})\b", message, re.IGNORECASE)
     if match:
         return match.group(1)
@@ -122,14 +128,14 @@ def _local_refund_answer(message: str, team_id: int):
     """Serve order/refund intents from verified team data without requiring an LLM."""
     lowered = message.lower()
     refund_intent = any(word in lowered for word in ("refund", "return", "money back", "reimbursement"))
-    order_intent = refund_intent or any(
+    order_id = extract_order_id(message)
+    order_intent = order_id is not None or refund_intent or any(
         phrase in lowered
         for phrase in ("order", "shipment", "tracking", "delivery", "where is my")
     )
     if not order_intent:
         return None
 
-    order_id = extract_order_id(message)
     if not order_id:
         if refund_intent:
             return (
