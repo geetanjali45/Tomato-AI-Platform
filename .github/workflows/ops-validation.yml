@@ -480,7 +480,7 @@ jobs:
             }
             await page.goto(base + '/prompts', { waitUntil: 'networkidle' });
             const autoDatasetName = await page.locator('#evalDatasetName').inputValue();
-            if (!/^eval-\\d{8}-\\d{6}$/.test(autoDatasetName)) {
+            if (!/^eval-\d{8}-\d{6}$/.test(autoDatasetName)) {
               throw new Error('Evaluation dataset name should be prefilled with a unique default.');
             }
             await page.locator('#newPromptButton').click();
