@@ -219,7 +219,7 @@ function connectAgentKey(recordId){
  const record=agentKeyRecords.get(String(recordId));
  if(!record)return false;
  agentApiKey=record.key;activeAgentKeyId=record.id;
- $('runAgentButton').disabled=false;
+ $('runAgentButton').disabled=false;$('runAgentButton').title='Send your message to the connected refund assistant.';$('agentMessage').title='Ask about an order. Your message will be sent using the connected team key.';
  const state=$('agentKeyState');state.classList.add('ready');
  state.querySelector('span').textContent=`Connected to ${record.label} · team #${record.teamId}. Key stays in this page session.`;
  $('agentAccessHelp').textContent='Assistant requests use this team’s routing policy, budget, and rate limits.';
@@ -228,10 +228,10 @@ function connectAgentKey(recordId){
 }
 function clearAgentKeys(){
  agentApiKey='';agentKeyRecords.clear();activeAgentKeyId='';defaultAgentKeyId='';
- $('runAgentButton').disabled=true;
+ $('runAgentButton').disabled=true;$('runAgentButton').title='Connect a team key above before sending a message.';$('agentMessage').title='Connect a team key above to enable the refund assistant.';
  const state=$('agentKeyState');state.classList.remove('ready');
  state.querySelector('span').textContent='No team key linked yet.';
- $('agentAccessHelp').textContent='Connect a team key to enable the refund assistant.';
+ $('agentAccessHelp').textContent='Connect a team key above to enable Send. Hover over Send for details.';
  updateAgentKeyControls()
 }
 function setPublicAppAccess(enabled){
@@ -240,7 +240,7 @@ function setPublicAppAccess(enabled){
  document.body.classList.toggle('public-demo',publicAppAccess);
  document.body.classList.toggle('admin-authenticated',Boolean(adminToken));
  $('adminAccess').textContent=adminToken?'Admin sign out':'Admin sign in';
- $('adminAccess').classList.remove('hidden');
+ $('adminAccess').classList.toggle('hidden',publicAppAccess);
   document.querySelectorAll('[data-public-or-admin]').forEach(item=>item.classList.toggle('hidden',!(publicAppAccess||adminToken)));
  document.querySelectorAll('[data-admin-only]').forEach(item=>item.classList.toggle('hidden',!adminToken));
  const hasMcpAccess=publicAppAccess||Boolean(adminToken);
@@ -1196,7 +1196,8 @@ async function askAgent(){
  $('agentMessage').value='';
  try{
   $('runAgentButton').disabled=true;setMessage('agentStatus','Resolving through the Tomato gateway…');
-  const pending=document.createElement('div');pending.className='chat-message assistant-message pending-message';pending.innerHTML='<span class="chat-avatar">T</span><div class="chat-bubble"><span class="typing-indicator"><i></i><i></i><i></i></span><span>Checking order context…</span></div>';
+  const pending=document.createElement('div');pending.className='chat-message assistant-message pending-message';pending.innerHTML='<span class="chat-avatar">T</span><div class="chat-bubble"><span class="typing-indicator"><i></i><i></i><i></i></span><span class="pending-copy">Checking order details… this can take a few seconds.</span></div>';
+  const progressTimer=setTimeout(()=>{const copy=pending.querySelector('.pending-copy');if(copy)copy.textContent='Still working… waiting for the connected tools and model.'},2800);
   $('agentConversation').append(pending);$('agentConversation').scrollTop=$('agentConversation').scrollHeight;
   const history=agentConversation.slice(0,-1).slice(-20);
   const response=await fetch('/api/refund-agent/stream',{method:'POST',credentials:'same-origin',headers:{Authorization:'Bearer '+agentApiKey,'Content-Type':'application/json'},body:JSON.stringify({message,history,model:$('agentModel').value})});
@@ -1213,7 +1214,7 @@ async function askAgent(){
     const value=document.createElement('strong');value.textContent=`${event.name} · ${event.result?.status||event.result?.error||'completed'}`;
     row.append(label,value);$('agentInspector').append(row);
     const pendingMessage=$('agentConversation').querySelector('.pending-message .chat-bubble');
-    if(pendingMessage)pendingMessage.textContent=`Checked ${event.result?.item||'order record'}…`;
+    if(pendingMessage){pendingMessage.querySelector('.pending-copy')?.replaceChildren(document.createTextNode(`Checked ${event.result?.item||'order record'}. Preparing your answer…`));}
     return
    }
    if(event.type==='delta'){
@@ -1243,14 +1244,14 @@ async function askAgent(){
    const payload=buffer.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trim()).join('\n');
    if(payload)handleEvent(payload)
   }
-  pending.remove();
+  clearTimeout(progressTimer);pending.remove();
   if(!assistantStarted)agentConversation.push({role:'assistant',content:'The assistant returned no text.'});
   if(!streamFinished)throw new Error('The assistant stream ended before completion.');
   renderAgentConversation();renderAgentBadges(metadata);
   setMessage('agentStatus','Response streamed through the gateway.','ok');
   await refresh();renderAgentInspector(metadata)
  }catch(error){
-  const pending=$('agentConversation').querySelector('.pending-message');if(pending)pending.remove();
+  clearTimeout(progressTimer);const pending=$('agentConversation').querySelector('.pending-message');if(pending)pending.remove();
   if(agentConversation[agentConversation.length-1]?.role==='user'){
    agentConversation.push({role:'assistant',content:`I couldn’t complete that request: ${error.message}`})
   }else if(agentConversation[agentConversation.length-1]?.role==='assistant'&&!agentConversation[agentConversation.length-1].content){
@@ -1258,7 +1259,7 @@ async function askAgent(){
   }
   renderAgentConversation();setMessage('agentStatus',error.message,'error')
  }
- finally{$('runAgentButton').disabled=!agentApiKey}
+ finally{$('runAgentButton').disabled=!agentApiKey;$('runAgentButton').title=agentApiKey?'Send your message to the connected refund assistant.':'Connect a team key above before sending a message.'}
 }
 function renderAgentConversation(){
  const thread=$('agentConversation');
