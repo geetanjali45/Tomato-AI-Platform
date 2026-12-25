@@ -2,7 +2,7 @@ import asyncio
 import json
 import secrets
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -353,6 +353,7 @@ def list_audit_events(
 @router.get("/api/diagnostics/export")
 def export_diagnostics(_: bool = Depends(require_admin)):
     now = datetime.now(timezone.utc)
+    start = (now - timedelta(hours=24)).isoformat()
     with db() as c:
         metrics_row = c.execute(
             """SELECT COUNT(*) AS requests,
