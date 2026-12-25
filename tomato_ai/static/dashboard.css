@@ -1553,7 +1553,7 @@ main#appMain{scroll-behavior:auto}
 
 /* Shared page header: descriptions live beside the route title, not in page bodies. */
 .top{display:flex;align-items:center;gap:20px;min-width:0}
-.top-title{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px;line-height:1.25}
+.top-title{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px;line-height:1.25};align-items:flex-start;text-align:left
 .top-title strong{display:block;min-width:0}
 .top-description{display:block;max-width:760px;color:var(--text-muted);font-size:12px;line-height:1.4;letter-spacing:0;white-space:normal;overflow-wrap:anywhere}
 .top-actions{flex:0 0 auto;min-width:max-content;align-self:center;display:flex;align-items:center;gap:18px;flex-wrap:nowrap}
