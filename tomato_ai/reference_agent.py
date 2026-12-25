@@ -16,6 +16,12 @@ def extract_order_id(message: str):
     match = re.search(r"\bT\d{4,}\b", message, re.IGNORECASE)
     if match:
         return match.group(0)
+    match = re.search(r"\bORD(?:[-_][A-Z0-9-]{3,}|\d{3,})\b", message, re.IGNORECASE)
+    if match:
+        return match.group(0)
+    standalone = message.strip()
+    if re.fullmatch(r"(?:\d{4,}|ORD[-_][A-Z0-9-]{3,})", standalone, re.IGNORECASE):
+        return standalone
     match = re.search(r"\b(?:order|shipment|refund)\s*(?:id|number|no\.?|#)\s*[:#-]?\s*([A-Z0-9-]{3,})\b", message, re.IGNORECASE)
     if match:
         return match.group(1)
@@ -99,10 +105,90 @@ async def _agent_input(request: Request):
 def _sse(value):
     return "data: " + json.dumps(value, ensure_ascii=False) + "\n\n"
 
+def _gateway_error_message(response):
+    try:
+        error = (response.json() or {}).get("error") or {}
+        code = error.get("code")
+    except (ValueError, TypeError, AttributeError):
+        code = None
+    if code == "provider_unavailable":
+        return (
+            "AI chat is not configured: no upstream model provider is connected to this deployment. "
+            "An administrator needs to connect OpenRouter or another provider. "
+            "Order status checks can still use your team’s private order records."
+        )
+    if response.status_code == 429:
+        return "The selected provider rate-limited this request. Retry Auto after a short pause."
+    if response.status_code >= 500:
+        return "The AI provider network is unavailable right now. Order status checks remain available."
+    return f"The gateway rejected the request (HTTP {response.status_code})."
+
+
+def _local_refund_answer(message: str, team_id: int):
+    """Serve order/refund intents from verified team data without requiring an LLM."""
+    lowered = message.lower()
+    refund_intent = any(word in lowered for word in ("refund", "return", "money back", "reimbursement"))
+    order_id = extract_order_id(message)
+    order_intent = order_id is not None or refund_intent or any(
+        phrase in lowered
+        for phrase in ("order", "shipment", "tracking", "delivery", "where is my")
+    )
+    if not order_intent:
+        return None
+
+    if not order_id:
+        if refund_intent:
+            return (
+                "I can help check the order and its recorded status. Please share your order ID. "
+                "I can’t submit or approve a refund from this assistant, and I won’t claim one has been issued."
+            )
+        return "Please share your order ID and I’ll check it against your team’s private order records."
+
+    result = lookup_order(order_id, team_id)
+    if result.get("error") == "order_not_found":
+        return (
+            f"I couldn’t find order {order_id} in this team’s imported order records. "
+            "Please check the ID or ask your team administrator to import the order."
+        )
+    if result.get("error"):
+        return result.get("message", "I couldn’t look up that order.")
+
+    amount = result.get("amount")
+    amount_text = (
+        f"{amount} {result.get('currency', 'INR')}"
+        if amount is not None else "not recorded"
+    )
+    answer = (
+        f"Order {result['order_id']} ({result['item']}) is currently marked "
+        f"“{result['status']}”. Amount: {amount_text}."
+    )
+    if result.get("last_updated"):
+        answer += f" Last updated: {result['last_updated']}."
+    if refund_intent:
+        answer += (
+            " I can confirm the recorded order details, but this assistant cannot submit or approve "
+            "a refund. Please contact the store’s support team for the refund decision."
+        )
+    return answer
+
+
+def _local_refund_response(answer: str):
+    return {
+        "answer": answer,
+        "tool_calls": ["lookup_order"] if answer.startswith("Order ") else [],
+        "trace_ids": [],
+        "provider": "team-orders-db",
+        "model": "local-order-lookup",
+    }
+
+
 
 @router.post("/api/refund-agent")
 async def refund_agent(request: Request):
     message, model, authorization, messages, team_id = await _agent_input(request)
+    local_answer = _local_refund_answer(message, team_id)
+    if local_answer is not None:
+        return _local_refund_response(local_answer)
     order_id = extract_order_id(message)
     tool_names = []
     trace_ids = []
@@ -123,14 +209,11 @@ async def refund_agent(request: Request):
                 return JSONResponse({"error": {"message": "The gateway could not reach a model provider.", "code": "gateway_connection_error"}}, status_code=502)
             if response.status_code >= 400:
                 status = response.status_code
-                message_text = (
-                    "The selected provider rate-limited this request. Retry Auto after a short pause."
-                    if status == 429 else
-                    "The model gateway is temporarily unavailable. Retry in a moment."
-                    if status >= 500 else
-                    f"The gateway rejected the request (HTTP {status})."
+                message_text = _gateway_error_message(response)
+                return JSONResponse(
+                    {"error": {"message": message_text, "code": "gateway_request_failed"}},
+                    status_code=502 if status >= 500 else status,
                 )
-                return JSONResponse({"error": {"message": message_text, "code": "gateway_request_failed"}}, status_code=502 if status >= 500 else status)
             trace_id = response.headers.get("x-request-id")
             if trace_id and trace_id not in trace_ids:
                 trace_ids.append(trace_id)
@@ -177,9 +260,21 @@ async def refund_agent(request: Request):
 @router.post("/api/refund-agent/stream")
 async def refund_agent_stream(request: Request):
     message, model, authorization, messages, team_id = await _agent_input(request)
-    order_id = extract_order_id(message)
+    local_answer = _local_refund_answer(message, team_id)
 
     async def events():
+        if local_answer is not None:
+            yield _sse({"type": "meta", "trace_ids": [], "provider": "team-orders-db", "model": "local-order-lookup"})
+            yield _sse({"type": "delta", "content": local_answer})
+            yield _sse({
+                "type": "done",
+                "tool_calls": ["lookup_order"] if local_answer.startswith("Order ") else [],
+                "trace_ids": [],
+                "provider": "team-orders-db",
+                "model": "local-order-lookup",
+            })
+            return
+        order_id = extract_order_id(message)
         tool_names = []
         trace_ids = []
         async with httpx.AsyncClient(timeout=90) as client:
@@ -198,13 +293,7 @@ async def refund_agent_stream(request: Request):
                     ) as response:
                         if response.status_code >= 400:
                             status = response.status_code
-                            message_text = (
-                                "The selected provider rate-limited this request. Retry Auto after a short pause."
-                                if status == 429 else
-                                "The model gateway is temporarily unavailable. Retry in a moment."
-                                if status >= 500 else
-                                f"The gateway rejected the request (HTTP {status})."
-                            )
+                            message_text = _gateway_error_message(response)
                             yield _sse({"type": "error", "message": message_text, "status": status})
                             return
                         trace_id = response.headers.get("x-request-id")
