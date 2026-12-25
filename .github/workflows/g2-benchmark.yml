@@ -22,10 +22,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: refs/heads/test/g2-stream-benchmark
-          fetch-depth: 0
+      # This repository uses SHA-256 Git objects, which the runner's SHA-1
+      # Git client cannot fetch. Download the source archive via the REST API.
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_REF" \
+            --output /tmp/tomato-source.tar.gz
+          tar -xzf /tmp/tomato-source.tar.gz --strip-components=1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
