@@ -537,10 +537,10 @@ function renderMcpResult(name,data){
   $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p><div class="mcp-summary-grid">${cards.map(([label,value])=>`<div class="mcp-summary-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div><div class="mcp-rate-meter" role="progressbar" aria-label="Semantic cache hit rate" aria-valuenow="${boundedRate.toFixed(1)}" aria-valuemin="0" aria-valuemax="100"><span>Cache hit rate</span><i style="width:${boundedRate}%"></i></div>`
  }else if(name==='tomato_provider_usage'){
   const providers=Array.isArray(data.providers)?data.providers:[];
-  const rejected=providers.filter(item=>item.stage==='before_provider_selection').reduce((sum,item)=>sum+Number(item.requests||0),0);
+  const rejected=providers.filter(item=>item.stage==='Before provider selection').reduce((sum,item)=>sum+Number(item.requests||0),0);
   const routed=providers.filter(item=>item.stage==='provider_request');
   answer=(routed.length?`${mcpNumber(routed.length)} provider/model route groups recorded activity.`:'No provider calls were recorded.')+(rejected?` ${mcpNumber(rejected)} requests were rejected before provider selection.`:'');
-  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p>${renderMcpTable(['Provider','Stage','Model / requested route','Requests','Errors','Tokens','Spend','Avg. latency'],providers.map(item=>[item.provider,item.stage==='before_provider_selection'?'Rejected before provider selection':'Provider request',item.model||item.requested_route||'—',mcpNumber(item.requests),mcpNumber(item.errors),mcpNumber(item.tokens),`₹${mcpNumber(item.spend_inr,8)}`,`${mcpNumber(item.avg_latency_ms,1)} ms`]))}`
+  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p>${renderMcpTable(['Provider','Stage','Model / requested route','Requests','Errors','Tokens','Spend','Avg. latency'],providers.map(item=>[item.provider,item.stage==='Before provider selection'?'Rejected before provider selection':'Provider request',item.model||item.requested_route||'—',mcpNumber(item.requests),mcpNumber(item.errors),mcpNumber(item.tokens),`₹${mcpNumber(item.spend_inr,8)}`,`${mcpNumber(item.avg_latency_ms,1)} ms`]))}`
  }else if(name==='tomato_error_summary'){
   const providers=Array.isArray(data.providers)?data.providers:[];
   const errors=Number(data.errors)||0,requests=Number(data.requests)||0,rate=(Number(data.error_rate)||0)*100;
