@@ -7,49 +7,45 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from .security import get_team_key
+from .storage import db
+
 router = APIRouter()
 
-ORDER_API_BASE_URL = os.getenv("TOMATO_ORDER_API_BASE_URL", "").strip().rstrip("/")
-ORDER_API_TOKEN = os.getenv("TOMATO_ORDER_API_TOKEN", "").strip()
-ORDER_API_TIMEOUT = max(2.0, min(float(os.getenv("TOMATO_ORDER_API_TIMEOUT_SECONDS", "8")), 20.0))
+def extract_order_id(message: str):
+    match = re.search(r"\bT\d{4,}\b", message, re.IGNORECASE)
+    if match:
+        return match.group(0)
+    match = re.search(r"\b(?:order|shipment|refund)\s*(?:id|number|no\.?|#)\s*[:#-]?\s*([A-Z0-9-]{3,})\b", message, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    match = re.search(r"\b(?:order|shipment|refund)\s+(\d{3,})\b", message, re.IGNORECASE)
+    return match.group(1) if match else None
 
 
-async def lookup_order(order_id: str) -> dict:
-    if not ORDER_API_BASE_URL:
-        return {"error": "order_integration_not_configured", "message": "The order system is not connected. Configure TOMATO_ORDER_API_BASE_URL in the deployment environment."}
-    if not ORDER_API_BASE_URL.startswith("https://") and not ORDER_API_BASE_URL.startswith("http://127.0.0.1"):
-        return {"error": "order_integration_invalid", "message": "The configured order service must use HTTPS."}
-    headers = {"Accept": "application/json"}
-    if ORDER_API_TOKEN:
-        headers["Authorization"] = "Bearer " + ORDER_API_TOKEN
-    try:
-        async with httpx.AsyncClient(timeout=ORDER_API_TIMEOUT, follow_redirects=False) as client:
-            response = await client.get(ORDER_API_BASE_URL + "/orders/" + quote(order_id, safe=""), headers=headers)
-        if response.status_code == 404:
-            return {"error": "order_not_found", "message": "No matching order was found."}
-        response.raise_for_status()
-        payload = response.json()
-        order = payload.get("order", payload) if isinstance(payload, dict) else {}
-        if not isinstance(order, dict):
-            return {"error": "order_response_invalid", "message": "The order service returned an unsupported response."}
-        return {
-            "order_id": str(order.get("order_id") or order.get("id") or order_id),
-            "item": str(order.get("item") or order.get("product_name") or order.get("title") or "Order item"),
-            "status": str(order.get("status") or order.get("fulfillment_status") or "status unavailable"),
-            "amount": order.get("amount") if order.get("amount") is not None else order.get("total_price"),
-            "currency": str(order.get("currency") or "INR"),
-        }
-    except httpx.TimeoutException:
-        return {"error": "order_service_timeout", "message": "The connected order service did not respond in time."}
-    except (httpx.HTTPError, ValueError):
-        return {"error": "order_service_unavailable", "message": "The connected order service is temporarily unavailable."}
-
+def lookup_order(order_id: str, team_id: int) -> dict:
+    order_id = str(order_id or "").strip()
+    if not order_id:
+        return {"error": "order_id_required", "message": "Provide an order ID."}
+    with db() as connection:
+        row = connection.execute(
+            """SELECT order_id,item,status,amount,currency,updated_at
+               FROM orders WHERE team_id=? AND lower(order_id)=lower(?)""",
+            (int(team_id), order_id),
+        ).fetchone()
+    if not row:
+        return {"error": "order_not_found", "message": "No matching order was found in this team’s imported order records."}
+    return {
+        "order_id": str(row["order_id"]), "item": str(row["item"]),
+        "status": str(row["status"]), "amount": row["amount"],
+        "currency": str(row["currency"] or "INR"), "last_updated": row["updated_at"],
+    }
 
 REFUND_TOOLS = [{
     "type": "function",
     "function": {
         "name": "lookup_order",
-        "description": "Look up order status and amount in configured live order-management service.",
+        "description": "Look up order status and amount in the authenticated team’s private imported orders database.",
         "parameters": {
             "type": "object", "properties": {"order_id": {"type": "string"}},
             "required": ["order_id"], "additionalProperties": False,
@@ -89,15 +85,15 @@ async def _agent_input(request: Request):
     authorization = request.headers.get("authorization")
     if not authorization:
         raise HTTPException(status_code=401, detail="Provide a team API key in the Authorization header.")
+    team = get_team_key(authorization)
     messages = [
-        {"role": "system", "content": "Resolve customer refund questions. Use lookup_order for all order facts. "
-         "When an order ID is provided, look it up before answering. If the order system is not configured or is unavailable, say so and never invent order information. "
-         "Use the currency returned by the order service. Never invent order details. "
-         "Never claim a refund has been issued unless the connected system confirms it. Do not request or repeat personal data."},
+        {"role": "system", "content": "Resolve customer refund questions using only verified records in the authenticated team’s private orders database. "
+         "When an order ID is provided, call lookup_order before answering. If no matching record exists, say so and ask the customer to verify the ID. "
+         "Use only the item, status, amount, and currency returned by lookup_order. Never invent order details or claim a refund has been issued. Do not request or repeat personal data."},
         *conversation,
         {"role": "user", "content": message},
     ]
-    return message, model, authorization, messages
+    return message, model, authorization, messages, int(team["id"])
 
 
 def _sse(value):
