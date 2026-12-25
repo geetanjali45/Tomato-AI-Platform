@@ -27,6 +27,7 @@ function updateTeamManagementControls(){
 }
 
 let configuredProviders=[];
+let evaluationModelCatalog=[];
 let providerHealthChecked=false;
 let teamsData=[];
 let publicAppAccess=publicAppAccessConfigured;
@@ -130,7 +131,7 @@ function renderEvalProviderOptions(){
   const input=document.createElement('input');input.type='checkbox';input.value=provider;input.checked=initialized?selected.has(provider):(selected.size?selected.has(provider):index<2);
   const copy=document.createElement('span');copy.className='eval-provider-copy';
   const name=document.createElement('strong');name.textContent=provider;
-  const meta=document.createElement('small');meta.textContent='Configured';
+  const meta=document.createElement('small');const defaultModel=evaluationModelCatalog.find(item=>item.provider===provider&&item.default)?.id;meta.textContent=defaultModel?'Default model · '+defaultModel:'Configured default model';
   copy.append(name,meta);label.append(input,copy);label.classList.toggle('is-selected',input.checked);container.append(label);
   input.addEventListener('change',()=>{
    label.classList.toggle('is-selected',input.checked);
@@ -339,6 +340,7 @@ function syncAbTrafficControl(providerId,percentId,hintId){
  $(hintId).textContent=enabled?'Percentage of requests routed to this candidate.':'Choose an A/B candidate to set traffic allocation.'
 }
 function renderModels(data){
+ evaluationModelCatalog=Array.isArray(data.models)?data.models:[];renderEvalProviderOptions();
  const select=$('agentModel'),selected=select.value||'auto';
  const models=Array.isArray(data.models)?data.models:[];
  select.innerHTML='<option value="auto">Auto · team routing policy</option>'+models.map(model=>`<option value="${escapeHtml(model.id)}">${escapeHtml(model.id)} · ${escapeHtml(model.provider)}${model.default?' · default':''}</option>`).join('');
