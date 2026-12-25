@@ -1344,21 +1344,29 @@ main#appMain{scroll-behavior:auto}
 @media(max-width:800px){.prompt-setup-grid{grid-template-columns:1fr}.evaluation-intro{align-items:flex-start;flex-direction:column}.evaluation-method-note{width:100%}}
 @media(max-width:560px){.prompt-workspace-tabs{width:100%}.workspace-tab{flex:1;padding:8px 10px}.prompt-selector-row{align-items:stretch;flex-direction:column}.prompt-registry-controls{min-width:0;align-items:stretch;flex-direction:column}.prompt-selector-row>.table-note{max-width:none;text-align:left}.prompt-compare-controls,.prompt-diff-grid,.eval-preview-grid,.evaluation-config-grid{grid-template-columns:1fr}.evaluation-provider-field,.evaluation-config-grid .dataset-options{grid-column:auto}.evaluation-run-bar{align-items:stretch;flex-direction:column}.evaluation-run-bar .button-row{width:100%}.evaluation-run-bar button{flex:1}}
 
-/* Prompt Studio — Material 3 role-based tokens and component system */
+/* Prompt Studio inherits Tomato's application-wide theme tokens.
+   Keep Material component roles semantic without introducing a separate palette. */
 #prompts-section{
- --m3-primary:#c4b5fd;--m3-on-primary:#24124b;--m3-primary-container:#4b347b;--m3-on-primary-container:#eadfff;
- --m3-secondary:#b8c9e8;--m3-on-secondary:#1d304b;--m3-secondary-container:#344966;--m3-on-secondary-container:#d8e5ff;
- --m3-surface:#121319;--m3-surface-low:#191a21;--m3-surface-container:#20212a;--m3-surface-high:#292a34;
- --m3-on-surface:#f1eff7;--m3-on-surface-variant:#c4c0d0;--m3-outline:#8d899a;--m3-outline-variant:#454452;
- --m3-error:#ffb4ab;--m3-success:#a7dcb9;--m3-shape:16px;--m3-shape-small:12px;
+ --m3-primary:var(--md-sys-color-primary);
+ --m3-on-primary:var(--md-sys-color-on-primary);
+ --m3-primary-container:var(--md-sys-color-primary-container);
+ --m3-on-primary-container:var(--md-sys-color-on-primary-container);
+ --m3-secondary:var(--md-sys-color-secondary);
+ --m3-on-secondary:var(--md-sys-color-on-secondary);
+ --m3-secondary-container:var(--md-sys-color-secondary-container);
+ --m3-on-secondary-container:var(--md-sys-color-on-secondary-container);
+ --m3-surface:var(--md-sys-color-surface-container-low);
+ --m3-surface-low:var(--md-sys-color-background);
+ --m3-surface-container:var(--md-sys-color-surface-container);
+ --m3-surface-high:var(--md-sys-color-surface-container-high);
+ --m3-on-surface:var(--md-sys-color-on-surface);
+ --m3-on-surface-variant:var(--md-sys-color-on-surface-variant);
+ --m3-outline:var(--md-sys-color-outline);
+ --m3-outline-variant:var(--md-sys-color-outline-variant);
+ --m3-error:var(--md-sys-color-error);
+ --m3-success:var(--md-sys-color-success);
+ --m3-shape:16px;--m3-shape-small:12px;
  color:var(--m3-on-surface);font-size:14px;line-height:1.5;
-}
-html[data-theme="light"] #prompts-section{
- --m3-primary:#5d3b91;--m3-on-primary:#fff;--m3-primary-container:#eadcff;--m3-on-primary-container:#241044;
- --m3-secondary:#465d7a;--m3-on-secondary:#fff;--m3-secondary-container:#d8e5ff;--m3-on-secondary-container:#1d304b;
- --m3-surface:#fff;--m3-surface-low:#f7f5fa;--m3-surface-container:#f0edf5;--m3-surface-high:#e9e5ef;
- --m3-on-surface:#1b1a21;--m3-on-surface-variant:#494653;--m3-outline:#797583;--m3-outline-variant:#cac5d3;
- --m3-error:#ba1a1a;--m3-success:#176b3b;
 }
 #prompts-section .prompt-studio-header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin:0 0 24px;padding:4px 2px}
 #prompts-section .prompt-studio-header h2{margin:5px 0 7px;font-size:clamp(26px,3vw,34px);font-weight:650;letter-spacing:-.035em}
@@ -1489,29 +1497,56 @@ html[data-theme="light"] #prompts-section{
 #prompts-section .prompt-step,#prompts-section .prompt-stage-card,#prompts-section .eval-provider-option,#prompts-section button{transition:background-color var(--m3-motion-standard) cubic-bezier(.2,0,0,1),border-color var(--m3-motion-standard) cubic-bezier(.2,0,0,1),color var(--m3-motion-standard) cubic-bezier(.2,0,0,1)}
 @media(prefers-reduced-motion:reduce){#prompts-section *,#prompts-section *:before,#prompts-section *:after{scroll-behavior:auto!important;transition-duration:0.01ms!important;animation-duration:0.01ms!important;animation-iteration-count:1!important}}
 
-/* Canonical Material 3 system token names (Tomato brand-derived dark/light schemes). */
-#prompts-section{
- --md-sys-color-primary:#c4b5fd;--md-sys-color-on-primary:#24124b;--md-sys-color-primary-container:#4b347b;--md-sys-color-on-primary-container:#eadfff;
- --md-sys-color-secondary:#b8c9e8;--md-sys-color-on-secondary:#1d304b;--md-sys-color-secondary-container:#344966;--md-sys-color-on-secondary-container:#d8e5ff;
- --md-sys-color-surface:#121319;--md-sys-color-surface-container-low:#191a21;--md-sys-color-surface-container:#20212a;--md-sys-color-surface-container-high:#292a34;
- --md-sys-color-on-surface:#f1eff7;--md-sys-color-on-surface-variant:#c4c0d0;--md-sys-color-outline:#8d899a;--md-sys-color-outline-variant:#454452;--md-sys-color-error:#ffb4ab;
- --md-sys-typescale-body-large-size:16px;--md-sys-typescale-body-medium-size:14px;--md-sys-typescale-label-medium-size:12px;
- --md-sys-shape-corner-full:9999px;--md-sys-shape-corner-medium:16px;--md-sys-shape-corner-small:12px;
- --md-sys-motion-duration-short4:150ms;--md-sys-motion-duration-medium2:220ms;
- --m3-primary:var(--md-sys-color-primary);--m3-on-primary:var(--md-sys-color-on-primary);--m3-primary-container:var(--md-sys-color-primary-container);--m3-on-primary-container:var(--md-sys-color-on-primary-container);
- --m3-secondary:var(--md-sys-color-secondary);--m3-on-secondary:var(--md-sys-color-on-secondary);--m3-secondary-container:var(--md-sys-color-secondary-container);--m3-on-secondary-container:var(--md-sys-color-on-secondary-container);
- --m3-surface:var(--md-sys-color-surface);--m3-surface-low:var(--md-sys-color-surface-container-low);--m3-surface-container:var(--md-sys-color-surface-container);--m3-surface-high:var(--md-sys-color-surface-container-high);
- --m3-on-surface:var(--md-sys-color-on-surface);--m3-on-surface-variant:var(--md-sys-color-on-surface-variant);--m3-outline:var(--md-sys-color-outline);--m3-outline-variant:var(--md-sys-color-outline-variant);--m3-error:var(--md-sys-color-error);
- --m3-shape:var(--md-sys-shape-corner-medium);--m3-shape-small:var(--md-sys-shape-corner-small);
- --m3-motion-short:var(--md-sys-motion-duration-short4);--m3-motion-standard:var(--md-sys-motion-duration-medium2);
-}
-html[data-theme="light"] #prompts-section{
- --md-sys-color-primary:#5d3b91;--md-sys-color-on-primary:#fff;--md-sys-color-primary-container:#eadcff;--md-sys-color-on-primary-container:#241044;
- --md-sys-color-secondary:#465d7a;--md-sys-color-on-secondary:#fff;--md-sys-color-secondary-container:#d8e5ff;--md-sys-color-on-secondary-container:#1d304b;
- --md-sys-color-surface:#fff;--md-sys-color-surface-container-low:#f7f5fa;--md-sys-color-surface-container:#f0edf5;--md-sys-color-surface-container-high:#e9e5ef;
- --md-sys-color-on-surface:#1b1a21;--md-sys-color-on-surface-variant:#494653;--md-sys-color-outline:#797583;--md-sys-color-outline-variant:#cac5d3;--md-sys-color-error:#ba1a1a;
-}
+/* Canonical Material roles are inherited from Tomato's shared theme above. */
 #prompts-section .prompt-stepper{border-radius:var(--md-sys-shape-corner-medium)}
 #prompts-section .prompt-step{border-radius:var(--md-sys-shape-corner-small)}
 #prompts-section .prompt-select-card,#prompts-section .prompt-stage-card{border-radius:var(--md-sys-shape-corner-medium)}
 #prompts-section .prompt-stage-card button,#prompts-section .prompt-select-card button{border-radius:var(--md-sys-shape-corner-full)}
+
+/* Step 4: compact, aligned evaluation setup and readable provider choices. */
+#prompts-section .eval-setup-grid{align-items:start;gap:14px 18px}
+#prompts-section .eval-field-block{display:flex;flex-direction:column;min-width:0}
+#prompts-section .eval-field-block>label{display:flex;flex-direction:column;gap:4px}
+#prompts-section .eval-field-block select{margin:3px 0 0;min-height:42px}
+#prompts-section .eval-provider-block{
+ display:grid;grid-template-columns:minmax(0,1fr);gap:12px;
+ padding:16px 18px;background:var(--m3-surface-container);
+ border:1px solid var(--m3-outline-variant);border-radius:14px
+}
+#prompts-section .eval-field-label{align-items:center;margin:0;font-size:13px}
+#prompts-section .eval-field-label span{
+ flex:0 0 auto;padding:4px 9px;border:1px solid var(--m3-outline-variant);
+ border-radius:999px;background:var(--m3-surface);color:var(--m3-on-surface-variant);
+ font-size:11px;line-height:1.3
+}
+#prompts-section .eval-provider-choices{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px
+}
+#prompts-section .eval-provider-option{
+ display:flex;align-items:center;gap:11px;min-width:0;min-height:66px;width:100%;
+ padding:11px 13px;border:1px solid var(--m3-outline-variant);border-radius:11px;
+ background:var(--m3-surface);color:var(--m3-on-surface);cursor:pointer
+}
+#prompts-section .eval-provider-option.is-selected{
+ border-color:var(--m3-primary);background:color-mix(in srgb,var(--m3-primary-container) 62%,var(--m3-surface));
+ color:var(--m3-on-surface)
+}
+#prompts-section .eval-provider-option input{flex:0 0 18px;width:18px;height:18px;margin:0;accent-color:var(--m3-primary)}
+#prompts-section .eval-provider-copy{display:grid;gap:3px;min-width:0;line-height:1.35}
+#prompts-section .eval-provider-copy strong{font-size:13px;font-weight:650;text-transform:capitalize}
+#prompts-section .eval-provider-copy small{
+ display:block;min-width:0;color:var(--m3-on-surface-variant);font-size:11px;
+ line-height:1.4;overflow-wrap:anywhere
+}
+#prompts-section .eval-provider-block>.field-hint{margin:0;max-width:760px;line-height:1.5}
+#prompts-section .dataset-options{margin:0}
+#prompts-section .eval-cases-section{margin-top:20px;padding-top:18px}
+#prompts-section .eval-prompt-previews{margin-top:18px}
+#prompts-section .evaluation-run-bar{margin-top:18px}
+@media(max-width:650px){
+ #prompts-section .eval-provider-block{padding:14px;gap:10px}
+ #prompts-section .eval-provider-choices{grid-template-columns:1fr}
+ #prompts-section .eval-provider-option{min-height:60px}
+ #prompts-section .eval-field-label{align-items:flex-start}
+ #prompts-section .eval-field-label span{white-space:nowrap}
+}
