@@ -52,6 +52,65 @@ _model_catalog_cache: Dict[str, Any] = {
     "last_success_at": None, "last_success_monotonic": 0.0, "status": "never",
 }
 _model_catalog_lock = asyncio.Lock()
+_model_catalog_loaded = False
+
+
+def _restore_model_catalog():
+    global _model_catalog_loaded
+    if _model_catalog_loaded:
+        return
+    now_wall = datetime.now(timezone.utc)
+    now_mono = time.monotonic()
+    try:
+        with db() as connection:
+            row = connection.execute(
+                "SELECT value FROM system_settings WHERE name=?",
+                ("model_catalog_cache",),
+            ).fetchone()
+        if row:
+            saved = json.loads(row["value"])
+            cached_models = saved.get("models")
+            if isinstance(cached_models, list):
+                _model_catalog_cache["models"] = [
+                    item for item in cached_models
+                    if isinstance(item, dict) and item.get("id") and item.get("provider")
+                ]
+                for name, provider in PROVIDERS.items():
+                    live_ids = [
+                        item["id"] for item in _model_catalog_cache["models"]
+                        if item.get("provider") == name
+                    ]
+                    configured = provider.get("configured_models", [provider["model"]])
+                    provider["models"] = list(dict.fromkeys(list(configured) + live_ids))
+            for key in ("last_checked_at", "last_success_at", "status"):
+                if saved.get(key) is not None:
+                    _model_catalog_cache[key] = saved[key]
+            checked = datetime.fromisoformat(saved["last_checked_at"]) if saved.get("last_checked_at") else None
+            success = datetime.fromisoformat(saved["last_success_at"]) if saved.get("last_success_at") else None
+            if checked:
+                age = max(0.0, (now_wall - checked.astimezone(timezone.utc)).total_seconds())
+                _model_catalog_cache["checked_at"] = now_mono - age
+            if success:
+                success_age = max(0.0, (now_wall - success.astimezone(timezone.utc)).total_seconds())
+                _model_catalog_cache["last_success_monotonic"] = now_mono - success_age
+    except (ValueError, TypeError, KeyError):
+        pass
+    _model_catalog_loaded = True
+
+
+def _persist_model_catalog():
+    payload = {
+        "models": _model_catalog_cache["models"],
+        "last_checked_at": _model_catalog_cache["last_checked_at"],
+        "last_success_at": _model_catalog_cache["last_success_at"],
+        "status": _model_catalog_cache["status"],
+    }
+    with db() as connection:
+        connection.execute(
+            """INSERT INTO system_settings(name,value) VALUES(?,?)
+               ON CONFLICT(name) DO UPDATE SET value=excluded.value""",
+            ("model_catalog_cache", json.dumps(payload, separators=(",", ":"))),
+        )
 
 
 def _percentile(sorted_values: List[float], percentile: float):
@@ -176,6 +235,8 @@ async def configured_models():
 
     now = time.monotonic()
     async with _model_catalog_lock:
+        if not _model_catalog_loaded:
+            await asyncio.to_thread(_restore_model_catalog)
         if now - float(_model_catalog_cache["checked_at"]) > 900:
             names = list(PROVIDERS.items())
             results = await asyncio.gather(
@@ -211,6 +272,7 @@ async def configured_models():
             if successful:
                 _model_catalog_cache["last_success_at"] = _model_catalog_cache["last_checked_at"]
                 _model_catalog_cache["last_success_monotonic"] = now
+            await asyncio.to_thread(_persist_model_catalog)
 
     models = []
     seen = set()
@@ -806,6 +868,85 @@ def list_team_keys(team_id: int, _: Any = Depends(require_public_read)):
 @router.get("/api/teams/{team_id}/access")
 def verify_team_access(team_id: int, _: bool = Depends(require_team_access)):
     return {"connected": True, "team_id": team_id}
+
+
+class OrderImportRecord(BaseModel):
+    order_id: str = Field(min_length=1, max_length=100)
+    item: str = Field(min_length=1, max_length=240)
+    status: str = Field(min_length=1, max_length=80)
+    amount: Optional[float] = Field(default=None, ge=0)
+    currency: str = Field(default="INR", min_length=3, max_length=3)
+
+    class Config:
+        extra = "forbid"
+
+
+class OrderImportRequest(BaseModel):
+    orders: List[OrderImportRecord] = Field(min_items=1, max_items=500)
+
+
+@router.get("/api/teams/{team_id}/orders/status")
+def team_orders_status(team_id: int, _: bool = Depends(require_team_access)):
+    with db() as c:
+        row = c.execute(
+            "SELECT COUNT(*) AS order_count, MAX(updated_at) AS last_updated FROM orders WHERE team_id=?",
+            (team_id,),
+        ).fetchone()
+    return {
+        "ready": True,
+        "has_orders": int(row["order_count"] or 0) > 0,
+        "order_count": int(row["order_count"] or 0),
+        "last_updated": row["last_updated"],
+        "source": "Tomato team orders database",
+    }
+
+
+@router.get("/api/teams/{team_id}/orders")
+def list_team_orders(team_id: int, _: bool = Depends(require_team_access)):
+    with db() as c:
+        rows = c.execute(
+            """SELECT order_id,item,status,amount,currency,updated_at
+               FROM orders WHERE team_id=? ORDER BY updated_at DESC LIMIT 100""",
+            (team_id,),
+        ).fetchall()
+    return {"orders": [dict(row) for row in rows]}
+
+
+@router.post("/api/teams/{team_id}/orders/import")
+def import_team_orders(
+    team_id: int,
+    body: OrderImportRequest,
+    is_admin: bool = Depends(require_team_access),
+):
+    timestamp = utc_now()
+    normalized = []
+    seen = set()
+    for order in body.orders:
+        order_id = order.order_id.strip().upper()
+        if not order_id or order_id.casefold() in seen:
+            raise HTTPException(status_code=422, detail="Order IDs must be non-empty and unique within an import.")
+        seen.add(order_id.casefold())
+        normalized.append((
+            team_id, order_id, order.item.strip(), order.status.strip(),
+            order.amount, order.currency.upper(), timestamp, timestamp,
+        ))
+    with db() as c:
+        if not c.execute("SELECT 1 FROM teams WHERE id=?", (team_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Team not found.")
+        for record in normalized:
+            c.execute(
+                """INSERT INTO orders(team_id,order_id,item,status,amount,currency,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?)
+                   ON CONFLICT(team_id,order_id) DO UPDATE SET
+                     item=excluded.item,status=excluded.status,amount=excluded.amount,
+                     currency=excluded.currency,updated_at=excluded.updated_at""",
+                record,
+            )
+        record_audit_event(
+            c, "admin" if is_admin else "public", "orders.imported", "orders",
+            metadata={"team_id": team_id, "record_count": len(normalized)},
+        )
+    return {"imported": len(normalized), "team_id": team_id, "updated_at": timestamp}
 
 
 @router.post("/api/teams/{team_id}/keys")

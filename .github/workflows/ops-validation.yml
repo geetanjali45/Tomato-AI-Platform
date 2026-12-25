@@ -103,8 +103,8 @@ jobs:
           from app import app
           from tomato_ai.storage import db
           from tomato_ai.reference_agent import lookup_order
+          from tomato_ai.storage import db
 
-          assert asyncio.run(lookup_order("ORD-TEST"))["error"] == "order_integration_not_configured"
 
           admin = {"Authorization": "Bearer ops-smoke-admin-token"}
           with TestClient(app) as client:
@@ -205,6 +205,77 @@ jobs:
           provider_server.shutdown()
           PY
 
+      - name: Verify isolated team order import and refund lookup
+        run: |
+          python - <<'PY'
+          from fastapi.testclient import TestClient
+          from app import app
+          from tomato_ai.reference_agent import lookup_order
+          from tomato_ai.storage import db
+
+          with TestClient(app) as client:
+              first = client.post('/api/teams', json={
+                  'name': 'orders-team-one', 'rpm': 30, 'budget_inr': 10,
+                  'budget_tokens': 100000, 'routing': 'cheapest',
+                  'blocked_topics': [], 'cache_threshold': 0.96, 'cache_ttl': 300,
+              })
+              assert first.status_code == 200, first.text
+              first_data = first.json()
+              auth = {'Authorization': 'Bearer ' + first_data['api_key']}
+              team_id = first_data['team_id']
+              imported = client.post(
+                  f'/api/teams/{team_id}/orders/import',
+                  headers=auth,
+                  json={'orders': [{
+                      'order_id': 'ORD-REAL-2048', 'item': 'Test item',
+                      'status': 'shipped', 'amount': 1299.0, 'currency': 'INR',
+                  }]},
+              )
+              assert imported.status_code == 200, imported.text
+              assert imported.json()['imported'] == 1
+              status = client.get(f'/api/teams/{team_id}/orders/status', headers=auth)
+              assert status.status_code == 200 and status.json()['order_count'] == 1, status.text
+              assert lookup_order('ORD-REAL-2048', team_id)['status'] == 'shipped'
+              second = client.post('/api/teams', json={
+                  'name': 'orders-team-two', 'rpm': 30, 'budget_inr': 10,
+                  'budget_tokens': 100000, 'routing': 'cheapest',
+                  'blocked_topics': [], 'cache_threshold': 0.96, 'cache_ttl': 300,
+              })
+              assert second.status_code == 200, second.text
+              other = lookup_order('ORD-REAL-2048', second.json()['team_id'])
+              assert other['error'] == 'order_not_found', other
+              listing = client.get(f'/api/teams/{team_id}/orders', headers=auth)
+              assert listing.status_code == 200 and len(listing.json()['orders']) == 1
+              rejected = client.post(
+                  f'/api/teams/{team_id}/orders/import',
+                  headers=auth,
+                  json={'orders': [{
+                      'order_id': 'ORD-PII', 'item': 'Test item', 'status': 'pending',
+                      'phone': '+911234567890',
+                  }]},
+              )
+              assert rejected.status_code == 422, rejected.text
+              with db() as connection:
+                  assert connection.execute(
+                      "SELECT 1 FROM eval_datasets WHERE name='refund-smoke'"
+                  ).fetchone() is None
+          from datetime import datetime, timezone
+          import time
+          from tomato_ai import control_plane
+          checked_at = datetime.now(timezone.utc).isoformat()
+          control_plane._model_catalog_cache.update({
+              'models': [{'id': 'persisted-live-model', 'provider': 'groq', 'default': False, 'catalog': 'live'}],
+              'last_checked_at': checked_at, 'last_success_at': checked_at, 'status': 'fresh',
+              'checked_at': time.monotonic(), 'last_success_monotonic': time.monotonic(),
+          })
+          control_plane._persist_model_catalog()
+          control_plane._model_catalog_cache['models'] = []
+          control_plane._model_catalog_loaded = False
+          control_plane._restore_model_catalog()
+          assert any(item['id'] == 'persisted-live-model' for item in control_plane._model_catalog_cache['models'])
+          assert 'persisted-live-model' in control_plane.PROVIDERS['groq']['models']
+          print('Team-scoped order import, PII rejection, no-seed, and model catalogue persistence checks passed.')
+          PY
       - name: Walk through dashboard routes in Chromium
         run: |
           set -euo pipefail

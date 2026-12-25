@@ -123,9 +123,15 @@ function formatInr(value){
  const amount=Number(value);
  if(!Number.isFinite(amount))return '—';
  if(amount===0)return '₹0.00';
- if(Math.abs(amount)<0.00005)return '<₹0.0001';
- if(Math.abs(amount)<0.01)return '₹'+amount.toFixed(4);
+ if(Math.abs(amount)<0.0000005)return '<₹0.000001';
+ if(Math.abs(amount)<0.01)return '₹'+amount.toFixed(6);
+ if(Math.abs(amount)<1)return '₹'+amount.toFixed(4);
  return '₹'+amount.toFixed(2)
+}
+function formatTraceCost(provider,value){
+ const formatted=formatInr(value),amount=Number(value);
+ if(!Number.isFinite(amount)||amount===0||provider==='openrouter')return formatted;
+ return '≈'+formatted
 }
 function formatLatency(value){
  if(value===null||value===undefined||value==='')return '—';
@@ -245,6 +251,7 @@ function connectAgentKey(recordId){
  const record=agentKeyRecords.get(String(recordId));
  if(!record)return false;
  agentApiKey=record.key;activeAgentKeyId=record.id;
+ refreshOrderDataStatus();
  $('runAgentButton').disabled=false;$('runAgentButton').title='Send your message to the connected refund assistant.';$('agentMessage').title='Ask about an order. Your message will be sent using the connected team key.';
  const state=$('agentKeyState');state.classList.add('ready');
  state.querySelector('span').textContent=`Connected to ${record.label} · team #${record.teamId}. Key stays in this page session.`;
@@ -254,7 +261,8 @@ function connectAgentKey(recordId){
 }
 function clearAgentKeys(){
  agentApiKey='';agentKeyRecords.clear();activeAgentKeyId='';defaultAgentKeyId='';
- $('runAgentButton').disabled=true;$('runAgentButton').title='Connect a team key above before sending a message.';$('agentMessage').title='Connect a team key above to enable the refund assistant.';
+ $('runAgentButton').disabled=true;
+ refreshOrderDataStatus();$('runAgentButton').title='Connect a team key above before sending a message.';$('agentMessage').title='Connect a team key above to enable the refund assistant.';
  const state=$('agentKeyState');state.classList.remove('ready');
  state.querySelector('span').textContent='No team key linked yet.';
  $('agentAccessHelp').textContent='Connect a team key above to enable Send. Hover over Send for details.';
@@ -446,7 +454,7 @@ function renderTeams(teams){
   const tokenState=tokenPercent>=95?'danger':tokenPercent>=80?'warning':'';
   const action=`<button class="secondary" onclick="openTeamManager(${id})">Manage</button>`;
   const ab=team.ab_provider&&Number(team.ab_percent)>0?`<span class="subline">A/B ${escapeHtml(team.ab_provider)} · ${Number(team.ab_percent)}%</span>`:'';
-  return `<tr><td><span class="team-name">${escapeHtml(team.name)}</span><span class="subline">Team #${id} · ${Number(team.rpm)} req/min</span></td><td>${escapeHtml(team.routing)}${ab}</td><td><div class="usage-stack"><span>₹${Number(team.used_inr).toFixed(2)} / ₹${Number(team.budget_inr).toFixed(2)}</span><div class="budget-track ${spendState}" role="progressbar" aria-label="INR budget usage" aria-valuenow="${spendPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${spendPercent}%"></i></div><span class="subline">${Number(team.used_tokens).toLocaleString()} / ${tokenLimit} tokens</span>${Number(team.budget_tokens)>0?`<div class="budget-track ${tokenState}" role="progressbar" aria-label="Token budget usage" aria-valuenow="${tokenPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${tokenPercent}%"></i></div>`:''}</div></td><td>${action}</td></tr>`
+  return `<tr><td><span class="team-name">${escapeHtml(team.name)}</span><span class="subline">Team #${id} · ${Number(team.rpm)} req/min</span></td><td>${escapeHtml(team.routing)}${ab}</td><td><div class="usage-stack"><span>${formatInr(team.used_inr)} / ₹${Number(team.budget_inr).toFixed(2)}</span><div class="budget-track ${spendState}" role="progressbar" aria-label="INR budget usage" aria-valuenow="${spendPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${spendPercent}%"></i></div><span class="subline">${Number(team.used_tokens).toLocaleString()} / ${tokenLimit} tokens</span>${Number(team.budget_tokens)>0?`<div class="budget-track ${tokenState}" role="progressbar" aria-label="Token budget usage" aria-valuenow="${tokenPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${tokenPercent}%"></i></div>`:''}</div></td><td>${action}</td></tr>`
  }).join('')
  renderPagination('teamPagination',filtered.length,teamPage,pageSize,value=>{teamPage=value;renderTeams(teamsData)},false)
 }
@@ -469,7 +477,7 @@ function renderShadowReport(data){
  const latest=comparisonRows.slice(0,5);
  const state=data.enabled?`Enabled · ${escapeHtml(data.candidate_model||data.candidate_provider)} · ${(Number(data.sample_rate)*100).toFixed(1)}% sample`:'Disabled; configure TOMATO_SHADOW_PROVIDER and TOMATO_SHADOW_SAMPLE_RATE to enable.';
  const summary=`<p>${state}</p><p>${Number(data.comparisons)} comparisons · mean similarity ${data.mean_similarity===null?'—':Number(data.mean_similarity).toFixed(4)} · shadow spend ${formatInr(data.shadow_spend_inr)} (${escapeHtml(selectedTimeRange.label.toLowerCase())})</p>`;
- const tableRows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>${formatInr(item.cost_inr)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:data.enabled?'<div class="empty-state">Waiting for eligible traffic. Shadow comparisons run only for sampled, non-streaming requests without tools or structured output, and the candidate must differ from the primary provider. Results appear after a real comparison completes; no synthetic rows are added.</div>':'<div class="empty-state">Shadow comparison is off. Configure a candidate provider and sample rate to collect real comparisons.</div>';
+ const tableRows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>${formatTraceCost(item.shadow_provider,item.cost_inr)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:data.enabled?'<div class="empty-state">Waiting for eligible traffic. Shadow comparisons run only for sampled, non-streaming requests without tools or structured output, and the candidate must differ from the primary provider. Results appear after a real comparison completes; no synthetic rows are added.</div>':'<div class="empty-state">Shadow comparison is off. Configure a candidate provider and sample rate to collect real comparisons.</div>';
  $('shadowReport').innerHTML=summary+tableRows
 }
 async function refreshShadowReport(showFeedback=true){
@@ -523,7 +531,7 @@ function renderInsightCharts(metrics){
  const max=Math.max(...teams.map(team=>Number(team.spend_inr)||0),0);
  $('teamSpendInsight').innerHTML=teams.length&&max>0?teams.map(team=>{
   const value=Number(team.spend_inr)||0,width=Math.max(1,value/max*100);
-  return `<div class="team-spend-row"><span class="team-spend-name">${escapeHtml(team.team_name)}</span><div class="team-spend-track" role="progressbar" aria-label="${escapeHtml(team.team_name)} spend" aria-valuenow="${value.toFixed(4)}" aria-valuemin="0" aria-valuemax="${max.toFixed(4)}"><i style="width:${width}%"></i></div><strong>₹${value.toFixed(4)}</strong></div>`
+  return `<div class="team-spend-row"><span class="team-spend-name">${escapeHtml(team.team_name)}</span><div class="team-spend-track" role="progressbar" aria-label="${escapeHtml(team.team_name)} spend" aria-valuenow="${value.toFixed(4)}" aria-valuemin="0" aria-valuemax="${max.toFixed(4)}"><i style="width:${width}%"></i></div><strong>${formatInr(value)}</strong></div>`
  }).join(''):'<p class="empty-state">No team spend recorded in this time range.</p>'
 }
 function appendMcpMessage(role,text,pending=false){
@@ -751,7 +759,7 @@ function renderTraces(traces){
  $('traceRows').innerHTML=pageRows.map(trace=>{
   const outcome=traceOutcome(trace);
   const result=`<span class="trace-result-badge ${trace.error?'failed':'succeeded'}" title="${escapeHtml(outcome.description)}">${escapeHtml(outcome.label)}</span>`;
-  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td title="${trace.provider?'Selected provider':trace.error?'Request stopped before a provider was selected':'Provider not recorded'}">${escapeHtml(trace.provider||(trace.error?'Not selected':'Not recorded'))}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>${formatInr(trace.cost_inr)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
+  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td title="${trace.provider?'Selected provider':trace.error?'Request stopped before a provider was selected':'Provider not recorded'}">${escapeHtml(trace.provider||(trace.error?'Not selected':'Not recorded'))}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>${formatTraceCost(trace.provider,trace.cost_inr)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
  }).join('')
  document.querySelectorAll('.trace-open').forEach(button=>button.addEventListener('click',()=>openTraceDetails(traceRecords.get(button.dataset.traceId))))
  renderPagination('tracePagination',filtered.length,tracePage,tracePageSize,value=>{tracePage=value;renderTraces(allTraces)},traces.length>=500)
@@ -763,7 +771,7 @@ function openTraceDetails(trace){
   ['Trace ID',trace.id],['Time',new Date(trace.created_at).toLocaleString()],['Team',`#${Number(trace.team_id)}`],
   ['Route',trace.route||'—'],['Provider path',trace.provider||(trace.error?'Not selected before provider routing':'Not recorded')],
   ['Input tokens',Number(trace.input_tokens).toLocaleString()],['Output tokens',Number(trace.output_tokens).toLocaleString()],
-  ['Cost',`${formatInr(trace.cost_inr)}`],['Total latency',formatLatency(trace.latency_ms)],
+  ['Cost',`${formatTraceCost(trace.provider,trace.cost_inr)}`],['Total latency',formatLatency(trace.latency_ms)],
   ['Cache',trace.cache_hit?'Hit':'Miss'],['Fallback',trace.fallback?'Yes':'No'],['A/B arm',trace.ab_arm||'—'],
   ['Result',outcome.label],
  ];
@@ -842,7 +850,7 @@ async function createTeam(nameOverride=''){
 }
 async function connectDefaultAgentTeam(){
  const existing=[...agentKeyRecords.values()].find(record=>record.key);
- if(existing){connectAgentKey(existing.id);setMessage('agentStatus','Connected team is ready for the refund assistant.','ok');return}
+ if(existing){defaultAgentKeyId=existing.id;connectAgentKey(existing.id);setMessage('agentStatus','Connected team is ready for the refund assistant.','ok');return}
  const button=$('defaultAgentKeyButton');button.disabled=true;button.textContent='Creating team…';
  try{
   const suffix=crypto.randomUUID().slice(0,8);
@@ -1297,6 +1305,44 @@ async function loadTraces(){
  try{renderTraces(await responseData(await api(timeRangeUrl('/api/traces?limit=500'))))}
  catch(error){$('traceRows').innerHTML=`<tr><td colspan="9" class="trace-error">${escapeHtml(error.message)}</td></tr>`}
 }
+async function refreshOrderDataStatus(){
+ const status=$('orderDataStatus'),button=$('importOrdersButton');
+ if(!status)return;
+ const record=agentKeyRecords.get(activeAgentKeyId);
+ if(!record||!record.key){
+  status.textContent='Connect a team key to view or import that team’s private order records.';
+  if(button)button.disabled=true;
+  return;
+ }
+ if(button)button.disabled=false;
+ status.textContent='Checking this team’s order records…';
+ try{
+  const data=await responseData(await teamApi(`/api/teams/${record.teamId}/orders/status`,record.teamId));
+  status.textContent=data.has_orders
+   ? `${Number(data.order_count).toLocaleString()} team order records available · updated ${data.last_updated?new Date(data.last_updated).toLocaleString():'—'}`
+   : 'Order database is ready, but this team has no records yet. Import your real order export below. No sample orders are preloaded.';
+  status.dataset.state=data.has_orders?'ready':'empty';
+ }catch(error){
+  status.textContent='Could not load order records. Reconnect the team key or retry.';
+  status.dataset.state='error';
+ }
+}
+async function importTeamOrders(){
+ const record=agentKeyRecords.get(activeAgentKeyId);
+ if(!record||!record.key){setMessage('orderDataStatus','Connect a team key before importing orders.','error');return}
+ const button=$('importOrdersButton');
+ try{
+  const parsed=JSON.parse($('orderImportJson').value);
+  const orders=Array.isArray(parsed)?parsed:parsed.orders;
+  if(!Array.isArray(orders)||!orders.length)throw new Error('Paste a JSON array of order records, or an object with an orders array.');
+  button.disabled=true;button.textContent='Importing…';
+  const result=await responseData(await teamApi(`/api/teams/${record.teamId}/orders/import`,record.teamId,{method:'POST',body:JSON.stringify({orders})}));
+  $('orderImportJson').value='';
+  await refreshOrderDataStatus();
+  setMessage('orderDataStatus',`${Number(result.imported)} order records imported into team #${record.teamId}.`,'ok');
+ }catch(error){setMessage('orderDataStatus',error.message,'error')}
+ finally{button.disabled=!agentApiKey;button.textContent='Import order records'}
+}
 async function askAgent(){
  if(!agentApiKey){setMessage('agentStatus','Connect a team key from the toolbar before running the agent.','error');return}
  const message=$('agentMessage').value.trim();
@@ -1407,9 +1453,9 @@ function renderAgentInspector(data){
  const traces=(data.trace_ids||[]).map(id=>traceRecords.get(String(id))).filter(Boolean);
  const items=[];
  traces.forEach(trace=>{
-  items.push(['Route',trace.route||'Auto'],['Provider',trace.provider||'—'],['Tokens',`${Number(trace.input_tokens).toLocaleString()} in · ${Number(trace.output_tokens).toLocaleString()} out`],['Cost',`${formatInr(trace.cost_inr)}`],['Latency',formatLatency(trace.latency_ms)]);
+  items.push(['Route',trace.route||'Auto'],['Provider',trace.provider||'—'],['Actual model',trace.route||data.model||'—'],['Tokens',`${Number(trace.input_tokens).toLocaleString()} in · ${Number(trace.output_tokens).toLocaleString()} out`],['Cost',`${formatTraceCost(trace.provider,trace.cost_inr)}`],['Latency',formatLatency(trace.latency_ms)]);
  });
- if(!items.length)items.push(['Routing','Completed through configured team policy'],['Provider',data.provider||'Provider metadata unavailable'],['Tools',(data.tool_calls||[]).join(', ')||'No order lookup required'],['Trace','Trace saved asynchronously; use the trace link above']);
+ if(!items.length)items.push(['Routing','Completed through configured team policy'],['Provider',data.provider||'Provider metadata unavailable'],['Actual model',data.model||'Model metadata unavailable'],['Tools',(data.tool_calls||[]).join(', ')||'No order lookup required'],['Trace','Trace saved asynchronously; use the trace link above']);
  $('agentInspector').innerHTML=items.map(([label,value])=>`<div class="inspector-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')
 }
 async function openAgentTrace(traceId){
@@ -1484,6 +1530,7 @@ document.querySelectorAll('[data-guide-route]').forEach(button=>button.addEventL
  const route=button.dataset.guideRoute;$('usageGuideDialog').close();navigateTo(route)
 }));
 $('agentComposer').addEventListener('submit',event=>{event.preventDefault();askAgent()});
+$('importOrdersButton').addEventListener('click',importTeamOrders);
 document.querySelectorAll('[data-agent-prompt]').forEach(button=>button.addEventListener('click',()=>{
  $('agentMessage').value=button.dataset.agentPrompt;$('agentMessage').focus()
 }));

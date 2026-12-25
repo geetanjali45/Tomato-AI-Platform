@@ -7,49 +7,45 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from .security import get_team_key
+from .storage import db
+
 router = APIRouter()
 
-ORDER_API_BASE_URL = os.getenv("TOMATO_ORDER_API_BASE_URL", "").strip().rstrip("/")
-ORDER_API_TOKEN = os.getenv("TOMATO_ORDER_API_TOKEN", "").strip()
-ORDER_API_TIMEOUT = max(2.0, min(float(os.getenv("TOMATO_ORDER_API_TIMEOUT_SECONDS", "8")), 20.0))
+def extract_order_id(message: str):
+    match = re.search(r"\bT\d{4,}\b", message, re.IGNORECASE)
+    if match:
+        return match.group(0)
+    match = re.search(r"\b(?:order|shipment|refund)\s*(?:id|number|no\.?|#)\s*[:#-]?\s*([A-Z0-9-]{3,})\b", message, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    match = re.search(r"\b(?:order|shipment|refund)\s+(\d{3,})\b", message, re.IGNORECASE)
+    return match.group(1) if match else None
 
 
-async def lookup_order(order_id: str) -> dict:
-    if not ORDER_API_BASE_URL:
-        return {"error": "order_integration_not_configured", "message": "The order system is not connected. Configure TOMATO_ORDER_API_BASE_URL in the deployment environment."}
-    if not ORDER_API_BASE_URL.startswith("https://") and not ORDER_API_BASE_URL.startswith("http://127.0.0.1"):
-        return {"error": "order_integration_invalid", "message": "The configured order service must use HTTPS."}
-    headers = {"Accept": "application/json"}
-    if ORDER_API_TOKEN:
-        headers["Authorization"] = "Bearer " + ORDER_API_TOKEN
-    try:
-        async with httpx.AsyncClient(timeout=ORDER_API_TIMEOUT, follow_redirects=False) as client:
-            response = await client.get(ORDER_API_BASE_URL + "/orders/" + quote(order_id, safe=""), headers=headers)
-        if response.status_code == 404:
-            return {"error": "order_not_found", "message": "No matching order was found."}
-        response.raise_for_status()
-        payload = response.json()
-        order = payload.get("order", payload) if isinstance(payload, dict) else {}
-        if not isinstance(order, dict):
-            return {"error": "order_response_invalid", "message": "The order service returned an unsupported response."}
-        return {
-            "order_id": str(order.get("order_id") or order.get("id") or order_id),
-            "item": str(order.get("item") or order.get("product_name") or order.get("title") or "Order item"),
-            "status": str(order.get("status") or order.get("fulfillment_status") or "status unavailable"),
-            "amount": order.get("amount") if order.get("amount") is not None else order.get("total_price"),
-            "currency": str(order.get("currency") or "INR"),
-        }
-    except httpx.TimeoutException:
-        return {"error": "order_service_timeout", "message": "The connected order service did not respond in time."}
-    except (httpx.HTTPError, ValueError):
-        return {"error": "order_service_unavailable", "message": "The connected order service is temporarily unavailable."}
-
+def lookup_order(order_id: str, team_id: int) -> dict:
+    order_id = str(order_id or "").strip()
+    if not order_id:
+        return {"error": "order_id_required", "message": "Provide an order ID."}
+    with db() as connection:
+        row = connection.execute(
+            """SELECT order_id,item,status,amount,currency,updated_at
+               FROM orders WHERE team_id=? AND lower(order_id)=lower(?)""",
+            (int(team_id), order_id),
+        ).fetchone()
+    if not row:
+        return {"error": "order_not_found", "message": "No matching order was found in this team’s imported order records."}
+    return {
+        "order_id": str(row["order_id"]), "item": str(row["item"]),
+        "status": str(row["status"]), "amount": row["amount"],
+        "currency": str(row["currency"] or "INR"), "last_updated": row["updated_at"],
+    }
 
 REFUND_TOOLS = [{
     "type": "function",
     "function": {
         "name": "lookup_order",
-        "description": "Look up order status and amount in configured live order-management service.",
+        "description": "Look up order status and amount in the authenticated team’s private imported orders database.",
         "parameters": {
             "type": "object", "properties": {"order_id": {"type": "string"}},
             "required": ["order_id"], "additionalProperties": False,
@@ -89,15 +85,15 @@ async def _agent_input(request: Request):
     authorization = request.headers.get("authorization")
     if not authorization:
         raise HTTPException(status_code=401, detail="Provide a team API key in the Authorization header.")
+    team = get_team_key(authorization)
     messages = [
-        {"role": "system", "content": "Resolve customer refund questions. Use lookup_order for all order facts. "
-         "When an order ID is provided, look it up before answering. If the order system is not configured or is unavailable, say so and never invent order information. "
-         "Use the currency returned by the order service. Never invent order details. "
-         "Never claim a refund has been issued unless the connected system confirms it. Do not request or repeat personal data."},
+        {"role": "system", "content": "Resolve customer refund questions using only verified records in the authenticated team’s private orders database. "
+         "When an order ID is provided, call lookup_order before answering. If no matching record exists, say so and ask the customer to verify the ID. "
+         "Use only the item, status, amount, and currency returned by lookup_order. Never invent order details or claim a refund has been issued. Do not request or repeat personal data."},
         *conversation,
         {"role": "user", "content": message},
     ]
-    return message, model, authorization, messages
+    return message, model, authorization, messages, int(team["id"])
 
 
 def _sse(value):
@@ -106,26 +102,45 @@ def _sse(value):
 
 @router.post("/api/refund-agent")
 async def refund_agent(request: Request):
-    message, model, authorization, messages = await _agent_input(request)
-    requires_order_lookup = re.search(r"\bT\d{4}\b", message, re.IGNORECASE) is not None
+    message, model, authorization, messages, team_id = await _agent_input(request)
+    order_id = extract_order_id(message)
     tool_names = []
     trace_ids = []
     async with httpx.AsyncClient(timeout=90) as client:
         for turn in range(5):
             payload = {"model": model, "messages": messages, "tools": REFUND_TOOLS}
-            if requires_order_lookup and turn == 0:
+            if order_id and turn == 0:
                 payload["tool_choice"] = "required"
-            response = await client.post(
-                str(request.base_url) + "v1/chat/completions",
-                headers={"Authorization": authorization},
-                json=payload,
-            )
+            try:
+                response = await client.post(
+                    str(request.base_url) + "v1/chat/completions",
+                    headers={"Authorization": authorization},
+                    json=payload,
+                )
+            except httpx.TimeoutException:
+                return JSONResponse({"error": {"message": "The gateway timed out while contacting a model provider.", "code": "gateway_timeout"}}, status_code=504)
+            except httpx.HTTPError:
+                return JSONResponse({"error": {"message": "The gateway could not reach a model provider.", "code": "gateway_connection_error"}}, status_code=502)
             if response.status_code >= 400:
-                return JSONResponse(response.json(), status_code=response.status_code)
+                status = response.status_code
+                message_text = (
+                    "The selected provider rate-limited this request. Retry Auto after a short pause."
+                    if status == 429 else
+                    "The model gateway is temporarily unavailable. Retry in a moment."
+                    if status >= 500 else
+                    f"The gateway rejected the request (HTTP {status})."
+                )
+                return JSONResponse({"error": {"message": message_text, "code": "gateway_request_failed"}}, status_code=502 if status >= 500 else status)
             trace_id = response.headers.get("x-request-id")
             if trace_id and trace_id not in trace_ids:
                 trace_ids.append(trace_id)
-            message_data = response.json()["choices"][0]["message"]
+            try:
+                response_body = response.json()
+                message_data = response_body["choices"][0]["message"]
+                if not isinstance(message_data, dict):
+                    raise TypeError
+            except (ValueError, KeyError, IndexError, TypeError):
+                return JSONResponse({"error": {"message": "The gateway returned an invalid assistant response.", "code": "invalid_gateway_response"}}, status_code=502)
             messages.append(message_data)
             calls = message_data.get("tool_calls") or []
             if not calls:
@@ -133,36 +148,43 @@ async def refund_agent(request: Request):
                     "answer": message_data.get("content"),
                     "tool_calls": tool_names,
                     "trace_ids": trace_ids,
+                    "provider": response.headers.get("x-tomato-provider"),
+                    "model": response_body.get("model") or response.headers.get("x-tomato-model"),
                 }
             for call in calls:
-                function = call.get("function", {})
+                function = call.get("function", {}) if isinstance(call, dict) else {}
+                if not isinstance(function, dict):
+                    return JSONResponse({"error": {"message": "The model returned an invalid tool call.", "code": "invalid_tool_call"}}, status_code=502)
                 name = function.get("name")
                 if name and name not in tool_names:
                     tool_names.append(name)
                 if name != "lookup_order":
                     continue
                 try:
-                    args = json.loads(function["arguments"])
-                except (KeyError, json.JSONDecodeError):
+                    args = json.loads(function.get("arguments", "{}"))
+                except (TypeError, json.JSONDecodeError):
                     args = {}
-                result = await lookup_order(str(args.get("order_id") or ""))
+                call_id = call.get("id")
+                if not call_id:
+                    return JSONResponse({"error": {"message": "The model returned an invalid tool-call ID.", "code": "invalid_tool_call"}}, status_code=502)
+                result = lookup_order(str(args.get("order_id") or ""), team_id)
                 messages.append({
-                    "role": "tool", "tool_call_id": call["id"], "content": json.dumps(result),
+                    "role": "tool", "tool_call_id": call_id, "content": json.dumps(result),
                 })
     return JSONResponse({"error": {"message": "Tool turn limit reached.", "code": "tool_turn_limit"}}, status_code=502)
 
 
 @router.post("/api/refund-agent/stream")
 async def refund_agent_stream(request: Request):
-    message, model, authorization, messages = await _agent_input(request)
-    requires_order_lookup = re.search(r"\bT\d{4}\b", message, re.IGNORECASE) is not None
+    message, model, authorization, messages, team_id = await _agent_input(request)
+    order_id = extract_order_id(message)
 
     async def events():
         tool_names = []
         trace_ids = []
         async with httpx.AsyncClient(timeout=90) as client:
             for turn in range(5):
-                tool_turn = requires_order_lookup and turn == 0
+                tool_turn = bool(order_id) and turn == 0
                 payload = {"model": model, "messages": messages, "stream": not tool_turn}
                 if tool_turn:
                     payload["tools"] = REFUND_TOOLS
@@ -175,12 +197,15 @@ async def refund_agent_stream(request: Request):
                         json=payload,
                     ) as response:
                         if response.status_code >= 400:
-                            body = await response.aread()
-                            yield _sse({
-                                "type": "error",
-                                "message": body.decode("utf-8", errors="replace"),
-                                "status": response.status_code,
-                            })
+                            status = response.status_code
+                            message_text = (
+                                "The selected provider rate-limited this request. Retry Auto after a short pause."
+                                if status == 429 else
+                                "The model gateway is temporarily unavailable. Retry in a moment."
+                                if status >= 500 else
+                                f"The gateway rejected the request (HTTP {status})."
+                            )
+                            yield _sse({"type": "error", "message": message_text, "status": status})
                             return
                         trace_id = response.headers.get("x-request-id")
                         if trace_id and trace_id not in trace_ids:
@@ -192,14 +217,18 @@ async def refund_agent_stream(request: Request):
                             "model": response.headers.get("x-tomato-model"),
                         })
                         if tool_turn:
-                            data = await response.aread()
-                            message_data = json.loads(data)["choices"][0]["message"]
+                            body = json.loads(await response.aread())
+                            message_data = body["choices"][0]["message"]
+                            actual_model = body.get("model") or response.headers.get("x-tomato-model")
+                            if actual_model:
+                                yield _sse({"type": "meta", "provider": response.headers.get("x-tomato-provider"), "model": actual_model})
                             content = message_data.get("content")
                             if isinstance(content, str) and content:
                                 yield _sse({"type": "delta", "content": content})
                         else:
                             content_parts = []
                             calls = {}
+                            actual_model = response.headers.get("x-tomato-model")
                             async for line in response.aiter_lines():
                                 if not line.startswith("data: ") or line[6:] == "[DONE]":
                                     continue
@@ -207,6 +236,8 @@ async def refund_agent_stream(request: Request):
                                     event = json.loads(line[6:])
                                 except json.JSONDecodeError:
                                     continue
+                                if event.get("model"):
+                                    actual_model = str(event["model"])
                                 choices = event.get("choices") or []
                                 if not choices:
                                     continue
@@ -230,8 +261,16 @@ async def refund_agent_stream(request: Request):
                                 "content": "".join(content_parts) or None,
                                 "tool_calls": [calls[index] for index in sorted(calls)] or None,
                             }
-                except (httpx.HTTPError, json.JSONDecodeError, KeyError, TypeError) as error:
-                    yield _sse({"type": "error", "message": str(error), "status": 502})
+                            if actual_model:
+                                yield _sse({"type": "meta", "provider": response.headers.get("x-tomato-provider"), "model": actual_model})
+                except httpx.TimeoutException:
+                    yield _sse({"type": "error", "message": "The gateway timed out while contacting a model provider.", "status": 504})
+                    return
+                except httpx.HTTPError:
+                    yield _sse({"type": "error", "message": "The gateway could not reach a model provider.", "status": 502})
+                    return
+                except (json.JSONDecodeError, KeyError, TypeError, IndexError):
+                    yield _sse({"type": "error", "message": "The gateway returned an invalid assistant response.", "status": 502})
                     return
 
                 messages.append(message_data)
@@ -241,10 +280,15 @@ async def refund_agent_stream(request: Request):
                         "type": "done",
                         "tool_calls": tool_names,
                         "trace_ids": trace_ids,
+                        "provider": response.headers.get("x-tomato-provider"),
+                        "model": actual_model,
                     })
                     return
                 for call in calls:
-                    function = call.get("function", {})
+                    function = call.get("function", {}) if isinstance(call, dict) else {}
+                    if not isinstance(function, dict):
+                        yield _sse({"type": "error", "message": "The model returned an invalid tool call.", "status": 502})
+                        return
                     name = function.get("name")
                     if name and name not in tool_names:
                         tool_names.append(name)
@@ -254,10 +298,14 @@ async def refund_agent_stream(request: Request):
                         arguments = json.loads(function.get("arguments", "{}"))
                     except json.JSONDecodeError:
                         arguments = {}
-                    result = await lookup_order(str(arguments.get("order_id") or ""))
+                    call_id = call.get("id")
+                    if not call_id:
+                        yield _sse({"type": "error", "message": "The model returned an invalid tool-call ID.", "status": 502})
+                        return
+                    result = lookup_order(str(arguments.get("order_id") or ""), team_id)
                     messages.append({
                         "role": "tool",
-                        "tool_call_id": call["id"],
+                        "tool_call_id": call_id,
                         "content": json.dumps(result),
                     })
                     yield _sse({"type": "tool", "name": name, "result": result})
