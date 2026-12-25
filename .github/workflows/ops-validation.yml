@@ -102,7 +102,7 @@ jobs:
 
           from app import app
           from tomato_ai.storage import db
-          from tomato_ai.reference_agent import lookup_order
+          from tomato_ai.reference_agent import lookup_order, _local_refund_answer
           from tomato_ai.storage import db
 
 
@@ -236,6 +236,31 @@ jobs:
               status = client.get(f'/api/teams/{team_id}/orders/status', headers=auth)
               assert status.status_code == 200 and status.json()['order_count'] == 1, status.text
               assert lookup_order('ORD-REAL-2048', team_id)['status'] == 'shipped'
+              assert 'Please share your order ID' in _local_refund_answer(
+                  'I need help checking my order status', team_id
+              )
+              assert 'Please share your order ID' in _local_refund_answer(
+                  'I need help with a refund', team_id
+              )
+              order_answer = _local_refund_answer(
+                  'Can I get a refund for order ID ORD-REAL-2048?', team_id
+              )
+              assert 'shipped' in order_answer and '1299.0 INR' in order_answer, order_answer
+              assert 'cannot submit or approve a refund' in order_answer, order_answer
+              agent_status = client.post(
+                  '/api/refund-agent',
+                  headers=auth,
+                  json={'message': 'I need help checking my order status'},
+              )
+              assert agent_status.status_code == 200, agent_status.text
+              assert 'Please share your order ID' in agent_status.json()['answer']
+              agent_stream = client.post(
+                  '/api/refund-agent/stream',
+                  headers=auth,
+                  json={'message': 'I need help with a refund'},
+              )
+              assert agent_stream.status_code == 200, agent_stream.text
+              assert 'Please share your order ID' in agent_stream.text, agent_stream.text
               second = client.post('/api/teams', json={
                   'name': 'orders-team-two', 'rpm': 30, 'budget_inr': 10,
                   'budget_tokens': 100000, 'routing': 'cheapest',
