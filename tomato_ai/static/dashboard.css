@@ -1479,3 +1479,12 @@ html[data-theme="light"] #prompts-section{
 #prompts-section .eval-results-summary>div{display:grid;gap:3px;padding:13px;border:1px solid var(--m3-outline-variant);border-radius:12px;background:var(--m3-surface-container)}
 #prompts-section .eval-results-summary small{color:var(--m3-on-surface-variant);font-size:10px}
 #prompts-section .eval-results-summary strong{font-size:20px;font-weight:650}
+
+/* Remove legacy dashboard section chrome inside the new step-based workspace. */
+#prompts-section{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0 0 18px!important}
+#prompts-section .prompt-step-panel{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0!important}
+#prompts-section .prompt-stage-card,#prompts-section .prompt-diff-panel,#prompts-section .eval-prompt-preview{box-shadow:none!important}
+#prompts-section button:hover:not(:disabled){filter:none;transform:none;box-shadow:none}
+#prompts-section{--m3-motion-short:150ms;--m3-motion-standard:220ms}
+#prompts-section .prompt-step,#prompts-section .prompt-stage-card,#prompts-section .eval-provider-option,#prompts-section button{transition:background-color var(--m3-motion-standard) cubic-bezier(.2,0,0,1),border-color var(--m3-motion-standard) cubic-bezier(.2,0,0,1),color var(--m3-motion-standard) cubic-bezier(.2,0,0,1)}
+@media(prefers-reduced-motion:reduce){#prompts-section *,#prompts-section *:before,#prompts-section *:after{scroll-behavior:auto!important;transition-duration:0.01ms!important;animation-duration:0.01ms!important;animation-iteration-count:1!important}}
