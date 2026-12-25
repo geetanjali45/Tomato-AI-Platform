@@ -120,9 +120,26 @@ function applyCustomTimeRange(){
  $('customRangeToggle').setAttribute('aria-expanded','false')
 }
 function renderEvalProviderOptions(){
- const list=$('evalProviderOptions');if(!list)return;
- list.replaceChildren();
- configuredProviders.forEach(provider=>{const option=document.createElement('option');option.value=provider;list.append(option)});
+ const container=$('evalProviderChoices');if(!container)return;
+ const selected=new Set(($('evalModels').value||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean));
+ container.replaceChildren();
+ if(!configuredProviders.length){container.innerHTML='<p class="empty-state">No providers are configured. Add provider credentials in Providers &amp; routing before running an evaluation.</p>';$('evalModels').value='';return}
+ configuredProviders.forEach(provider=>{
+  const label=document.createElement('label');label.className='eval-provider-option';
+  const input=document.createElement('input');input.type='checkbox';input.value=provider;input.checked=selected.size?selected.has(provider):true;
+  const copy=document.createElement('span');copy.className='eval-provider-copy';
+  const name=document.createElement('strong');name.textContent=provider;
+  const meta=document.createElement('small');meta.textContent='Configured';
+  copy.append(name,meta);label.append(input,copy);container.append(label);
+  input.addEventListener('change',()=>{
+   const chosen=Array.from(container.querySelectorAll('input:checked')).map(item=>item.value);
+   $('evalModels').value=chosen.join(',');
+   const count=$('evalProviderCount');if(count)count.textContent=chosen.length+' selected';
+  });
+ });
+ const chosen=Array.from(container.querySelectorAll('input:checked')).map(item=>item.value);
+ $('evalModels').value=chosen.join(',');
+ const count=$('evalProviderCount');if(count)count.textContent=chosen.length+' selected';
 }
 function formatInr(value){
  const amount=Number(value);
@@ -300,8 +317,9 @@ function setPublicAppAccess(enabled){
  $('providerHealthNote').textContent='Read-only health checks make a bounded authenticated request to each configured provider’s models endpoint and confirm API reachability and credentials. The model selector lists IDs configured by the deployment; a health check does not guarantee generation access for each model. Provider API keys remain private in the deployment secret manager.';
 }
 function renderProviders(data){
- configuredProviders=Array.isArray(data.providers)?data.providers:[];renderEvalProviderOptions();
+ configuredProviders=Array.isArray(data.providers)?data.providers:[];
  if(!$('evalModels').value.trim()||$('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
+ renderEvalProviderOptions();
  $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<article class="provider-intel-card"><div class="provider-intel-heading"><strong>${escapeHtml(name)}</strong><span class="provider-state" data-provider-state="${escapeHtml(name)}">Not checked</span></div><p class="subline" data-provider-health="${escapeHtml(name)}">Run a health check to inspect availability.</p><div class="provider-intel-stats" data-provider-stats="${escapeHtml(name)}"><span>24h requests <strong>—</strong></span><span>Fallbacks <strong>—</strong></span><span>Errors <strong>—</strong></span><span>Avg latency <strong>—</strong></span></div></article>`).join(''):'<p class="empty-state">No provider secrets are configured.</p>';
  ['createAbProvider','editAbProvider'].forEach(id=>{
   const select=$(id),selected=select.value;
@@ -957,7 +975,7 @@ async function createPrompt(){
  try{
   const name=$('promptSelector').value.trim();if(!name)throw new Error('Choose or enter a prompt name.');
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name),{method:'POST',body:JSON.stringify({template:$('template').value})}));
-  setFormSnapshot('prompt');setMessage('promptStatus',`Saved version ${data.version}.`,'ok');await loadPrompts();return true
+  setFormSnapshot('prompt');setMessage('promptStatus',`Saved version ${data.version}.`,'ok');await loadPrompts();setPromptStep(2,true);return true
  }catch(error){setMessage('promptStatus',error.message,'error');return false}
 }
 function renderPromptComparison(data){
@@ -1095,17 +1113,17 @@ async function saveEvalDataset(){
  }catch(error){setMessage('evalStatus',error.message,'error');return false}
 }
 function addEvalCase(prompt='',expected=''){
- const row=document.createElement('tr');
- const promptCell=document.createElement('td'),expectedCell=document.createElement('td'),actionCell=document.createElement('td');
- const promptInput=document.createElement('textarea');promptInput.rows=2;promptInput.value=prompt;promptInput.placeholder='e.g. Where is order ORD-123?';promptInput.setAttribute('aria-label','Test input inserted into the {input} placeholder');
- const expectedInput=document.createElement('input');expectedInput.value=expected;expectedInput.setAttribute('aria-label','Expected answer');
- const removeButton=document.createElement('button');removeButton.type='button';removeButton.className='remove-case';removeButton.textContent='Remove';
+ const row=document.createElement('div');row.className='eval-case-row';
+ const promptLabel=document.createElement('label');promptLabel.textContent='Test input';
+ const promptInput=document.createElement('textarea');promptInput.rows=3;promptInput.value=prompt;promptInput.placeholder='e.g. Where is order ORD-123?';promptInput.setAttribute('aria-label','Test input inserted into the {input} placeholder');promptLabel.append(promptInput);
+ const expectedLabel=document.createElement('label');expectedLabel.textContent='Expected answer';
+ const expectedInput=document.createElement('input');expectedInput.value=expected;expectedInput.placeholder='What should the model include?';expectedInput.setAttribute('aria-label','Expected answer');expectedLabel.append(expectedInput);
+ const removeButton=document.createElement('button');removeButton.type='button';removeButton.className='secondary remove-case';removeButton.textContent='Remove';removeButton.setAttribute('aria-label','Remove this test case');
  removeButton.addEventListener('click',()=>{row.remove();updateFormDirtyState('dataset')});
- promptCell.append(promptInput);expectedCell.append(expectedInput);actionCell.append(removeButton);
- row.append(promptCell,expectedCell,actionCell);$('evalCaseRows').append(row)
+ row.append(promptLabel,expectedLabel,removeButton);$('evalCaseRows').append(row)
 }
 function readEvalCases(){
- return Array.from($('evalCaseRows').querySelectorAll('tr')).map(row=>({
+ return Array.from($('evalCaseRows').querySelectorAll('.eval-case-row')).map(row=>({
   prompt:row.querySelector('textarea').value,
   expected:row.querySelector('input').value,
  }))
@@ -1121,7 +1139,7 @@ function collectEvalCases(){
 }
 let activeEvalId=null;
 async function runEval(){
- setPromptWorkspaceTab('evaluation');
+ setPromptStep(4);
  const button=$('runEvalButton');
  if(button?.disabled)return;
  const original=button?.innerHTML;
@@ -1205,8 +1223,9 @@ async function pollEval(id,remaining){
 function renderEvalResults(results){
  const groups={};
  for(const result of results){const key=`${result.version}|${result.provider}`;const group=groups[key]||(groups[key]={version:result.version,provider:result.provider,cases:0,correct:0,latency:0,cost:0});group.cases++;group.correct+=result.correct?1:0;group.latency+=Number(result.latency_ms);group.cost+=Number(result.cost_inr)}
- const rows=Object.values(groups).map(group=>`<tr><td>v${Number(group.version)}</td><td>${escapeHtml(group.provider)}</td><td>${(100*group.correct/group.cases).toFixed(0)}%</td><td>${(group.latency/group.cases).toFixed(0)} ms</td><td>${formatInr(group.cost)}</td><td>${group.cases}</td></tr>`).join('');
- $('evalResult').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Version</th><th>Provider</th><th>Accuracy</th><th>Avg latency</th><th>Cost</th><th>Cases</th></tr></thead><tbody>${rows||'<tr><td colspan="6">No evaluation results.</td></tr>'}</tbody></table></div>`
+ const values=Object.values(groups),total=values.reduce((sum,item)=>sum+item.cases,0),correct=values.reduce((sum,item)=>sum+item.correct,0);
+ const rows=values.map(group=>`<tr><td><strong>Version ${Number(group.version)}</strong></td><td>${escapeHtml(group.provider)}</td><td>${(100*group.correct/group.cases).toFixed(0)}%</td><td>${(group.latency/group.cases).toFixed(0)} ms</td><td>${formatInr(group.cost)}</td><td>${group.cases}</td></tr>`).join('');
+ $('evalResult').innerHTML=`<div class="eval-results-heading"><div><span class="section-kicker">RESULTS</span><h4>Evaluation summary</h4><p>${total} completed provider/version case results</p></div></div><div class="eval-results-summary"><div><small>Overall match rate</small><strong>${total?(100*correct/total).toFixed(0)+'%':'—'}</strong></div><div><small>Completed results</small><strong>${total}</strong></div><div><small>Provider/version pairs</small><strong>${values.length}</strong></div></div><div class="table-wrap"><table><thead><tr><th>Prompt version</th><th>Provider</th><th>Match rate</th><th>Avg latency</th><th>Estimated cost</th><th>Cases</th></tr></thead><tbody>${rows||'<tr><td colspan="6">No evaluation results.</td></tr>'}</tbody></table></div>`
 }
 function renderRoute(path,replace=false){
  const route=Object.prototype.hasOwnProperty.call(routeViews,path)?path:'/';
@@ -1628,18 +1647,50 @@ $('adminLoginDialog').addEventListener('cancel',event=>{
 });
 $('checkProviderHealth').addEventListener('click',checkProviderHealth);
 $('evalVersionA').addEventListener('change',renderEvalPromptPreviews);$('evalVersionB').addEventListener('change',renderEvalPromptPreviews);
-document.querySelectorAll('[data-workspace-tab]').forEach(button=>button.addEventListener('click',()=>setPromptWorkspaceTab(button.dataset.workspaceTab)));
-function setPromptWorkspaceTab(tab){
- const selected=tab==='evaluation'?'evaluation':'registry';
- document.querySelectorAll('[data-workspace-tab]').forEach(button=>{
-  const active=button.dataset.workspaceTab===selected;
-  button.setAttribute('aria-selected',String(active));
-  button.tabIndex=active?0:-1;
- });
- $('promptRegistryWorkspace').classList.toggle('hidden',selected!=='registry');
- $('evaluationWorkspace').classList.toggle('hidden',selected!=='evaluation');
+let activePromptStep=1;
+function promptStepAvailable(step){
+ if(step===1)return true;
+ if(promptVersions.length<1)return false;
+ if(step>=3&&promptVersions.length<2)return false;
+ return true;
 }
-setPromptWorkspaceTab('registry');
+function setPromptStep(step,focus=false){
+ const next=Math.min(4,Math.max(1,Number(step)||1));
+ if(!promptStepAvailable(next)){
+  setMessage('promptStatus',next===2?'Save the first prompt version before continuing.':'Save at least two versions before comparing or evaluating.','error');
+  return false;
+ }
+ activePromptStep=next;
+ document.querySelectorAll('[data-prompt-step]').forEach(tab=>{
+  const current=Number(tab.dataset.promptStep)===next;
+  tab.classList.toggle('is-current',current);
+  tab.classList.toggle('is-complete',Number(tab.dataset.promptStep)<next);
+  tab.setAttribute('aria-selected',String(current));
+  tab.tabIndex=current?0:-1;
+  tab.disabled=!promptStepAvailable(Number(tab.dataset.promptStep));
+ });
+ document.querySelectorAll('.prompt-step-panel').forEach(panel=>{
+  const current=panel.id==='promptStep'+next;
+  panel.classList.toggle('hidden',!current);
+  panel.setAttribute('aria-hidden',String(!current));
+ });
+ document.querySelectorAll('[data-step-next]').forEach(button=>{button.disabled=!promptStepAvailable(Number(button.dataset.stepNext))});
+ if(focus){const panel=$('promptStep'+next);panel?.focus({preventScroll:true});$('appMain').scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
+ return true;
+}
+document.querySelectorAll('[data-prompt-step]').forEach(tab=>tab.addEventListener('click',()=>setPromptStep(Number(tab.dataset.promptStep),true)));
+document.querySelectorAll('[data-step-next]').forEach(button=>button.addEventListener('click',()=>setPromptStep(Number(button.dataset.stepNext),true)));
+document.querySelectorAll('[data-step-back]').forEach(button=>button.addEventListener('click',()=>setPromptStep(Number(button.dataset.stepBack),true)));
+document.querySelector('.prompt-stepper')?.addEventListener('keydown',event=>{
+ const tabs=[...document.querySelectorAll('[data-prompt-step]:not(:disabled)')],index=tabs.indexOf(document.activeElement);
+ let target=null;
+ if(event.key==='ArrowRight')target=tabs[Math.min(tabs.length-1,index+1)];
+ if(event.key==='ArrowLeft')target=tabs[Math.max(0,index-1)];
+ if(event.key==='Home')target=tabs[0];
+ if(event.key==='End')target=tabs[tabs.length-1];
+ if(target){event.preventDefault();target.focus();setPromptStep(Number(target.dataset.promptStep))}
+});
+setPromptStep(1);
 
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
