@@ -148,21 +148,28 @@ async def refund_agent(request: Request):
                     "answer": message_data.get("content"),
                     "tool_calls": tool_names,
                     "trace_ids": trace_ids,
+                    "provider": response.headers.get("x-tomato-provider"),
+                    "model": response_body.get("model") or response.headers.get("x-tomato-model"),
                 }
             for call in calls:
-                function = call.get("function", {})
+                function = call.get("function", {}) if isinstance(call, dict) else {}
+                if not isinstance(function, dict):
+                    return JSONResponse({"error": {"message": "The model returned an invalid tool call.", "code": "invalid_tool_call"}}, status_code=502)
                 name = function.get("name")
                 if name and name not in tool_names:
                     tool_names.append(name)
                 if name != "lookup_order":
                     continue
                 try:
-                    args = json.loads(function["arguments"])
-                except (KeyError, json.JSONDecodeError):
+                    args = json.loads(function.get("arguments", "{}"))
+                except (TypeError, json.JSONDecodeError):
                     args = {}
-                result = await lookup_order(str(args.get("order_id") or ""), team_id)
+                call_id = call.get("id")
+                if not call_id:
+                    return JSONResponse({"error": {"message": "The model returned an invalid tool-call ID.", "code": "invalid_tool_call"}}, status_code=502)
+                result = lookup_order(str(args.get("order_id") or ""), team_id)
                 messages.append({
-                    "role": "tool", "tool_call_id": call["id"], "content": json.dumps(result),
+                    "role": "tool", "tool_call_id": call_id, "content": json.dumps(result),
                 })
     return JSONResponse({"error": {"message": "Tool turn limit reached.", "code": "tool_turn_limit"}}, status_code=502)
 
@@ -278,7 +285,10 @@ async def refund_agent_stream(request: Request):
                     })
                     return
                 for call in calls:
-                    function = call.get("function", {})
+                    function = call.get("function", {}) if isinstance(call, dict) else {}
+                    if not isinstance(function, dict):
+                        yield _sse({"type": "error", "message": "The model returned an invalid tool call.", "status": 502})
+                        return
                     name = function.get("name")
                     if name and name not in tool_names:
                         tool_names.append(name)
@@ -288,10 +298,14 @@ async def refund_agent_stream(request: Request):
                         arguments = json.loads(function.get("arguments", "{}"))
                     except json.JSONDecodeError:
                         arguments = {}
-                    result = await lookup_order(str(arguments.get("order_id") or ""), team_id)
+                    call_id = call.get("id")
+                    if not call_id:
+                        yield _sse({"type": "error", "message": "The model returned an invalid tool-call ID.", "status": 502})
+                        return
+                    result = lookup_order(str(arguments.get("order_id") or ""), team_id)
                     messages.append({
                         "role": "tool",
-                        "tool_call_id": call["id"],
+                        "tool_call_id": call_id,
                         "content": json.dumps(result),
                     })
                     yield _sse({"type": "tool", "name": name, "result": result})
