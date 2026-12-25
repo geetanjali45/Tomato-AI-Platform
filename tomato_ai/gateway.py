@@ -30,7 +30,7 @@ def gateway_timing_headers(
     first_provider_started: Optional[float],
     provider_ready_at: Optional[float],
 ) -> Dict[str, str]:
-    overhead_ms = max(0.0, (time.monotonic() - started - provider_elapsed) * 1000)
+    overhead_ms = max(0.0, (time.perf_counter() - started - provider_elapsed) * 1000)
     remaining_ms = overhead_ms
     route_setup_ms = min(remaining_ms, max(0.0, (gateway_started - started) * 1000))
     remaining_ms -= route_setup_ms
@@ -43,7 +43,7 @@ def gateway_timing_headers(
     remaining_ms -= gateway_pre_ms
     gateway_post_ms = min(
         remaining_ms,
-        max(0.0, (time.monotonic() - provider_ready_at) * 1000)
+        max(0.0, (time.perf_counter() - provider_ready_at) * 1000)
         if provider_ready_at is not None
         else 0.0,
     )
@@ -81,14 +81,14 @@ async def repair_json_output(
                 + str(first_error)[:300],
             }
         )
-        repair_started = time.monotonic()
+        repair_started = time.perf_counter()
         try:
             response, client = await call_provider(provider, repair_payload)
         except httpx.HTTPError as error:
             return response_data, {
                 "message": "Schema repair provider request failed (" + type(error).__name__ + ")."
-            }, time.monotonic() - repair_started
-        repair_elapsed = time.monotonic() - repair_started
+            }, time.perf_counter() - repair_started
+        repair_elapsed = time.perf_counter() - repair_started
         try:
             if response.status_code >= 400:
                 return response_data, {"message": "Schema repair attempt failed."}, repair_elapsed
@@ -136,7 +136,7 @@ async def trace_rejection(
     await enqueue_trace({
         "id": trace_id, "team_id": team_id, "route": route, "provider": None,
         "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
-        "latency_ms": (time.monotonic() - started) * 1000, "cache_hit": False,
+        "latency_ms": (time.perf_counter() - started) * 1000, "cache_hit": False,
         "fallback": False, "error": error, "created_at": utc_now(),
     })
 
@@ -146,8 +146,8 @@ async def gateway_completion(
     request_started: Optional[float] = None,
 ):
     trace_id = str(uuid.uuid4())
-    started = request_started if request_started is not None else time.monotonic()
-    gateway_started = time.monotonic()
+    started = request_started if request_started is not None else time.perf_counter()
+    gateway_started = time.perf_counter()
     route = str(payload.get("model", "auto"))
     reservation = None
     selected = None
@@ -181,7 +181,7 @@ async def gateway_completion(
         await enqueue_trace({
             "id": trace_id, "team_id": team["id"], "route": route, "provider": None,
             "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
-            "latency_ms": (time.monotonic() - started) * 1000, "cache_hit": False,
+            "latency_ms": (time.perf_counter() - started) * 1000, "cache_hit": False,
             "fallback": False, "error": "blocked_topic", "created_at": utc_now(),
         })
         return openai_error("Request blocked by team topic policy.", "blocked_topic", 400)
@@ -246,7 +246,7 @@ async def gateway_completion(
             await enqueue_trace({
                 "id": trace_id, "team_id": team["id"], "route": route, "provider": "cache",
                 "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
-                "latency_ms": (time.monotonic() - started) * 1000, "cache_hit": True,
+                "latency_ms": (time.perf_counter() - started) * 1000, "cache_hit": True,
                 "fallback": False, "error": None, "created_at": utc_now(),
                 "ab_arm": ab_arm,
             })
@@ -282,13 +282,13 @@ async def gateway_completion(
                     stream_options = provider_payload.get("stream_options") or {}
                     stream_options["include_usage"] = True
                     provider_payload["stream_options"] = stream_options
-                provider_started = time.monotonic()
+                provider_started = time.perf_counter()
                 if first_provider_started is None:
                     first_provider_started = provider_started
                 try:
                     response, client = await call_provider(provider, provider_payload)
                 finally:
-                    provider_elapsed += time.monotonic() - provider_started
+                    provider_elapsed += time.perf_counter() - provider_started
                 if response.status_code == 429:
                     failure_reasons[provider] = "HTTP " + str(response.status_code)
                     await response.aclose()
@@ -314,7 +314,7 @@ async def gateway_completion(
                     break
                 selected = provider
                 await circuit_result(provider, True)
-                provider_ready_at = time.monotonic()
+                provider_ready_at = time.perf_counter()
                 break
             except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as error:
                 failure_reasons[provider] = type(error).__name__
@@ -347,7 +347,7 @@ async def gateway_completion(
         await enqueue_trace({
             "id": trace_id, "team_id": team["id"], "route": route, "provider": ",".join(tried) or None,
             "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
-            "latency_ms": (time.monotonic() - started) * 1000, "cache_hit": False,
+            "latency_ms": (time.perf_counter() - started) * 1000, "cache_hit": False,
             "fallback": len(tried) > 1, "ab_arm": ab_arm,
             "error": failure_summary, "created_at": utc_now(),
         })
@@ -380,7 +380,7 @@ async def gateway_completion(
                     "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
                     "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
                     "output_tokens": int(usage.get("completion_tokens", 0) or 0),
-                    "cost_inr": cost, "latency_ms": (time.monotonic() - started) * 1000,
+                    "cost_inr": cost, "latency_ms": (time.perf_counter() - started) * 1000,
                     "cache_hit": False, "fallback": fallback, "error": None, "created_at": utc_now(),
                     "ab_arm": ab_arm,
                 })
@@ -392,7 +392,7 @@ async def gateway_completion(
                 await enqueue_trace({
                     "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
                     "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
-                    "latency_ms": (time.monotonic() - started) * 1000, "cache_hit": False,
+                    "latency_ms": (time.perf_counter() - started) * 1000, "cache_hit": False,
                     "fallback": fallback, "error": "stream_interrupted", "created_at": utc_now(),
                     "ab_arm": ab_arm,
                 })
@@ -433,7 +433,7 @@ async def gateway_completion(
             "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
             "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
             "output_tokens": int(usage.get("completion_tokens", 0) or 0),
-            "cost_inr": cost, "latency_ms": (time.monotonic() - started) * 1000,
+            "cost_inr": cost, "latency_ms": (time.perf_counter() - started) * 1000,
             "cache_hit": False, "fallback": fallback,
             "ab_arm": ab_arm,
             "error": "schema_validation_failed" if schema_error else None, "created_at": utc_now(),
@@ -469,7 +469,7 @@ async def gateway_completion(
         await enqueue_trace({
             "id": trace_id, "team_id": team["id"], "route": route, "provider": selected,
             "input_tokens": 0, "output_tokens": 0, "cost_inr": 0.0,
-            "latency_ms": (time.monotonic() - started) * 1000, "cache_hit": False,
+            "latency_ms": (time.perf_counter() - started) * 1000, "cache_hit": False,
             "fallback": fallback, "ab_arm": ab_arm,
             "error": "invalid_provider_response", "created_at": utc_now(),
         })

@@ -72,7 +72,7 @@ def health():
 
 @app.post("/v1/chat/completions")
 async def completion(request: Request):
-    request_started = time.monotonic()
+    request_started = time.perf_counter()
     status = gateway_status() if SINGLE_INSTANCE_FAST_PATH else await asyncio.to_thread(gateway_status)
     if not status["enabled"]:
         return openai_error("The Tomato gateway is temporarily disabled.", "gateway_disabled", 503)

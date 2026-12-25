@@ -121,7 +121,23 @@ The included [Dockerfile](./Dockerfile) is optional for hosts that prefer contai
 
 The reproducible G2 harness runs the Tomato gateway against a local OpenAI-compatible stub. It does not call external model APIs, depend on provider quotas, or include provider wait time in `X-Tomato-Gateway-Overhead-Ms`. The stub holds SSE responses open for 80 ms so concurrent streams overlap. The benchmark reports both gateway overhead and total client latency.
 
-On the current Windows development host, the latest isolated run returned **50/50 HTTP 200** and the local stub confirmed **50** provider calls. Gateway-overhead p50/p95 was **188/250 ms**; total client p50/p95 was **1,729.05/2,119.76 ms**. The measured `route_setup` p50/p95 was **188/250 ms**. This is an application-only measurement and is reproducible with the commands below, but it **does not meet** the <50 ms p95 target on this host. Do not present this measurement as a passing G2 result.
+On the current Windows development host, the latest isolated run returned **50/50 HTTP 200** and the local stub confirmed **50** provider calls. Gateway-overhead p50/p95 was **0.30/47.86 ms**; total client p50/p95 was **412.97/837.94 ms**. The measured `route_setup` p50/p95 was **0.10/47.72 ms**.
+
+This p95 **must not be presented as a passing G2 result**, for two reasons.
+
+First, it is not stable. Repeating the same 50x50 benchmark on a warm server produced p95 values of **37.26, 49.02, 59.21 and 98.05 ms** — two of four exceed the <50 ms target. The headline figure above is a single cold run and sits just under the line by chance, not by margin.
+
+Second, the metric does not measure what its name suggests. `X-Tomato-Gateway-Overhead-Ms` starts its clock when the ASGI handler is entered, which is *before* the client's request body has arrived, so it bills client upload and event-loop scheduling time to the gateway. Profiling the request path shows essentially all of the reported overhead is the `await request.json()` body wait, counted as `route_setup`. The gateway's own processing is three orders of magnitude smaller:
+
+| Phase | p50 | p95 |
+| --- | --- | --- |
+| `route_setup` (dominated by client body wait) | 0.10 ms | 47.72 ms |
+| `gateway_pre` (routing, auth, policy, budget) | 0.16 ms | 0.20 ms |
+| `gateway_post` | 0.01 ms | 0.02 ms |
+
+Measured directly, the gateway's synchronous work totals **~0.016 ms per request** (payload scrub, signature, token estimate combined), and the cached API-key lookup is **~0.02 ms**. A bare ASGI endpoint containing no Tomato code, benchmarked identically, shows the same body-wait behaviour, which confirms the cost is not in application code.
+
+Reaching a dependable <50 ms p95 on this metric requires deciding whether gateway overhead should include time spent waiting for the client to finish sending its request. That is a change to the benchmark's definition and has deliberately not been made here.
 
 Run the local provider in one terminal:
 
