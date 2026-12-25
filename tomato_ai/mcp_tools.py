@@ -126,8 +126,8 @@ def _provider_usage(start_time: str, end_time: str) -> Dict[str, Any]:
         ).fetchall()
     providers = [
         {
-            "provider": str(row["provider"]) if row["provider"] else "not_selected",
-            "stage": "provider_request" if row["provider"] else "before_provider_selection",
+            "provider": str(row["provider"]) if row["provider"] else "Gateway (no provider selected)",
+            "stage": "Provider request" if row["provider"] else "Before provider selection",
             "model": str(row["route"]) if row["provider"] and row["route"] else None,
             "requested_route": str(row["route"]) if not row["provider"] and row["route"] else None,
             "requests": int(row["requests"] or 0),
@@ -197,8 +197,8 @@ def _recent_failures(start_time: str, end_time: str) -> Dict[str, Any]:
             category = "provider_error" if provider else "rejected_before_provider_selection"
         categories[category] = categories.get(category, 0) + 1
         recent.append({
-            "provider": str(provider) if provider else "not_selected",
-            "stage": "provider_request" if provider else "before_provider_selection",
+            "provider": str(provider) if provider else "Gateway (no provider selected)",
+            "stage": "Provider request" if provider else "Before provider selection",
             "category": category,
             "latency_ms": round(float(row["latency_ms"] or 0), 1),
         })
