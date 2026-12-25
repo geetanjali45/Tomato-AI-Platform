@@ -779,30 +779,22 @@ async function createTeam(nameOverride=''){
  finally{button.disabled=false;button.textContent='Create team'}
 }
 async function connectDefaultAgentTeam(){
- if(agentKeyRecords.has(defaultAgentKeyId)){
-  connectAgentKey(defaultAgentKeyId);setMessage('agentStatus','Default team connected.','ok');return
- }
+ const existing=[...agentKeyRecords.values()].find(record=>record.key);
+ if(existing){connectAgentKey(existing.id);setMessage('agentStatus','Connected team is ready for the refund assistant.','ok');return}
+ const button=$('defaultAgentKeyButton');button.disabled=true;button.textContent='Creating team…';
  try{
-  setMessage('agentStatus','Connecting the default team…');
-  teamsData=await responseData(await api('/api/teams'));
-  let team=teamsData.find(item=>item.name===defaultAgentTeamName&&[...agentKeyRecords.values()].some(record=>Number(record.teamId)===Number(item.id)));
-  let keyRecord;
-  if(team){
-   const label='refund-assistant-session';
-   const key=await responseData(await api(`/api/teams/${team.id}/keys`,{method:'POST',body:JSON.stringify({label})}));
-   keyRecord=registerAgentKey(key.api_key,team.id,`${defaultAgentTeamName} · ${label}`,key.id,true)
-  }else{
-   const data=await responseData(await api('/api/teams',{method:'POST',body:JSON.stringify({
-    name:defaultAgentTeamName+'-'+crypto.randomUUID().slice(0,8),rpm:30,budget_inr:10,budget_tokens:100000,
-    routing:'cheapest',blocked_topics:[],cache_threshold:0.96,cache_ttl:300,
-    ab_provider:null,ab_percent:0,
-   })}));
-   keyRecord=registerAgentKey(data.api_key,data.team_id,`${defaultAgentTeamName} · initial key`,data.key_id,true)
-  }
+  const suffix=crypto.randomUUID().slice(0,8);
+  const data=await responseData(await api('/api/teams',{method:'POST',body:JSON.stringify({
+   name:defaultAgentTeamName+'-'+suffix,rpm:30,budget_inr:10,budget_tokens:100000,
+   routing:'cheapest',blocked_topics:[],cache_threshold:0.96,cache_ttl:300,
+   ab_provider:null,ab_percent:0,
+  })}));
+  const keyRecord=registerAgentKey(data.api_key,data.team_id,`Refund assistant · team #${data.team_id}`,data.key_id,true);
   connectAgentKey(keyRecord.id);
-  setMessage('agentStatus','A new team was created and connected. Its key stays in this page session.','ok');
-  await refresh()
+  setMessage('agentStatus','Your team was created and connected. The key stays in this page session.','ok');
+  await refresh();
  }catch(error){setMessage('agentStatus',error.message,'error')}
+ finally{button.disabled=false;button.textContent='Create & connect team'}
 }
 function closeTeamManager(){
  if(dirtyForms.has('team')){setMessage('teamStatus','Save or discard team edits before closing this drawer.','error');return}
