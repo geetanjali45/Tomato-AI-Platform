@@ -1391,6 +1391,9 @@ $('adminLoginDialog').addEventListener('cancel',event=>{
  if(!publicAppAccessConfigured)event.preventDefault()
 });
 $('checkProviderHealth').addEventListener('click',checkProviderHealth);
+$('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
+$('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
+$('diagnosticsExport').addEventListener('click',exportDiagnostics);
 $('gatewayToggle').addEventListener('click',()=>requestSystemAction($('gatewayToggle').dataset.enabled==='true'?'pause':'resume'));
 $('disableAllKeys').addEventListener('click',()=>requestSystemAction('disable_keys'));
 $('enableKeyIssuance').addEventListener('click',()=>requestSystemAction('enable_issuance'));
