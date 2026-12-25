@@ -1043,3 +1043,11 @@ input:disabled{background:var(--md-sys-color-surface-container);color:var(--text
 #auditPagination{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:14px}
 #diagnosticsExport{white-space:nowrap}
 @media(max-width:600px){.provider-intel-stats{grid-template-columns:1fr}#auditPagination{justify-content:space-between}}
+
+.provider-overview{margin:0 0 16px;padding:18px}
+.provider-overview .section-heading{margin-bottom:12px}
+.provider-overview-list{display:grid;gap:8px}
+.provider-overview-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--border-subtle);border-radius:var(--shape-corner-small);background:var(--bg-canvas)}
+.provider-overview-row>span:first-child{display:grid;gap:2px;min-width:0}
+.provider-overview-row strong{color:var(--text-primary);font-size:13px}
+.provider-overview-row small{color:var(--text-muted);font-size:11px}
