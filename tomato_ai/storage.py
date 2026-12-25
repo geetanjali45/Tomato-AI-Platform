@@ -293,7 +293,7 @@ def _init_postgres():
             cost_inr DOUBLE PRECISION NOT NULL DEFAULT 0,
             latency_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
             cache_hit INTEGER NOT NULL DEFAULT 0, fallback INTEGER NOT NULL DEFAULT 0,
-            ab_arm TEXT, error TEXT, created_at TEXT NOT NULL
+            ab_arm TEXT, error TEXT, route_log TEXT, created_at TEXT NOT NULL
         )""",
         """CREATE TABLE IF NOT EXISTS shadow_traces(
             id TEXT PRIMARY KEY, team_id BIGINT NOT NULL, primary_provider TEXT NOT NULL,
@@ -336,6 +336,9 @@ def _init_postgres():
         connection.execute(
             "ALTER TABLE active_prompts ADD COLUMN IF NOT EXISTS "
             "promoted_at TEXT NOT NULL DEFAULT ''"
+        )
+        connection.execute(
+            "ALTER TABLE traces ADD COLUMN IF NOT EXISTS route_log TEXT"
         )
         connection.execute(
             "ALTER TABLE teams ADD COLUMN IF NOT EXISTS ab_provider TEXT"
@@ -401,7 +404,7 @@ def init_db():
                 input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
                 cost_inr REAL NOT NULL DEFAULT 0, latency_ms REAL NOT NULL DEFAULT 0,
                 cache_hit INTEGER NOT NULL DEFAULT 0, fallback INTEGER NOT NULL DEFAULT 0,
-                ab_arm TEXT, error TEXT, created_at TEXT NOT NULL
+                ab_arm TEXT, error TEXT, route_log TEXT, created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS shadow_traces(
                 id TEXT PRIMARY KEY, team_id INTEGER NOT NULL, primary_provider TEXT NOT NULL,
@@ -443,6 +446,11 @@ def init_db():
             connection.execute(
                 "ALTER TABLE active_prompts ADD COLUMN promoted_at TEXT NOT NULL DEFAULT ''"
             )
+        trace_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(traces)")
+        }
+        if "route_log" not in trace_columns:
+            connection.execute("ALTER TABLE traces ADD COLUMN route_log TEXT")
         team_columns = {
             row["name"] for row in connection.execute("PRAGMA table_info(teams)")
         }

@@ -393,7 +393,7 @@ def get_traces(
     with db() as c:
         rows = c.execute(
             """SELECT id,team_id,route,provider,input_tokens,output_tokens,cost_inr,latency_ms,
-               cache_hit,fallback,ab_arm,error,created_at FROM traces
+               cache_hit,fallback,ab_arm,error,route_log,created_at FROM traces
                WHERE created_at>=? AND created_at<? ORDER BY """
             + sort_columns[sort_by]
             + (" ASC" if direction == "asc" else " DESC")

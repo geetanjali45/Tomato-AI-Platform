@@ -582,12 +582,33 @@ async function submitMcpQuestion(event){
  }
  await callMcpTool(tool)
 }
+function parseRouteAttempts(summary){
+ return String(summary||'').split(/\s*;\s*/).map(part=>{
+  const match=part.match(/^([^:;]+):\s*(.+)$/);
+  if(!match)return null;
+  const reason=match[2];
+  let summary=reason;
+  let description='The provider did not complete this request.';
+  if(/circuit open/i.test(reason)){summary='Circuit breaker open';description='The provider was skipped while its circuit breaker is open after repeated failures.'}
+  else if(/HTTP 429/i.test(reason)){summary='Rate limited · HTTP 429';description='The provider rejected the request because its rate limit was reached.'}
+  else if(/HTTP 5\d\d/i.test(reason)){summary=`Provider error · ${reason}`;description='The provider returned a server error; the gateway continued through its configured route.'}
+  else if(/HTTP \d+/i.test(reason)){summary=`Provider rejected · ${reason}`;description='The provider rejected the request and no successful response was received.'}
+  else if(/timeout/i.test(reason)){summary='Provider timed out';description='The provider did not respond before the gateway timeout.'}
+  else if(/networkerror|remoteprotocolerror/i.test(reason)){summary='Connection failed';description='The gateway could not complete its connection to this provider.'}
+  else if(/chaos injection/i.test(reason)){summary='Request-scoped failure injection';description='The provider was intentionally failed by the request chaos-test header.'}
+  else if(/unavailable/i.test(reason)){summary='Provider unavailable';description='The provider could not accept this request.'}
+  return{provider:match[1].trim(),reason,summary,description}
+ }).filter(Boolean)
+}
 function traceOutcome(trace){
- if(!trace.error)return{
-  label:trace.cache_hit?'Cached':trace.fallback?'Fallback OK':'Success',
-  description:trace.cache_hit?'A team-scoped cached response was returned.':trace.fallback?'The selected provider failed; a fallback provider completed the request.':'The request completed successfully.',
-  attempts:[]
- };
+ if(!trace.error){
+  const skipped=trace.fallback?parseRouteAttempts(trace.route_log):[];
+  return{
+   label:trace.cache_hit?'Cached':trace.fallback?'Fallback OK':'Success',
+   description:trace.cache_hit?'A team-scoped cached response was returned.':trace.fallback?(skipped.length?`Earlier providers were skipped; ${trace.provider||'a fallback provider'} completed the request.`:'The selected provider failed; a fallback provider completed the request.'):'The request completed successfully.',
+   attempts:skipped
+  };
+ }
  const error=String(trace.error);
  const parts=error.split(/\s*;\s*/);
  const attempts=parts.map(part=>{

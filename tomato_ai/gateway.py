@@ -358,6 +358,14 @@ async def gateway_completion(
         )
 
     fallback = tried.index(selected) > 0
+    route_log = (
+        "; ".join(
+            provider + ": " + failure_reasons.get(provider, "unavailable")
+            for provider in tried[: tried.index(selected)]
+        )[:240]
+        if fallback
+        else None
+    )
     if safe_payload.get("stream"):
         async def relay():
             usage = {}
@@ -382,7 +390,7 @@ async def gateway_completion(
                     "output_tokens": int(usage.get("completion_tokens", 0) or 0),
                     "cost_inr": cost, "latency_ms": (time.perf_counter() - started) * 1000,
                     "cache_hit": False, "fallback": fallback, "error": None, "created_at": utc_now(),
-                    "ab_arm": ab_arm,
+                    "ab_arm": ab_arm, "route_log": route_log,
                 })
             except asyncio.CancelledError:
                 await run_write(settle_budget, team["id"], reservation, 0, 0.0)
@@ -435,7 +443,7 @@ async def gateway_completion(
             "output_tokens": int(usage.get("completion_tokens", 0) or 0),
             "cost_inr": cost, "latency_ms": (time.perf_counter() - started) * 1000,
             "cache_hit": False, "fallback": fallback,
-            "ab_arm": ab_arm,
+            "ab_arm": ab_arm, "route_log": route_log,
             "error": "schema_validation_failed" if schema_error else None, "created_at": utc_now(),
         })
         if schema and schema_error:
