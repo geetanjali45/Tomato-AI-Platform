@@ -58,6 +58,7 @@ let promptVersions=[];
 let promptComparisonChosen=false;
 let loadedPromptName='';
 const routeTitles={'/':'Overview','/traces':'Trace explorer','/prompts':'Prompts & evaluations','/sandbox':'Refund assistant','/teams':'Teams & budgets','/providers':'Providers & routing','/mcp':'MCP platform tools','/audit':'Audit log'};
+const routeDescriptions={'/':'Gateway health, spend, and traffic at a glance.','/traces':'Explore provider, route, usage, cost, latency, fallback, cache, and error metadata. Request content is not stored.','/prompts':'Build prompts, manage immutable versions, compare changes, and evaluate them with configured providers.','/sandbox':'Test the refund-resolution workflow with team-scoped order lookup and a live execution trail.','/teams':'Manage team access, routing policies, rate limits, budgets, and aggregate usage.','/providers':'Review configured model routes, provider health, and shadow comparison activity.','/mcp':'Ask questions about live spend, cache, provider, request, and error data using platform tools.','/audit':'Review team, key, prompt, evaluation, MCP, and platform activity. Secrets and request content are never shown.'};
 const routeViews={'/':'overview-view','/traces':'traces-section','/prompts':'prompts-section','/sandbox':'agent-section','/teams':'teams-section','/providers':'providers-section','/mcp':'mcp-section','/audit':'audit-section'};
 function timeRangeUrl(path){
  const url=new URL(path,location.origin);
@@ -1271,6 +1272,7 @@ function renderRoute(path,replace=false){
  });
  document.title=`${routeTitles[route]} · Tomato`;
  $('routeTitle').textContent=routeTitles[route];
+ $('routeDescription').textContent=routeDescriptions[route];
  $('appMain').scrollTop=0;closeNavigation();
  if(route==='/traces')loadTraces();
  if(route==='/prompts')loadPrompts();
