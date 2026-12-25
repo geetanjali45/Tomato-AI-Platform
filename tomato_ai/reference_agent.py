@@ -7,6 +7,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from .config import PROVIDERS
 from .security import get_team_key
 from .storage import db
 
@@ -93,9 +94,9 @@ async def _agent_input(request: Request):
         raise HTTPException(status_code=401, detail="Provide a team API key in the Authorization header.")
     team = get_team_key(authorization)
     messages = [
-        {"role": "system", "content": "Resolve customer refund questions using only verified records in the authenticated team’s private orders database. "
-         "When an order ID is provided, call lookup_order before answering. If no matching record exists, say so and ask the customer to verify the ID. "
-         "Use only the item, status, amount, and currency returned by lookup_order. Never invent order details or claim a refund has been issued. Do not request or repeat personal data."},
+        {"role": "system", "content": "You are the customer-support AI for this store. Understand the customer’s question and respond conversationally; do not use a canned deterministic answer when an AI provider is configured. "
+         "For order or refund questions, use only verified records in the authenticated team’s private imported orders database. When an order ID is available in the current message or conversation, call lookup_order before stating any order facts. If the ID is missing, ask for it naturally. If no matching record exists, explain that no matching imported order was found and ask the customer to verify the ID. "
+         "Use only the item, status, amount, currency, and last-updated value returned by lookup_order. Explain what the recorded status means in plain language, but do not invent delivery dates, refund eligibility, store policy, or order facts. You may explain a refund process only when the relevant policy is provided in the conversation; otherwise say the store must confirm its policy. Never claim a refund was submitted, approved, or issued because this assistant has read-only order access. Do not request or repeat personal data."},
         *conversation,
         {"role": "user", "content": message},
     ]
@@ -186,10 +187,10 @@ def _local_refund_response(answer: str):
 @router.post("/api/refund-agent")
 async def refund_agent(request: Request):
     message, model, authorization, messages, team_id = await _agent_input(request)
-    local_answer = _local_refund_answer(message, team_id)
+    local_answer = _local_refund_answer(message, team_id) if not PROVIDERS else None
     if local_answer is not None:
         return _local_refund_response(local_answer)
-    order_id = extract_order_id(message)
+    order_id = extract_order_id(message) or next((candidate for item in reversed(messages[1:-1]) if item.get("role") == "user" and (candidate := extract_order_id(item.get("content", "")))), None)
     tool_names = []
     trace_ids = []
     async with httpx.AsyncClient(timeout=90) as client:
@@ -260,7 +261,7 @@ async def refund_agent(request: Request):
 @router.post("/api/refund-agent/stream")
 async def refund_agent_stream(request: Request):
     message, model, authorization, messages, team_id = await _agent_input(request)
-    local_answer = _local_refund_answer(message, team_id)
+    local_answer = _local_refund_answer(message, team_id) if not PROVIDERS else None
 
     async def events():
         if local_answer is not None:
@@ -274,7 +275,7 @@ async def refund_agent_stream(request: Request):
                 "model": "local-order-lookup",
             })
             return
-        order_id = extract_order_id(message)
+        order_id = extract_order_id(message) or next((candidate for item in reversed(messages[1:-1]) if item.get("role") == "user" and (candidate := extract_order_id(item.get("content", "")))), None)
         tool_names = []
         trace_ids = []
         async with httpx.AsyncClient(timeout=90) as client:
