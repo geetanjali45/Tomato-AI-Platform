@@ -13,12 +13,15 @@ from . import telemetry
 from .config import (
     CACHE_THRESHOLD,
     CACHE_TTL_SECONDS,
+    DATABASE_URL,
+    DB_SCHEMA,
     EVAL_HOOKS_ENABLED,
     PROVIDERS,
     PUBLIC_APP_ACCESS,
     SHADOW_MODEL,
     SHADOW_PROVIDER,
     SHADOW_SAMPLE_RATE,
+    SINGLE_INSTANCE_FAST_PATH,
 )
 from .providers import call_provider, close_provider_client, circuits, provider_cost
 from .security import (
@@ -379,7 +382,17 @@ def export_diagnostics(_: bool = Depends(require_admin)):
     return {
         "generated_at": now.isoformat(),
         "window": "24h",
-        "service": {"name": "Tomato AI Gateway", "gateway": gateway_status(), "configured_providers": sorted(PROVIDERS)},
+        "service": {
+            "name": "Tomato AI Gateway",
+            "gateway": gateway_status(),
+            "database_backend": "postgres" if DATABASE_URL else "sqlite",
+            "database_schema": DB_SCHEMA if DATABASE_URL else None,
+            "single_instance_fast_path": SINGLE_INSTANCE_FAST_PATH,
+            "eval_hooks_enabled": EVAL_HOOKS_ENABLED,
+            "shadow_enabled": bool(SHADOW_PROVIDER),
+            "configured_providers": sorted(PROVIDERS),
+            "trace_queue_drops": telemetry.trace_drops,
+        },
         "usage": {
             "requests": requests, "errors": errors,
             "error_rate": round(errors / requests, 4) if requests else 0,
