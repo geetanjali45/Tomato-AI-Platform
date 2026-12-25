@@ -299,7 +299,15 @@ function renderModels(data){
  const select=$('agentModel'),selected=select.value||'auto';
  const models=Array.isArray(data.models)?data.models:[];
  select.innerHTML='<option value="auto">Auto · team routing policy</option>'+models.map(model=>`<option value="${escapeHtml(model.id)}">${escapeHtml(model.id)} · ${escapeHtml(model.provider)}${model.default?' · default':''}</option>`).join('');
- select.value=models.some(model=>model.id===selected)?selected:'auto'
+ select.value=models.some(model=>model.id===selected)?selected:'auto';
+ configuredProviders.forEach(name=>{
+  const state=document.querySelector(`[data-provider-state="${CSS.escape(name)}"]`),card=state?.closest('.provider-intel-card');
+  if(!card)return;
+  let list=card.querySelector('.provider-model-list');
+  if(!list){list=document.createElement('div');list.className='provider-model-list';card.append(list)}
+  const available=models.filter(item=>item.provider===name),visible=available.slice(0,4);
+  list.innerHTML=visible.length?'<span>Available models</span><div>'+visible.map(item=>'<code title="'+escapeHtml(item.id)+'">'+escapeHtml(item.id)+'</code>').join('')+(available.length>visible.length?'<small>+'+(available.length-visible.length)+' more in model selector</small>':'')+'</div>':'<span>No model IDs returned by the provider catalogue.</span>';
+ })
 }
 function renderSystemStatus(data){
  setPublicAppAccess(data.public_app_access);
@@ -447,7 +455,7 @@ function renderShadowReport(data){
  const latest=(data.comparisons||[]).slice(0,5);
  const state=data.enabled?`Enabled · ${escapeHtml(data.candidate_model||data.candidate_provider)} · ${(Number(data.sample_rate)*100).toFixed(1)}% sample`:'Disabled; configure TOMATO_SHADOW_PROVIDER and TOMATO_SHADOW_SAMPLE_RATE to enable.';
  const summary=`<p>${state}</p><p>${Number(data.comparisons)} comparisons · mean similarity ${data.mean_similarity===null?'—':Number(data.mean_similarity).toFixed(4)} · shadow spend ${formatInr(data.shadow_spend_inr)} (${escapeHtml(selectedTimeRange.label.toLowerCase())})</p>`;
- const rows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>${formatInr(item.cost_inr)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:'<p>No shadow comparisons recorded.</p>';
+ const rows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>${formatInr(item.cost_inr)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`?'<div class="empty-state">Waiting for eligible traffic. Shadow comparisons run only for sampled, non-streaming requests without tools or structured output, and the candidate must differ from the primary provider. Results appear after a real comparison completes; no synthetic rows are added.</div>':'<div class="empty-state">Shadow comparison is off. Configure a candidate provider and sample rate to collect real comparisons.</div>';
  $('shadowReport').innerHTML=summary+rows
 }
 function renderLineInsight(containerId,series,key,color,unit){
