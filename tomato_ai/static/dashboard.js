@@ -239,7 +239,7 @@ function setPublicAppAccess(enabled){
  document.body.classList.toggle('public-demo',publicAppAccess);
  document.body.classList.toggle('admin-authenticated',Boolean(adminToken));
  $('adminAccess').textContent=adminToken?'Admin sign out':'Admin sign in';
- $('adminAccess').classList.toggle('hidden',Boolean(adminToken));
+ $('adminAccess').classList.remove('hidden');
   document.querySelectorAll('[data-admin-navigation],[data-admin-only]').forEach(item=>item.classList.toggle('hidden',!adminToken));
  const hasMcpAccess=publicAppAccess||Boolean(adminToken);
  $('mcpSendButton').disabled=!hasMcpAccess;
