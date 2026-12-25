@@ -524,7 +524,7 @@ def list_teams(_: bool = Depends(require_public_read)):
         )]
 
 @router.patch("/api/teams/{team_id}")
-def update_team(team_id: int, update: TeamUpdate, _: Any = Depends(require_public_app)):
+def update_team(team_id: int, update: TeamUpdate, is_admin: bool = Depends(require_public_app)):
     values = update.dict(exclude_unset=True)
     if "name" in values:
         values["name"] = values["name"].strip()
@@ -565,6 +565,7 @@ def update_team(team_id: int, update: TeamUpdate, _: Any = Depends(require_publi
         cursor = c.execute("UPDATE teams SET " + assignments + " WHERE id=?", list(values.values()) + [team_id])
         if not cursor.rowcount:
             raise HTTPException(status_code=404, detail="Team not found.")
+        record_audit_event(c, "admin" if is_admin else "public", "team.updated", "team", team_id, {"changed_fields": sorted(values)})
     invalidate_team_key_cache(team_id=team_id)
     return {"updated": team_id}
 
@@ -581,7 +582,7 @@ class TeamCreate(BaseModel):
     ab_percent: int = Field(default=0, ge=0, le=100)
 
 @router.post("/api/teams")
-def create_team(body: TeamCreate, _: Any = Depends(require_public_app)):
+def create_team(body: TeamCreate, is_admin: bool = Depends(require_public_app)):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     if body.routing not in ("cheapest", "fastest", "best_quality"):
@@ -616,6 +617,8 @@ def create_team(body: TeamCreate, _: Any = Depends(require_public_app)):
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), "initial-key", body.rpm, utc_now()),
         )
+        record_audit_event(c, "admin" if is_admin else "public", "team.created", "team", team_id, {"name": team_name})
+        record_audit_event(c, "admin" if is_admin else "public", "api_key.created", "api_key", key_cursor.lastrowid, {"team_id": team_id, "label": "initial-key", "rpm": body.rpm})
     get_team_key("Bearer " + raw_key)
     return {"team_id": team_id, "api_key": raw_key, "key_id": key_cursor.lastrowid}
 
@@ -633,7 +636,7 @@ def list_team_keys(team_id: int, _: Any = Depends(require_public_read)):
     return [dict(row) for row in rows]
 
 @router.post("/api/teams/{team_id}/keys")
-def create_team_key(team_id: int, body: KeyCreate, _: Any = Depends(require_public_app)):
+def create_team_key(team_id: int, body: KeyCreate, is_admin: bool = Depends(require_public_app)):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
@@ -646,13 +649,16 @@ def create_team_key(team_id: int, body: KeyCreate, _: Any = Depends(require_publ
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), body.label, rpm, utc_now()),
         )
+        record_audit_event(c, "admin" if is_admin else "public", "api_key.created", "api_key", cursor.lastrowid, {"team_id": team_id, "label": body.label, "rpm": rpm})
     get_team_key("Bearer " + raw_key)
     return {"id": cursor.lastrowid, "api_key": raw_key}
 
 @router.delete("/api/teams/{team_id}/keys/{key_id}")
-def revoke_team_key(team_id: int, key_id: int, _: Any = Depends(require_public_app)):
+def revoke_team_key(team_id: int, key_id: int, is_admin: bool = Depends(require_public_app)):
     with db() as c:
         cursor = c.execute("DELETE FROM api_keys WHERE id=? AND team_id=?", (key_id, team_id))
+        if cursor.rowcount:
+            record_audit_event(c, "admin" if is_admin else "public", "api_key.revoked", "api_key", key_id, {"team_id": team_id})
     if not cursor.rowcount:
         raise HTTPException(status_code=404, detail="API key not found.")
     invalidate_team_key_cache(key_id=key_id)
@@ -663,7 +669,7 @@ class PromptRequest(BaseModel):
     template: str
 
 @router.post("/api/prompts/{name}")
-def create_prompt(name: str, prompt: PromptRequest, _: Any = Depends(require_public_app)):
+def create_prompt(name: str, prompt: PromptRequest, is_admin: bool = Depends(require_public_app)):
     if not name.strip() or len(name) > 100:
         raise HTTPException(status_code=422, detail="Prompt name must be 1-100 characters.")
     with db() as c:
@@ -672,6 +678,7 @@ def create_prompt(name: str, prompt: PromptRequest, _: Any = Depends(require_pub
             "INSERT INTO prompts(name,version,template,created_at) VALUES(?,?,?,?)",
             (name, version, prompt.template, utc_now()),
         )
+        record_audit_event(c, "admin" if is_admin else "public", "prompt.version_created", "prompt", name, {"version": int(version)})
     return {"name": name, "version": version}
 
 @router.get("/api/prompts")
@@ -696,7 +703,7 @@ def list_prompts(name: str, _: bool = Depends(require_public_read)):
         )]
 
 @router.post("/api/prompts/{name}/{version}/promote")
-def promote_prompt(name: str, version: int, _: Any = Depends(require_public_app)):
+def promote_prompt(name: str, version: int, is_admin: bool = Depends(require_public_app)):
     with db() as c:
         if not c.execute("SELECT 1 FROM prompts WHERE name=? AND version=?", (name, version)).fetchone():
             raise HTTPException(status_code=404, detail="Unknown prompt version.")
@@ -704,6 +711,7 @@ def promote_prompt(name: str, version: int, _: Any = Depends(require_public_app)
             "INSERT OR REPLACE INTO active_prompts(name,version,promoted_at) VALUES(?,?,?)",
             (name, version, utc_now()),
         )
+        record_audit_event(c, "admin" if is_admin else "public", "prompt.promoted", "prompt", name, {"version": version})
     return {"name": name, "version": version, "promoted": True}
 
 class EvalCase(BaseModel):
