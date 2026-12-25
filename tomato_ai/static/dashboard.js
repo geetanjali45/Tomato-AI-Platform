@@ -125,14 +125,15 @@ function renderEvalProviderOptions(){
  const selected=new Set(($('evalModels').value||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean));
  container.replaceChildren();
  if(!configuredProviders.length){container.innerHTML='<p class="empty-state">No providers are configured. Add provider credentials in Providers &amp; routing before running an evaluation.</p>';$('evalModels').value='';container.dataset.initialized='true';return}
- configuredProviders.forEach(provider=>{
+ configuredProviders.forEach((provider,index)=>{
   const label=document.createElement('label');label.className='eval-provider-option';
-  const input=document.createElement('input');input.type='checkbox';input.value=provider;input.checked=initialized?selected.has(provider):(selected.size?selected.has(provider):true);
+  const input=document.createElement('input');input.type='checkbox';input.value=provider;input.checked=initialized?selected.has(provider):(selected.size?selected.has(provider):index<2);
   const copy=document.createElement('span');copy.className='eval-provider-copy';
   const name=document.createElement('strong');name.textContent=provider;
   const meta=document.createElement('small');meta.textContent='Configured';
-  copy.append(name,meta);label.append(input,copy);container.append(label);
+  copy.append(name,meta);label.append(input,copy);label.classList.toggle('is-selected',input.checked);container.append(label);
   input.addEventListener('change',()=>{
+   label.classList.toggle('is-selected',input.checked);
    const chosen=Array.from(container.querySelectorAll('input:checked')).map(item=>item.value);
    $('evalModels').value=chosen.join(',');
    const count=$('evalProviderCount');if(count)count.textContent=chosen.length+' selected';
@@ -320,7 +321,7 @@ function setPublicAppAccess(enabled){
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
- if(!$('evalModels').value.trim()||$('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
+ if(!$('evalModels').value.trim()||$('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.slice(0,2).join(',');
  renderEvalProviderOptions();
  $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<article class="provider-intel-card"><div class="provider-intel-heading"><strong>${escapeHtml(name)}</strong><span class="provider-state" data-provider-state="${escapeHtml(name)}">Not checked</span></div><p class="subline" data-provider-health="${escapeHtml(name)}">Run a health check to inspect availability.</p><div class="provider-intel-stats" data-provider-stats="${escapeHtml(name)}"><span>24h requests <strong>—</strong></span><span>Fallbacks <strong>—</strong></span><span>Errors <strong>—</strong></span><span>Avg latency <strong>—</strong></span></div></article>`).join(''):'<p class="empty-state">No provider secrets are configured.</p>';
  ['createAbProvider','editAbProvider'].forEach(id=>{
@@ -1699,6 +1700,7 @@ document.querySelector('.prompt-stepper')?.addEventListener('keydown',event=>{
  if(target){event.preventDefault();target.focus();setPromptStep(Number(target.dataset.promptStep))}
 });
 setPromptStep(1);
+if(!$('evalCaseRows').children.length){addEvalCase();setFormSnapshot('dataset')}
 
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
