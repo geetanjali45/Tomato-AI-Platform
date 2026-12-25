@@ -333,7 +333,7 @@ def metrics(
 def list_audit_events(
     limit: int = 50,
     offset: int = 0,
-    _: bool = Depends(require_admin),
+    _: bool = Depends(require_public_read),
 ):
     limit = max(1, min(limit, 100))
     offset = max(0, offset)
@@ -356,7 +356,7 @@ def list_audit_events(
 
 
 @router.get("/api/diagnostics/export")
-def export_diagnostics(_: bool = Depends(require_admin)):
+def export_diagnostics(_: bool = Depends(require_public_read)):
     now = datetime.now(timezone.utc)
     start = (now - timedelta(hours=24)).isoformat()
     with db() as c:

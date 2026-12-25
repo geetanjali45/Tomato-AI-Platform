@@ -241,7 +241,8 @@ function setPublicAppAccess(enabled){
  document.body.classList.toggle('admin-authenticated',Boolean(adminToken));
  $('adminAccess').textContent=adminToken?'Admin sign out':'Admin sign in';
  $('adminAccess').classList.remove('hidden');
-  document.querySelectorAll('[data-admin-navigation],[data-admin-only]').forEach(item=>item.classList.toggle('hidden',!adminToken));
+  document.querySelectorAll('[data-public-or-admin]').forEach(item=>item.classList.toggle('hidden',!(publicAppAccess||adminToken)));
+ document.querySelectorAll('[data-admin-only]').forEach(item=>item.classList.toggle('hidden',!adminToken));
  const hasMcpAccess=publicAppAccess||Boolean(adminToken);
  $('mcpSendButton').disabled=!hasMcpAccess;
  document.querySelectorAll('[data-mcp-tool]').forEach(button=>button.disabled=!hasMcpAccess);
@@ -1061,7 +1062,7 @@ function renderRoute(path,replace=false){
  if(route==='/traces')loadTraces();
  if(route==='/prompts')loadPrompts();
  if(route==='/providers'&&configuredProviders.length&&!providerHealthChecked)checkProviderHealth();
- if(route==='/audit'&&adminToken)loadAudit(0)
+ if(route==='/audit'&&(publicAppAccess||adminToken))loadAudit(0)
 }
 function navigateTo(path){
  renderRoute(path);
@@ -1084,7 +1085,7 @@ function getCommandCatalog(){
   {label:'Refund sandbox',detail:'Conversational reference agent',action:()=>navigateTo('/sandbox')},
   {label:'Providers and routing',detail:'Configured routes and shadow report',action:()=>navigateTo('/providers')},
   {label:'MCP platform tools',detail:'Ask platform questions',action:()=>navigateTo('/mcp')},
-  ...(adminToken?[{label:'Administrative audit log',detail:'Review administrative changes',action:()=>navigateTo('/audit')},{label:'Export sanitized diagnostics',detail:'Download a safe operational report',action:exportDiagnostics}]:[]),
+  ...((publicAppAccess||adminToken)?[{label:'Administrative audit log',detail:'Review administrative changes',action:()=>navigateTo('/audit')},{label:'Export sanitized diagnostics',detail:'Download a safe operational report',action:exportDiagnostics}]:[]),
  ];
  teamsData.forEach(team=>commands.push({
    label:`Manage keys and quotas · ${team.name}`,
@@ -1164,7 +1165,7 @@ async function loadAudit(offset=0){
   $('auditPagination').innerHTML=`<button class="secondary" type="button" data-audit-page="prev" ${previous?'':'disabled'}>Previous</button><span class="table-note">Showing ${data.total?auditOffset+1:0}–${Math.min(auditOffset+25,Number(data.total))} of ${Number(data.total)}</span><button class="secondary" type="button" data-audit-page="next" ${next?'':'disabled'}>Next</button>`;
   $('auditPagination').querySelectorAll('[data-audit-page]').forEach(button=>button.addEventListener('click',()=>loadAudit(auditOffset+(button.dataset.auditPage==='next'?25:-25))))
  }catch(error){
-  $('auditSummary').textContent='Audit access requires an authenticated administrator.';
+  $('auditSummary').textContent='Unable to load the audit log. Check your connection and try again.';
   body.innerHTML=`<tr><td colspan="5" class="trace-error">${escapeHtml(error.message)}</td></tr>`;
   $('auditPagination').replaceChildren()
  }

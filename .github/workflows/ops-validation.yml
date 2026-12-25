@@ -127,14 +127,14 @@ jobs:
               })
               assert mcp.status_code == 200, mcp.text
 
-              audit = client.get("/api/audit", headers=admin)
+              audit = client.get("/api/audit")
               assert audit.status_code == 200, audit.text
               actions = [event["action"] for event in audit.json()["events"]]
               assert "team.created" in actions, actions
               assert "api_key.created" in actions, actions
               assert "mcp.tool_executed" in actions, actions
 
-              diagnostics = client.get("/api/diagnostics/export", headers=admin)
+              diagnostics = client.get("/api/diagnostics/export")
               assert diagnostics.status_code == 200, diagnostics.text
               report = diagnostics.json()
               serialized = str(report)
@@ -143,8 +143,8 @@ jobs:
               assert report["service"]["database_backend"] == "sqlite", report
               assert report["service"]["configured_providers"] == ["groq"], report
               assert "mock failure" not in serialized
-              assert client.get("/api/audit").status_code == 401
-              assert client.get("/api/diagnostics/export").status_code == 401
+              assert client.get("/api/audit", headers={"Authorization": "Bearer invalid-token"}).status_code == 401
+              assert client.get("/api/diagnostics/export", headers={"Authorization": "Bearer invalid-token"}).status_code == 401
               print("Operational API smoke checks passed.")
           provider_server.shutdown()
           PY
