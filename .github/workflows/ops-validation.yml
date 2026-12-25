@@ -159,7 +159,7 @@ jobs:
                   "models": ["groq", "openai"], "versions": [1, 2]
               })
               assert blocked_eval.status_code == 503, blocked_eval.text
-              assert "groq" in blocked_eval.json()["detail"] and "model" in blocked_eval.json()["detail"], blocked_eval.text
+              assert "groq (openai/gpt-oss-20b)" in blocked_eval.json()["detail"] and "Provider rejected" in blocked_eval.json()["detail"], blocked_eval.text
               provider_response_status = 200
               preflight = client.get("/api/eval/preflight?providers=groq,openai")
               assert preflight.status_code == 200, preflight.text
