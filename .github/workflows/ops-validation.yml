@@ -503,6 +503,7 @@ jobs:
             }
             await page.locator('#promptStepTab4').click();
             await page.waitForFunction(() => !document.querySelector('#promptStep4').classList.contains('hidden'));
+            await page.waitForFunction(() => document.querySelectorAll('#evalProviderChoices .eval-provider-option').length >= 2);
             if (await page.locator('#evalCaseRows .eval-case-row').count() !== 1) {
               throw new Error('Evaluation should start with one editable test-case row.');
             }
