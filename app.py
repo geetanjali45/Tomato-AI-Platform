@@ -83,7 +83,6 @@ def health():
 
 @app.post("/v1/chat/completions")
 async def completion(request: Request):
-    request_started = time.perf_counter()
     status = gateway_status() if SINGLE_INSTANCE_FAST_PATH else await asyncio.to_thread(gateway_status)
     if not status["enabled"]:
         return openai_error("The Tomato gateway is temporarily disabled.", "gateway_disabled", 503)
@@ -96,6 +95,8 @@ async def completion(request: Request):
         return openai_error(str(error.detail), "invalid_api_key", error.status_code)
     try:
         payload = await request.json()
+        # Start gateway timing only after the complete client body has arrived.
+        request_started = time.perf_counter()
     except Exception:
         return openai_error("Request body must be valid JSON.", "invalid_request", 400)
     if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
