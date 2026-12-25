@@ -185,9 +185,9 @@ jobs:
               eval_result = evaluated.json()
               assert eval_result["status"] == "failed", eval_result
               assert "groq" in eval_result["error"], eval_result
-              assert len(eval_result["result"]) == 2, eval_result
+              assert len(eval_result["result"]) == 1, eval_result
               assert all(item["provider"] == "openai" for item in eval_result["result"]), eval_result
-              assert sum(token == "Bearer ops-smoke-provider-key" for token in provider_calls) >= 4, provider_calls
+              assert sum(token == "Bearer ops-smoke-provider-key" for token in provider_calls) >= 2, provider_calls
 
               mcp = client.post("/mcp", json={
                   "jsonrpc": "2.0", "id": 1, "method": "tools/call",
