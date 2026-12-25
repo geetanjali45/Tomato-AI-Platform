@@ -96,7 +96,12 @@ async def mcp_endpoint(request: Request, is_admin: bool = Depends(require_public
                 "error": {"code": -32602, "message": str(exc)},
             })
         start_value, end_value = start.isoformat(), end.isoformat()
-        value = execute_tool(name, start_value, end_value)
+        try:
+            value = execute_tool(name, start_value, end_value)
+        except Exception as exc:
+            with db() as connection:
+                record_audit_event(connection, "admin" if is_admin else "public", "mcp.tool_executed", "mcp_tool", name, {"start_time": start_value, "end_time": end_value, "outcome": "failed", "error_type": type(exc).__name__})
+            raise
         with db() as connection:
             record_audit_event(connection, "admin" if is_admin else "public", "mcp.tool_executed", "mcp_tool", name, {"start_time": start_value, "end_time": end_value, "outcome": "success"})
         return JSONResponse({
