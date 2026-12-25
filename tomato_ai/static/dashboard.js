@@ -747,7 +747,7 @@ async function refresh(){
   $('requests').textContent=Number(metrics.requests).toLocaleString();
    $('p50').textContent=formatLatency(metrics.p50_ms);
    $('p95').textContent=formatLatency(metrics.p95_ms);
-  $('spend').textContent='₹'+Number(metrics.spend_inr).toFixed(2);
+  $('spend').textContent=formatInr(metrics.spend_inr);
   $('errorRate').textContent=(Number(metrics.error_rate)*100).toFixed(2)+'%';
   $('cacheRate').textContent=(Number(metrics.cache_hit_rate)*100).toFixed(1)+'%';
   $('traceDrops').textContent=Number(metrics.trace_queue_drops).toLocaleString();
@@ -1561,7 +1561,7 @@ setPublicAppAccess(publicAppAccessConfigured);
 loadPrompts();
 renderRoute(location.pathname,true);
 if(publicAppAccessConfigured){
- refresh();loadPrompts();checkProviderHealth()
+ refresh().then(()=>checkProviderHealth());loadPrompts()
 }else{
  $('adminLoginCancel').classList.add('hidden');
  $('adminLoginDialog').showModal();$('adminTokenInput').focus()
