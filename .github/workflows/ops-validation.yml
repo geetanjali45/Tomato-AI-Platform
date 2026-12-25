@@ -1,0 +1,206 @@
+name: Operations feature validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "tomato_ai/**"
+      - "README.md"
+      - "ARCHITECTURE.md"
+      - ".github/workflows/ops-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "tomato_ai/**"
+      - "README.md"
+      - "ARCHITECTURE.md"
+      - ".github/workflows/ops-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TOMATO_LOAD_DOTENV: "false"
+      TOMATO_DB_PATH: /tmp/tomato-ops-smoke.sqlite3
+      TOMATO_PUBLIC_APP_ACCESS: "true"
+      TOMATO_ADMIN_TOKEN: ops-smoke-admin-token
+      TOMATO_EVAL_HOOKS_ENABLED: "true"
+      TOMATO_GROQ_API_KEY: ops-smoke-provider-key
+      TOMATO_GROQ_BASE_URL: http://127.0.0.1:8765/v1
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_SHA" \
+            --output /tmp/tomato-source.tar.gz
+          mkdir -p /tmp/tomato-source
+          tar -xzf /tmp/tomato-source.tar.gz --strip-components=1 -C /tmp/tomato-source
+          cp -a /tmp/tomato-source/. "$GITHUB_WORKSPACE/"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install application dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check Python and browser JavaScript syntax
+        run: |
+          python -m compileall -q app.py tomato_ai
+          node --check tomato_ai/static/dashboard.js
+      - name: Exercise operational APIs against isolated SQLite
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timezone
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          import threading
+          from fastapi.testclient import TestClient
+
+          provider_response_status = 200
+          class ProviderHandler(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(provider_response_status)
+                  self.send_header("Content-Type", "application/json")
+                  self.end_headers()
+                  self.wfile.write(b'{"data": []}')
+              def log_message(self, *_args):
+                  pass
+
+          provider_server = ThreadingHTTPServer(("127.0.0.1", 8765), ProviderHandler)
+          provider_thread = threading.Thread(target=provider_server.serve_forever, daemon=True)
+          provider_thread.start()
+
+          from app import app
+          from tomato_ai.storage import db
+
+          admin = {"Authorization": "Bearer ops-smoke-admin-token"}
+          with TestClient(app) as client:
+              assert client.get("/healthz").status_code == 200
+              assert client.get("/audit").status_code == 200
+              created = client.post("/api/teams", json={
+                  "name": "ops-smoke-team", "rpm": 20, "budget_inr": 100,
+                  "budget_tokens": 1000, "routing": "cheapest"
+              })
+              assert created.status_code == 200, created.text
+              team_id = created.json()["team_id"]
+
+              now = datetime.now(timezone.utc).isoformat()
+              with db() as connection:
+                  for index, latency in enumerate((100, 200, 300, 400, 500)):
+                      connection.execute(
+                          "INSERT INTO traces(id,team_id,provider,latency_ms,created_at,fallback,error) VALUES(?,?,?,?,?,?,?)",
+                          (f"ops-smoke-{index}", team_id, "groq", latency, now, 1 if index == 1 else 0, "mock failure" if index == 2 else None),
+                      )
+
+              metrics = client.get("/api/metrics").json()
+              assert metrics["requests"] == 5, metrics
+              assert metrics["p50_ms"] == 300.0, metrics
+              assert metrics["p95_ms"] == 480.0, metrics
+
+              health = client.get("/api/providers/health")
+              assert health.status_code == 200, health.text
+              provider = health.json()["providers"][0]
+              assert provider["provider"] == "groq" and provider["status"] == "healthy", provider
+              assert provider["activity_24h"]["requests"] == 5, provider
+              assert provider["activity_24h"]["fallbacks"] == 1, provider
+              assert provider["activity_24h"]["errors"] == 1, provider
+              assert provider["activity_24h"]["avg_latency_ms"] == 300.0, provider
+              provider_response_status = 429
+              limited = client.get("/api/providers/health").json()["providers"][0]
+              assert limited["status"] == "degraded", limited
+
+              mcp = client.post("/mcp", json={
+                  "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                  "params": {"name": "tomato_platform_summary", "arguments": {}}
+              })
+              assert mcp.status_code == 200, mcp.text
+
+              audit = client.get("/api/audit", headers=admin)
+              assert audit.status_code == 200, audit.text
+              actions = [event["action"] for event in audit.json()["events"]]
+              assert "team.created" in actions, actions
+              assert "api_key.created" in actions, actions
+              assert "mcp.tool_executed" in actions, actions
+
+              diagnostics = client.get("/api/diagnostics/export", headers=admin)
+              assert diagnostics.status_code == 200, diagnostics.text
+              report = diagnostics.json()
+              serialized = str(report)
+              assert created.json()["api_key"] not in serialized
+              assert "prompts" in report["redactions"]
+              assert report["service"]["database_backend"] == "sqlite", report
+              assert report["service"]["configured_providers"] == ["groq"], report
+              assert "mock failure" not in serialized
+              assert client.get("/api/audit").status_code == 401
+              assert client.get("/api/diagnostics/export").status_code == 401
+              print("Operational API smoke checks passed.")
+          provider_server.shutdown()
+          PY
+
+      - name: Walk through dashboard routes in Chromium
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright@1.55.0
+          npx playwright install --with-deps chromium
+          python -m uvicorn app:app --host 127.0.0.1 --port 8127 > /tmp/tomato-ui.log 2>&1 &
+          echo $! > /tmp/tomato-ui.pid
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8127/healthz > /dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --show-error --fail http://127.0.0.1:8127/healthz
+          node <<'JS'
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch({ headless: true });
+            const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+            const pageErrors = [];
+            page.on('pageerror', error => pageErrors.push(error.message));
+            const base = 'http://127.0.0.1:8127';
+            for (const route of ['/', '/providers', '/traces', '/prompts', '/sandbox', '/teams', '/mcp']) {
+              await page.goto(base + route, { waitUntil: 'networkidle' });
+              await page.waitForFunction(path => {
+                const view = document.querySelector('[data-spa-view="' + path + '"]');
+                return view && !view.classList.contains('is-inactive');
+              }, route);
+            }
+            await page.goto(base + '/', { waitUntil: 'networkidle' });
+            await page.locator('#themeToggle').click();
+            await page.locator('#adminAccess').click();
+            await page.locator('#adminTokenInput').fill('ops-smoke-admin-token');
+            await page.locator('#adminLoginForm button[type="submit"]').click();
+            await page.waitForFunction(() => document.querySelector('#adminAccess').textContent.includes('sign out'));
+            await page.locator('a[data-route="/audit"]').click();
+            await page.locator('#refreshAudit').click();
+            await page.waitForFunction(() => !document.querySelector('#auditRows').textContent.includes('Loading audit'));
+            const [download] = await Promise.all([
+              page.waitForEvent('download'),
+              page.locator('#diagnosticsExport').click()
+            ]);
+            if (!download.suggestedFilename().startsWith('tomato-ai-diagnostics-')) {
+              throw new Error('Diagnostics export filename was unexpected.');
+            }
+            const mobile = await browser.newPage({ viewport: { width: 375, height: 812 } });
+            await mobile.goto(base + '/', { waitUntil: 'networkidle' });
+            await mobile.locator('#navToggle').click();
+            await mobile.waitForFunction(() => document.querySelector('#sidebar').classList.contains('open'));
+            await mobile.locator('a[data-route="/providers"]').click();
+            await mobile.waitForFunction(() => location.pathname === '/providers');
+            if (pageErrors.length) throw new Error('Browser page errors: ' + pageErrors.join('; '));
+            console.log('Chromium dashboard walkthrough passed: routes, theme, admin audit, diagnostics download, and mobile navigation.');
+            await browser.close();
+          })().catch(error => { console.error(error); process.exit(1); });
+          JS
+          kill "$(cat /tmp/tomato-ui.pid)" || true

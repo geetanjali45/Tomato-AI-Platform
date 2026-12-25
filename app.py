@@ -112,6 +112,6 @@ async def completion(request: Request):
 
 @app.get("/{view_path}", response_class=HTMLResponse, include_in_schema=False)
 def dashboard_view(view_path: str):
-    if view_path not in {"traces", "prompts", "sandbox", "teams", "providers", "mcp"}:
+    if view_path not in {"traces", "prompts", "sandbox", "teams", "providers", "mcp", "audit"}:
         raise HTTPException(status_code=404, detail="Page not found.")
     return HTMLResponse(DASHBOARD_HTML)

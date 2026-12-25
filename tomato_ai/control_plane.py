@@ -2,7 +2,7 @@ import asyncio
 import json
 import secrets
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -13,12 +13,15 @@ from . import telemetry
 from .config import (
     CACHE_THRESHOLD,
     CACHE_TTL_SECONDS,
+    DATABASE_URL,
+    DB_SCHEMA,
     EVAL_HOOKS_ENABLED,
     PROVIDERS,
     PUBLIC_APP_ACCESS,
     SHADOW_MODEL,
     SHADOW_PROVIDER,
     SHADOW_SAMPLE_RATE,
+    SINGLE_INSTANCE_FAST_PATH,
 )
 from .providers import call_provider, close_provider_client, circuits, provider_cost
 from .security import (
@@ -38,11 +41,23 @@ from .service_state import (
     set_gateway_enabled,
     set_key_issuance_enabled,
 )
-from .storage import db, lock_team_name_writes
+from .storage import db, lock_team_name_writes, record_audit_event
 from .time_ranges import parse_time_range
 
 router = APIRouter()
 eval_tasks: Dict[int, asyncio.Task] = {}
+
+
+def _percentile(sorted_values: List[float], percentile: float):
+    """Return a linearly interpolated percentile (Hyndman-Fan type 7)."""
+    if not sorted_values:
+        return None
+    position = (len(sorted_values) - 1) * percentile
+    lower = int(position)
+    upper = min(lower + 1, len(sorted_values) - 1)
+    fraction = position - lower
+    value = sorted_values[lower] + (sorted_values[upper] - sorted_values[lower]) * fraction
+    return round(value, 2)
 
 
 class GatewayToggleRequest(BaseModel):
@@ -74,6 +89,8 @@ def update_gateway_state(body: GatewayToggleRequest, _: Any = Depends(require_ad
             detail=f"Type {expected} exactly to confirm this change.",
         )
     set_gateway_enabled(body.enabled)
+    with db() as c:
+        record_audit_event(c, "admin", "gateway.enabled" if body.enabled else "gateway.paused", "gateway", metadata={"enabled": body.enabled})
     return gateway_status()
 
 
@@ -94,6 +111,7 @@ def disable_all_keys(body: DisableAllKeysRequest, _: Any = Depends(require_admin
             "INSERT OR REPLACE INTO system_settings(name,value) VALUES(?,?)",
             ("key_issuance_enabled", "false"),
         )
+        record_audit_event(c, "admin", "api_keys.disabled_all", "api_keys", metadata={"disabled_count": cursor.rowcount})
     invalidate_team_key_cache()
     clear_rate_limit()
     return {"disabled_count": cursor.rowcount}
@@ -108,6 +126,8 @@ def update_key_issuance(body: GatewayToggleRequest, _: Any = Depends(require_adm
             detail=f"Type {expected} exactly to confirm this change.",
         )
     set_key_issuance_enabled(body.enabled)
+    with db() as c:
+        record_audit_event(c, "admin", "key_issuance.enabled" if body.enabled else "key_issuance.paused", "api_keys", metadata={"enabled": body.enabled})
     return {"key_issuance_enabled": key_issuance_enabled()}
 
 
@@ -172,8 +192,29 @@ async def probe_provider(name: str) -> Dict[str, Any]:
 
 
 @router.get("/api/providers/health", include_in_schema=False)
-async def provider_health(_: Any = Depends(require_public_read)):
-    return {"providers": await asyncio.gather(*(probe_provider(name) for name in PROVIDERS))}
+async def provider_health(_: bool = Depends(require_public_read)):
+    results = await asyncio.gather(*(probe_provider(name) for name in PROVIDERS))
+    since = datetime.now(timezone.utc).timestamp() - 24 * 60 * 60
+    since_value = datetime.fromtimestamp(since, timezone.utc).isoformat()
+    with db() as c:
+        for item in results:
+            stats = c.execute(
+                """SELECT COUNT(*) AS requests,
+                          SUM(CASE WHEN error IS NOT NULL AND error<>'' THEN 1 ELSE 0 END) AS errors,
+                          SUM(CASE WHEN fallback=1 THEN 1 ELSE 0 END) AS fallbacks,
+                          AVG(latency_ms) AS avg_latency_ms
+                   FROM traces WHERE provider=? AND created_at>=?""",
+                (item["provider"], since_value),
+            ).fetchone()
+            requests = int(stats["requests"] or 0)
+            item["activity_24h"] = {
+                "requests": requests,
+                "errors": int(stats["errors"] or 0),
+                "fallbacks": int(stats["fallbacks"] or 0),
+                "error_rate": round(int(stats["errors"] or 0) / requests, 4) if requests else 0,
+                "avg_latency_ms": round(float(stats["avg_latency_ms"]), 1) if stats["avg_latency_ms"] is not None else None,
+            }
+    return {"window": "24h", "providers": results}
 
 
 class EvalTeamRequest(BaseModel):
@@ -198,10 +239,12 @@ def create_eval_team(body: EvalTeamRequest = EvalTeamRequest()):
              json.dumps(body.blocked_topics), body.cache_threshold, body.cache_ttl, utc_now()),
         )
         team_id = cursor.lastrowid
-        c.execute(
+        key_cursor = c.execute(
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), "evaluation-key", body.rpm, utc_now()),
         )
+        record_audit_event(c, "system", "eval_team.created", "team", team_id, {"source": "evaluation_hook"})
+        record_audit_event(c, "system", "api_key.created", "api_key", key_cursor.lastrowid, {"team_id": team_id, "source": "evaluation_hook", "rpm": body.rpm})
     get_team_key("Bearer " + raw_key)
     return {"api_key": raw_key}
 
@@ -228,11 +271,6 @@ def metrics(
         ).fetchall()
         teams = c.execute("SELECT id,name,used_inr,used_tokens,budget_inr,budget_tokens FROM teams").fetchall()
     latencies = sorted(float(row["latency_ms"]) for row in rows)
-
-    def percentile(p):
-        if not latencies:
-            return None
-        return round(latencies[min(len(latencies) - 1, int((len(latencies) - 1) * p))], 2)
 
     spend = {}
     spend_by_team = {}
@@ -278,7 +316,7 @@ def metrics(
     cache_hits = sum(int(bool(row["cache_hit"])) for row in rows)
     return {
         "window_start": start_value, "window_end": end_value,
-        "requests": len(rows), "p50_ms": percentile(0.50), "p95_ms": percentile(0.95),
+        "requests": len(rows), "p50_ms": _percentile(latencies, 0.50), "p95_ms": _percentile(latencies, 0.95),
         "error_rate": round(sum(1 for row in rows if row["error"]) / len(rows), 4) if rows else 0,
         "spend_inr": round(sum(float(row["cost_inr"]) for row in rows), 6),
         "cache_hit_rate": round(cache_hits / cache_total, 4) if cache_total else 0,
@@ -288,6 +326,87 @@ def metrics(
         )[:8],
         "series": series,
         "teams": [dict(row) for row in teams],
+    }
+
+
+@router.get("/api/audit")
+def list_audit_events(
+    limit: int = 50,
+    offset: int = 0,
+    _: bool = Depends(require_admin),
+):
+    limit = max(1, min(limit, 100))
+    offset = max(0, offset)
+    with db() as c:
+        rows = c.execute(
+            "SELECT id,actor,action,resource_type,resource_id,metadata,created_at "
+            "FROM audit_events ORDER BY id DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+        total = c.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
+    events = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["metadata"] = json.loads(item["metadata"] or "{}")
+        except (TypeError, ValueError):
+            item["metadata"] = {}
+        events.append(item)
+    return {"events": events, "total": int(total), "limit": limit, "offset": offset}
+
+
+@router.get("/api/diagnostics/export")
+def export_diagnostics(_: bool = Depends(require_admin)):
+    now = datetime.now(timezone.utc)
+    start = (now - timedelta(hours=24)).isoformat()
+    with db() as c:
+        metrics_row = c.execute(
+            """SELECT COUNT(*) AS requests,
+                      SUM(CASE WHEN error IS NOT NULL AND error<>'' THEN 1 ELSE 0 END) AS errors,
+                      AVG(latency_ms) AS avg_latency_ms,
+                      SUM(cost_inr) AS spend_inr,
+                      SUM(CASE WHEN fallback=1 THEN 1 ELSE 0 END) AS fallbacks
+               FROM traces WHERE created_at>=?""",
+            (start,),
+        ).fetchone()
+        recent_errors = c.execute(
+            """SELECT id,provider,latency_ms,created_at FROM traces
+               WHERE error IS NOT NULL AND error<>'' AND created_at>=?
+               ORDER BY created_at DESC LIMIT 20""",
+            (start,),
+        ).fetchall()
+        active_keys = int(c.execute("SELECT COUNT(*) FROM api_keys WHERE active=1").fetchone()[0])
+        team_count = int(c.execute("SELECT COUNT(*) FROM teams").fetchone()[0])
+    requests = int(metrics_row["requests"] or 0)
+    errors = int(metrics_row["errors"] or 0)
+    return {
+        "generated_at": now.isoformat(),
+        "window": "24h",
+        "service": {
+            "name": "Tomato AI Gateway",
+            "gateway": gateway_status(),
+            "database_backend": "postgres" if DATABASE_URL else "sqlite",
+            "database_schema": DB_SCHEMA if DATABASE_URL else None,
+            "single_instance_fast_path": SINGLE_INSTANCE_FAST_PATH,
+            "eval_hooks_enabled": EVAL_HOOKS_ENABLED,
+            "shadow_enabled": bool(SHADOW_PROVIDER),
+            "configured_providers": sorted(PROVIDERS),
+            "trace_queue_drops": telemetry.trace_drops,
+        },
+        "usage": {
+            "requests": requests, "errors": errors,
+            "error_rate": round(errors / requests, 4) if requests else 0,
+            "avg_latency_ms": round(float(metrics_row["avg_latency_ms"]), 1) if metrics_row["avg_latency_ms"] is not None else None,
+            "spend_inr": round(float(metrics_row["spend_inr"] or 0), 6),
+            "fallbacks": int(metrics_row["fallbacks"] or 0),
+        },
+        "inventory": {"teams": team_count, "active_api_keys": active_keys},
+        "recent_errors": [
+            {"trace_id": row["id"], "provider": row["provider"], "category": "request_failed",
+             "latency_ms": round(float(row["latency_ms"]), 1), "created_at": row["created_at"]}
+            for row in recent_errors
+        ],
+        "redactions": ["API keys", "provider credentials", "prompts", "request and response bodies", "raw error messages"],
     }
 
 @router.get("/api/ab/metrics")
@@ -319,8 +438,8 @@ def ab_metrics(
             **aggregate,
             "error_rate": round(aggregate["errors"] / count, 4) if count else 0,
             "spend_inr": round(aggregate["spend_inr"], 6),
-            "p50_ms": round(latencies[int((len(latencies) - 1) * 0.50)], 2) if latencies else None,
-            "p95_ms": round(latencies[int((len(latencies) - 1) * 0.95)], 2) if latencies else None,
+            "p50_ms": _percentile(latencies, 0.50),
+            "p95_ms": _percentile(latencies, 0.95),
         }
     return {"window_start": start.isoformat(), "window_end": end.isoformat(), "arms": result}
 
@@ -427,7 +546,7 @@ def list_teams(_: bool = Depends(require_public_read)):
         )]
 
 @router.patch("/api/teams/{team_id}")
-def update_team(team_id: int, update: TeamUpdate, _: Any = Depends(require_public_app)):
+def update_team(team_id: int, update: TeamUpdate, is_admin: bool = Depends(require_public_app)):
     values = update.dict(exclude_unset=True)
     if "name" in values:
         values["name"] = values["name"].strip()
@@ -468,6 +587,7 @@ def update_team(team_id: int, update: TeamUpdate, _: Any = Depends(require_publi
         cursor = c.execute("UPDATE teams SET " + assignments + " WHERE id=?", list(values.values()) + [team_id])
         if not cursor.rowcount:
             raise HTTPException(status_code=404, detail="Team not found.")
+        record_audit_event(c, "admin" if is_admin else "public", "team.updated", "team", team_id, {"changed_fields": sorted(values)})
     invalidate_team_key_cache(team_id=team_id)
     return {"updated": team_id}
 
@@ -484,7 +604,7 @@ class TeamCreate(BaseModel):
     ab_percent: int = Field(default=0, ge=0, le=100)
 
 @router.post("/api/teams")
-def create_team(body: TeamCreate, _: Any = Depends(require_public_app)):
+def create_team(body: TeamCreate, is_admin: bool = Depends(require_public_app)):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     if body.routing not in ("cheapest", "fastest", "best_quality"):
@@ -519,6 +639,8 @@ def create_team(body: TeamCreate, _: Any = Depends(require_public_app)):
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), "initial-key", body.rpm, utc_now()),
         )
+        record_audit_event(c, "admin" if is_admin else "public", "team.created", "team", team_id, {"routing": body.routing})
+        record_audit_event(c, "admin" if is_admin else "public", "api_key.created", "api_key", key_cursor.lastrowid, {"team_id": team_id, "rpm": body.rpm})
     get_team_key("Bearer " + raw_key)
     return {"team_id": team_id, "api_key": raw_key, "key_id": key_cursor.lastrowid}
 
@@ -536,7 +658,7 @@ def list_team_keys(team_id: int, _: Any = Depends(require_public_read)):
     return [dict(row) for row in rows]
 
 @router.post("/api/teams/{team_id}/keys")
-def create_team_key(team_id: int, body: KeyCreate, _: Any = Depends(require_public_app)):
+def create_team_key(team_id: int, body: KeyCreate, is_admin: bool = Depends(require_public_app)):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
@@ -549,13 +671,16 @@ def create_team_key(team_id: int, body: KeyCreate, _: Any = Depends(require_publ
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), body.label, rpm, utc_now()),
         )
+        record_audit_event(c, "admin" if is_admin else "public", "api_key.created", "api_key", cursor.lastrowid, {"team_id": team_id, "rpm": rpm})
     get_team_key("Bearer " + raw_key)
     return {"id": cursor.lastrowid, "api_key": raw_key}
 
 @router.delete("/api/teams/{team_id}/keys/{key_id}")
-def revoke_team_key(team_id: int, key_id: int, _: Any = Depends(require_public_app)):
+def revoke_team_key(team_id: int, key_id: int, is_admin: bool = Depends(require_public_app)):
     with db() as c:
         cursor = c.execute("DELETE FROM api_keys WHERE id=? AND team_id=?", (key_id, team_id))
+        if cursor.rowcount:
+            record_audit_event(c, "admin" if is_admin else "public", "api_key.revoked", "api_key", key_id, {"team_id": team_id})
     if not cursor.rowcount:
         raise HTTPException(status_code=404, detail="API key not found.")
     invalidate_team_key_cache(key_id=key_id)
@@ -566,7 +691,7 @@ class PromptRequest(BaseModel):
     template: str
 
 @router.post("/api/prompts/{name}")
-def create_prompt(name: str, prompt: PromptRequest, _: Any = Depends(require_public_app)):
+def create_prompt(name: str, prompt: PromptRequest, is_admin: bool = Depends(require_public_app)):
     if not name.strip() or len(name) > 100:
         raise HTTPException(status_code=422, detail="Prompt name must be 1-100 characters.")
     with db() as c:
@@ -575,6 +700,7 @@ def create_prompt(name: str, prompt: PromptRequest, _: Any = Depends(require_pub
             "INSERT INTO prompts(name,version,template,created_at) VALUES(?,?,?,?)",
             (name, version, prompt.template, utc_now()),
         )
+        record_audit_event(c, "admin" if is_admin else "public", "prompt.version_created", "prompt", name, {"version": int(version)})
     return {"name": name, "version": version}
 
 @router.get("/api/prompts")
@@ -599,7 +725,7 @@ def list_prompts(name: str, _: bool = Depends(require_public_read)):
         )]
 
 @router.post("/api/prompts/{name}/{version}/promote")
-def promote_prompt(name: str, version: int, _: Any = Depends(require_public_app)):
+def promote_prompt(name: str, version: int, is_admin: bool = Depends(require_public_app)):
     with db() as c:
         if not c.execute("SELECT 1 FROM prompts WHERE name=? AND version=?", (name, version)).fetchone():
             raise HTTPException(status_code=404, detail="Unknown prompt version.")
@@ -607,6 +733,7 @@ def promote_prompt(name: str, version: int, _: Any = Depends(require_public_app)
             "INSERT OR REPLACE INTO active_prompts(name,version,promoted_at) VALUES(?,?,?)",
             (name, version, utc_now()),
         )
+        record_audit_event(c, "admin" if is_admin else "public", "prompt.promoted", "prompt", name, {"version": version})
     return {"name": name, "version": version, "promoted": True}
 
 class EvalCase(BaseModel):
@@ -619,7 +746,7 @@ class EvalDatasetRequest(BaseModel):
 
 
 @router.put("/api/eval/datasets/{name}")
-def save_eval_dataset(name: str, dataset: EvalDatasetRequest, _: Any = Depends(require_public_app)):
+def save_eval_dataset(name: str, dataset: EvalDatasetRequest, is_admin: bool = Depends(require_public_app)):
     if not name.strip() or len(name) > 100 or not dataset.cases:
         raise HTTPException(status_code=422, detail="Dataset name and at least one case are required.")
     with db() as c:
@@ -627,6 +754,7 @@ def save_eval_dataset(name: str, dataset: EvalDatasetRequest, _: Any = Depends(r
             "INSERT OR REPLACE INTO eval_datasets(name,cases,updated_at) VALUES(?,?,?)",
             (name, json.dumps([case.dict() for case in dataset.cases]), utc_now()),
         )
+        record_audit_event(c, "admin" if is_admin else "public", "eval_dataset.saved", "eval_dataset", name, {"case_count": len(dataset.cases)})
     return {"name": name, "cases": len(dataset.cases)}
 
 
@@ -701,7 +829,7 @@ async def run_eval(ident: int, run: EvalRun):
                       (str(error)[:500], ident))
 
 @router.post("/api/evals")
-async def evaluate(run: EvalRun, _: Any = Depends(require_public_app)):
+async def evaluate(run: EvalRun, is_admin: bool = Depends(require_public_app)):
     if (not run.cases and not run.dataset) or not run.models or not run.versions:
         raise HTTPException(status_code=422, detail="Provide cases or a dataset, models, and prompt versions.")
     if run.cases and run.dataset:
@@ -714,6 +842,7 @@ async def evaluate(run: EvalRun, _: Any = Depends(require_public_app)):
             (run.name, utc_now()),
         )
         ident = cursor.lastrowid
+        record_audit_event(c, "admin" if is_admin else "public", "evaluation.started", "evaluation", ident, {"prompt": run.name, "providers": sorted(set(run.models)), "versions": run.versions, "dataset": run.dataset})
     eval_tasks[ident] = asyncio.create_task(run_eval(ident, run))
     return {"id": ident, "status": "queued"}
 
