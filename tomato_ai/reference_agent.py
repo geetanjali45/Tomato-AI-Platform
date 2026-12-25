@@ -99,6 +99,25 @@ async def _agent_input(request: Request):
 def _sse(value):
     return "data: " + json.dumps(value, ensure_ascii=False) + "\n\n"
 
+def _gateway_error_message(response):
+    try:
+        error = (response.json() or {}).get("error") or {}
+        code = error.get("code")
+    except (ValueError, TypeError, AttributeError):
+        code = None
+    if code == "provider_unavailable":
+        return (
+            "AI chat is not configured: no upstream model provider is connected to this deployment. "
+            "An administrator needs to connect OpenRouter or another provider. "
+            "Order status checks can still use your team’s private order records."
+        )
+    if response.status_code == 429:
+        return "The selected provider rate-limited this request. Retry Auto after a short pause."
+    if response.status_code >= 500:
+        return "The AI provider network is unavailable right now. Order status checks remain available."
+    return f"The gateway rejected the request (HTTP {response.status_code})."
+
+
 def _local_refund_answer(message: str, team_id: int):
     """Serve order/refund intents from verified team data without requiring an LLM."""
     lowered = message.lower()
@@ -184,14 +203,11 @@ async def refund_agent(request: Request):
                 return JSONResponse({"error": {"message": "The gateway could not reach a model provider.", "code": "gateway_connection_error"}}, status_code=502)
             if response.status_code >= 400:
                 status = response.status_code
-                message_text = (
-                    "The selected provider rate-limited this request. Retry Auto after a short pause."
-                    if status == 429 else
-                    "The model gateway is temporarily unavailable. Retry in a moment."
-                    if status >= 500 else
-                    f"The gateway rejected the request (HTTP {status})."
+                message_text = _gateway_error_message(response)
+                return JSONResponse(
+                    {"error": {"message": message_text, "code": "gateway_request_failed"}},
+                    status_code=502 if status >= 500 else status,
                 )
-                return JSONResponse({"error": {"message": message_text, "code": "gateway_request_failed"}}, status_code=502 if status >= 500 else status)
             trace_id = response.headers.get("x-request-id")
             if trace_id and trace_id not in trace_ids:
                 trace_ids.append(trace_id)
@@ -271,13 +287,7 @@ async def refund_agent_stream(request: Request):
                     ) as response:
                         if response.status_code >= 400:
                             status = response.status_code
-                            message_text = (
-                                "The selected provider rate-limited this request. Retry Auto after a short pause."
-                                if status == 429 else
-                                "The model gateway is temporarily unavailable. Retry in a moment."
-                                if status >= 500 else
-                                f"The gateway rejected the request (HTTP {status})."
-                            )
+                            message_text = _gateway_error_message(response)
                             yield _sse({"type": "error", "message": message_text, "status": status})
                             return
                         trace_id = response.headers.get("x-request-id")
