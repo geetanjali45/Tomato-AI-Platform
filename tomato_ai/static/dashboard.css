@@ -1578,17 +1578,29 @@ main#appMain{scroll-behavior:auto}
  .overview-heading.page-toolbar .time-range-controls{width:100%;justify-content:flex-start}
 }
 
-/* Usage guide route cards use the Tomato accent container in both themes. */
+/* Keep the shared route title and description left-aligned at every breakpoint. */
+.top-title{
+ align-items:flex-start!important;
+ justify-content:flex-start!important;
+ text-align:left!important;
+}
+.top-title strong,.top-title .top-description{
+ width:100%;
+ text-align:left!important;
+}
+
+/* Usage guide cards: subtle theme-accent tint, with standard readable text. */
 .usage-guide-routes button{
- border-color:var(--md-sys-color-primary);
- background:var(--md-sys-color-primary-container);
- color:var(--md-sys-color-on-primary-container);
+ border-color:color-mix(in srgb,var(--md-sys-color-primary) 22%,var(--md-sys-color-outline-variant));
+ background:color-mix(in srgb,var(--md-sys-color-primary) 7%,var(--md-sys-color-surface));
+ color:var(--md-sys-color-on-surface);
 }
-.usage-guide-routes button strong{color:var(--md-sys-color-on-primary-container)}
-.usage-guide-routes button span{color:var(--md-sys-color-on-primary-container);opacity:.82}
+.usage-guide-routes button strong{color:var(--md-sys-color-on-surface)}
+.usage-guide-routes button span{color:var(--md-sys-color-on-surface-variant);opacity:1}
 .usage-guide-routes button:hover{
- border-color:var(--md-sys-color-primary);
- background:var(--md-sys-color-primary);
- color:var(--md-sys-color-on-primary);
+ border-color:color-mix(in srgb,var(--md-sys-color-primary) 38%,var(--md-sys-color-outline));
+ background:color-mix(in srgb,var(--md-sys-color-primary) 12%,var(--md-sys-color-surface));
+ color:var(--md-sys-color-on-surface);
 }
-.usage-guide-routes button:hover strong,.usage-guide-routes button:hover span{color:var(--md-sys-color-on-primary)}
+.usage-guide-routes button:hover strong{color:var(--md-sys-color-on-surface)}
+.usage-guide-routes button:hover span{color:var(--md-sys-color-on-surface-variant)}
