@@ -1095,7 +1095,7 @@ function collectEvalCases(){
 }
 let activeEvalId=null;
 async function runEval(){
- const button=document.querySelector('#evalEditor .button-row button:last-child');
+ const button=document.querySelector('#evalEditor button[onclick="runEval()"]');
  if(button?.disabled)return;
  const original=button?.innerHTML;
  if(button){button.disabled=true;button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Starting comparison…';button.setAttribute('aria-busy','true')}
