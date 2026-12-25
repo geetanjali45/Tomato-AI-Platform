@@ -14,21 +14,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Stop scheduled checks after the 35-day window
+      - name: Check the 35-day window
+        id: window
         if: ${{ github.event_name == 'schedule' }}
         run: |
           python - <<'PY'
           from datetime import datetime, timezone
+          import os
           cutoff = datetime.fromisoformat("2027-01-29T18:30:00+00:00")
           now = datetime.now(timezone.utc)
+          active = now < cutoff
           print(f"Keep-alive window ends at {cutoff.isoformat()}")
           print(f"Current UTC time: {now.isoformat()}")
-          if now >= cutoff:
-              print("35-day keep-alive window has ended; skipping ping.")
-              raise SystemExit(1)
+          print("Keep-alive is active." if active else "35-day window ended; skipping ping.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"active={str(active).lower()}\\n")
           PY
 
       - name: GET the application's health endpoint
+        if: ${{ github.event_name == 'workflow_dispatch' || steps.window.outputs.active == 'true' }}
         env:
           HEALTH_URL: https://tomato-ai-platform-6fw1.onrender.com/healthz
         run: |
