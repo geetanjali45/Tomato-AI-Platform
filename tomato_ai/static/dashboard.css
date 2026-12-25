@@ -1270,3 +1270,12 @@ button:not(.secondary):not(.danger):not(.nav-toggle):not(.sort-button):not(.toas
 
 button.remove-case{background:var(--md-sys-color-error-container);color:var(--md-sys-color-on-error-container);border-color:transparent;box-shadow:none}
 button.remove-case:hover:not(:disabled){background:var(--md-sys-color-error);color:var(--md-sys-color-on-error)}
+
+/* Prompt workflow steps navigate only the dashboard's internal scroll region. */
+.prompt-workflow-nav{position:relative;top:auto;z-index:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 20px;padding:0;background:transparent}
+.prompt-workflow-nav button{min-height:40px;padding:8px 16px;border:1px solid var(--md-sys-color-outline);border-radius:999px;background:var(--md-sys-color-surface-container-low);color:var(--md-sys-color-on-surface-variant);font-size:13px;font-weight:500}
+.prompt-workflow-nav button:hover{background:var(--md-sys-color-surface-container-high);color:var(--md-sys-color-on-surface)}
+.prompt-workflow-nav button[aria-current="step"]{border-color:transparent;background:var(--md-sys-color-secondary-container);color:var(--md-sys-color-on-secondary-container)}
+.workflow-anchor{scroll-margin:0}
+main#appMain{scroll-behavior:auto}
+@media(max-width:520px){.prompt-workflow-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.prompt-workflow-nav button{width:100%;padding:8px 10px}}
