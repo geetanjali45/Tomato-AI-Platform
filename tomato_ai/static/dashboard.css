@@ -705,9 +705,9 @@ main#appMain{padding:24px clamp(16px,2.4vw,36px) 48px;scroll-padding-block:24px}
 .team-spend-track i,.budget-track i{background:var(--md-sys-color-primary)}
 .budget-track.warning i{background:var(--md-sys-color-tertiary)}
 .budget-track.danger i{background:var(--md-sys-color-error)}
-.system-controls{padding:20px 24px!important;border:1px solid var(--md-sys-color-error)!important;border-radius:var(--shape-corner-large)!important;background:var(--md-sys-color-error-container)!important;color:var(--md-sys-color-on-error-container)}
-.system-controls .section-kicker,.system-controls .table-note{color:var(--md-sys-color-on-error-container)}
-.system-controls .section-heading h2,.system-controls strong{color:var(--md-sys-color-on-error-container)}
+.system-controls{padding:20px 24px!important;border:1px solid var(--border-subtle)!important;border-left:3px solid var(--md-sys-color-error)!important;border-radius:var(--shape-corner-large)!important;background:var(--bg-surface)!important;color:var(--text-primary)}
+.system-controls .section-kicker,.system-controls .table-note{color:var(--text-muted)}
+.system-controls .section-heading h2,.system-controls strong{color:var(--text-primary)}
 button{min-height:40px;padding:8px 18px;border:1px solid transparent;border-radius:999px;background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);font-size:14px;font-weight:600;box-shadow:none!important;transition:background-color .15s,color .15s,border-color .15s}
 button:hover{transform:none;filter:none;background:color-mix(in srgb,var(--md-sys-color-primary) 88%,var(--md-sys-color-on-primary))}
 button.secondary,.secondary{border:1px solid var(--md-sys-color-outline);background:transparent!important;color:var(--md-sys-color-primary)!important}
@@ -1112,3 +1112,12 @@ body.sidebar-collapsed .nav-guide-button{min-height:38px}
 .shadow-error{display:grid;gap:8px}
 .shadow-error p{margin:0;color:var(--text-muted)}
 @media(prefers-reduced-motion:reduce){.material-progress{animation:none;border-top-color:var(--border-subtle)}}
+
+/* Quiet onboarding and model catalogue freshness. */
+.nav-guide-button{background:color-mix(in srgb,var(--md-sys-color-primary-container) 28%,var(--bg-surface));border-color:color-mix(in srgb,var(--md-sys-color-primary) 18%,var(--border-subtle));color:var(--md-sys-color-on-surface)}
+.nav-guide-button .nav-icon{color:var(--md-sys-color-primary)}
+.nav-guide-tag{margin-left:auto;padding:2px 7px;border-radius:999px;background:var(--md-sys-color-secondary-container);color:var(--md-sys-color-on-secondary-container);font-size:9px;font-weight:700;letter-spacing:.04em}
+body.sidebar-collapsed .nav-guide-tag{display:none}
+.model-catalog-status{display:block;margin:2px 0 8px;color:var(--text-muted);font-size:11px;font-weight:400;line-height:1.45}
+.model-catalog-status[data-state="failed"]{color:var(--md-sys-color-error)}
+.model-catalog-status[data-state="partial"]{color:var(--md-sys-color-on-surface-variant)}
