@@ -61,6 +61,10 @@ jobs:
           python -m uvicorn app:app --host 127.0.0.1 --port 8127 >/tmp/tomato-app.log 2>&1 &
           APP_PID=$!
           cleanup() {
+            echo "===== Tomato application log ====="
+            cat /tmp/tomato-app.log || true
+            echo "===== Local provider log ====="
+            cat /tmp/tomato-mock.log || true
             kill "$APP_PID" "$MOCK_PID" 2>/dev/null || true
           }
           trap cleanup EXIT
