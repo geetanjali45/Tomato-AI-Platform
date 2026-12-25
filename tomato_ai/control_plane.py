@@ -47,7 +47,10 @@ from .time_ranges import parse_time_range
 
 router = APIRouter()
 eval_tasks: Dict[int, asyncio.Task] = {}
-_model_catalog_cache: Dict[str, Any] = {"checked_at": 0.0, "models": []}
+_model_catalog_cache: Dict[str, Any] = {
+    "checked_at": 0.0, "models": [], "last_checked_at": None,
+    "last_success_at": None, "last_success_monotonic": 0.0, "status": "never",
+}
 _model_catalog_lock = asyncio.Lock()
 
 
@@ -141,7 +144,7 @@ def eval_providers():
 
 @router.get("/api/models")
 async def configured_models():
-    """Return configured models plus a short-lived live catalogue from provider APIs."""
+    """Return configured IDs plus a bounded, last-known-good live catalogue."""
     async def discover(name: str, provider: Dict[str, Any]):
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=2.0)) as client:
@@ -150,7 +153,7 @@ async def configured_models():
                     headers={"Authorization": "Bearer " + provider["key"]},
                 )
             if not response.is_success:
-                return []
+                return None
             discovered = []
             for item in response.json().get("data", []):
                 model_id = str(item.get("id") or "").strip()
@@ -169,7 +172,7 @@ async def configured_models():
                     break
             return discovered
         except (httpx.HTTPError, ValueError, TypeError):
-            return []
+            return None
 
     now = time.monotonic()
     async with _model_catalog_lock:
@@ -179,23 +182,39 @@ async def configured_models():
                 *(discover(name, provider) for name, provider in names),
                 return_exceptions=True,
             )
-            discovered = []
+            refreshed = list(_model_catalog_cache["models"])
+            successful = 0
             for (name, provider), result in zip(names, results):
                 if isinstance(result, Exception):
+                    result = None
+                if result is None:
                     continue
+                successful += 1
+                refreshed = [item for item in refreshed if item.get("provider") != name]
+                configured = provider.get("configured_models", [provider["model"]])
+                provider["models"] = list(dict.fromkeys(list(configured) + result))
                 for model_id in result:
-                    if model_id not in provider.setdefault("models", []):
-                        provider["models"].append(model_id)
-                    discovered.append({
+                    refreshed.append({
                         "id": model_id,
                         "provider": name,
                         "default": model_id == provider["model"],
                         "catalog": "live",
                     })
-            _model_catalog_cache["models"] = discovered
+            _model_catalog_cache["models"] = refreshed
             _model_catalog_cache["checked_at"] = now
+            _model_catalog_cache["last_checked_at"] = datetime.now(timezone.utc).isoformat()
+            _model_catalog_cache["status"] = (
+                "fresh" if names and successful == len(names)
+                else "partial" if successful
+                else "failed"
+            )
+            if successful:
+                _model_catalog_cache["last_success_at"] = _model_catalog_cache["last_checked_at"]
+                _model_catalog_cache["last_success_monotonic"] = now
+
     models = []
     seen = set()
+    live_ids = {(item.get("provider"), item.get("id")) for item in _model_catalog_cache["models"]}
     for name, provider in PROVIDERS.items():
         for model in provider.get("models", [provider["model"]]):
             if model not in seen:
@@ -203,17 +222,20 @@ async def configured_models():
                     "id": model,
                     "provider": name,
                     "default": model == provider["model"],
-                    "catalog": "configured",
+                    "catalog": "live" if (name, model) in live_ids else "configured",
                 })
                 seen.add(model)
     for item in _model_catalog_cache["models"]:
         if item["id"] not in seen and len(models) < 40:
             models.append(item)
             seen.add(item["id"])
+    last_success_monotonic = float(_model_catalog_cache.get("last_success_monotonic") or 0.0)
     return {
         "models": models[:40],
-        "catalog_checked_at": datetime.now(timezone.utc).isoformat()
-        if _model_catalog_cache["checked_at"] else None,
+        "catalog_checked_at": _model_catalog_cache.get("last_checked_at"),
+        "catalog_last_success_at": _model_catalog_cache.get("last_success_at"),
+        "catalog_status": _model_catalog_cache.get("status", "never"),
+        "catalog_stale": not last_success_monotonic or (time.monotonic() - last_success_monotonic > 86400),
         "catalog_limit": 40,
     }
 
