@@ -140,6 +140,9 @@ jobs:
               serialized = str(report)
               assert created.json()["api_key"] not in serialized
               assert "prompts" in report["redactions"]
+              assert report["service"]["database_backend"] == "sqlite", report
+              assert report["service"]["configured_providers"] == ["groq"], report
+              assert "mock failure" not in serialized
               assert client.get("/api/audit").status_code == 401
               assert client.get("/api/diagnostics/export").status_code == 401
               print("Operational API smoke checks passed.")
