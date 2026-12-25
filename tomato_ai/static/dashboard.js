@@ -1137,7 +1137,9 @@ async function runEval(){
   await pollEval(data.id,120);
  }catch(error){
   const message=error.name==='TimeoutError'?'Starting the evaluation timed out. Check the connection and retry.':error.message;
-  $('evalResult').innerHTML='<p class="empty-state status-error">'+escapeHtml(message)+'</p>';
+  const errorMarkup='<p class="empty-state status-error">'+escapeHtml(message)+'</p>';
+  if($('evalResult').querySelector('table'))$('evalResult').insertAdjacentHTML('beforeend',errorMarkup);
+  else $('evalResult').innerHTML=errorMarkup;
   setMessage('evalStatus','Evaluation stopped. See the error details below.','error');
  }finally{
   activeEvalId=null;$('cancelEvalButton').classList.add('hidden');$('cancelEvalButton').disabled=false;
@@ -1167,7 +1169,10 @@ async function pollEval(id,remaining){
    continue;
   }
   if(run.status==='completed'){renderEvalResults(run.result);setMessage('evalStatus',`Evaluation #${id} completed. Results are ready below.`,'ok');return}
-  if(run.status==='failed')throw new Error(run.error||'Evaluation failed without a reported error. Check the application logs.');
+  if(run.status==='failed'){
+   if(Array.isArray(run.result)&&run.result.length)renderEvalResults(run.result);
+   throw new Error(run.error||'Evaluation failed without a reported error. Check the application logs.');
+  }
   if(run.status==='cancelled')throw new Error(`Evaluation #${id} was cancelled. You can change the settings and run it again.`);
   setMessage('evalStatus',`Evaluation #${id} is ${run.status}. The comparison is still running.`);
   await new Promise(resolve=>setTimeout(resolve,1500));
