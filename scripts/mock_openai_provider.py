@@ -6,6 +6,13 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+class BenchmarkHTTPServer(ThreadingHTTPServer):
+    # ThreadingHTTPServer defaults to a listen backlog of only five sockets.
+    # The benchmark opens 50 provider connections at once.
+    request_queue_size = 128
+    daemon_threads = True
+
+
 class MockOpenAIHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -114,7 +121,7 @@ def main():
     parser.add_argument("--first-chunk-delay-ms", type=float, default=80)
     args = parser.parse_args()
 
-    server = ThreadingHTTPServer((args.host, args.port), MockOpenAIHandler)
+    server = BenchmarkHTTPServer((args.host, args.port), MockOpenAIHandler)
     server.first_chunk_delay = max(0, args.first_chunk_delay_ms) / 1000
     server.request_count = 0
     server.model_counts = Counter()
