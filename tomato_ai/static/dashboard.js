@@ -1031,7 +1031,7 @@ function collectEvalCases(){
   return {prompt,expected}
  })
 }
-async async function runEval(){
+async function runEval(){
  try{
   const button=document.querySelector('#evalEditor .button-row button:last-child');if(button?.disabled)return;const original=button?.innerHTML;if(button){button.disabled=true;button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Running comparison…';button.setAttribute('aria-busy','true')}
   const models=$('evalModels').value.split(',').map(value=>value.trim()).filter(Boolean);
@@ -1426,6 +1426,8 @@ $('adminLoginDialog').addEventListener('cancel',event=>{
 $('checkProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
+$('auditSearch').addEventListener('input',()=>loadAudit(0));
+$('auditActionFilter').addEventListener('change',()=>loadAudit(0));
 $('diagnosticsExport').addEventListener('click',exportDiagnostics);
 $('gatewayToggle').addEventListener('click',()=>requestSystemAction($('gatewayToggle').dataset.enabled==='true'?'pause':'resume'));
 $('disableAllKeys').addEventListener('click',()=>requestSystemAction('disable_keys'));
