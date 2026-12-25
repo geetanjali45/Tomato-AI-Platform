@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - test/g2-stream-benchmark
+  pull_request:
+    branches:
+      - main
     paths:
       - ".github/workflows/g2-benchmark.yml"
       - "app.py"
