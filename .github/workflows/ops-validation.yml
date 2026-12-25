@@ -169,7 +169,7 @@ jobs:
               actions = [event["action"] for event in audit.json()["events"]]
               assert "team.created" in actions, actions
               assert "api_key.created" in actions
-              assert audit.json()["events"][0]["summary"], audit.json(), actions
+              assert audit.json()["events"][0]["summary"], audit.json()
               assert "mcp.tool_executed" in actions, actions
 
               diagnostics = client.get("/api/diagnostics/export")
