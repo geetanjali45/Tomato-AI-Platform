@@ -119,6 +119,11 @@ function applyCustomTimeRange(){
  $('customRangeFields').classList.add('hidden');
  $('customRangeToggle').setAttribute('aria-expanded','false')
 }
+function renderEvalProviderOptions(){
+ const list=$('evalProviderOptions');if(!list)return;
+ list.replaceChildren();
+ configuredProviders.forEach(provider=>{const option=document.createElement('option');option.value=provider;list.append(option)});
+}
 function formatInr(value){
  const amount=Number(value);
  if(!Number.isFinite(amount))return '—';
@@ -295,7 +300,7 @@ function setPublicAppAccess(enabled){
  $('providerHealthNote').textContent='Read-only health checks make a bounded authenticated request to each configured provider’s models endpoint and confirm API reachability and credentials. The model selector lists IDs configured by the deployment; a health check does not guarantee generation access for each model. Provider API keys remain private in the deployment secret manager.';
 }
 function renderProviders(data){
- configuredProviders=Array.isArray(data.providers)?data.providers:[];
+ configuredProviders=Array.isArray(data.providers)?data.providers:[];renderEvalProviderOptions();
  if(!$('evalModels').value.trim()||$('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
  $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<article class="provider-intel-card"><div class="provider-intel-heading"><strong>${escapeHtml(name)}</strong><span class="provider-state" data-provider-state="${escapeHtml(name)}">Not checked</span></div><p class="subline" data-provider-health="${escapeHtml(name)}">Run a health check to inspect availability.</p><div class="provider-intel-stats" data-provider-stats="${escapeHtml(name)}"><span>24h requests <strong>—</strong></span><span>Fallbacks <strong>—</strong></span><span>Errors <strong>—</strong></span><span>Avg latency <strong>—</strong></span></div></article>`).join(''):'<p class="empty-state">No provider secrets are configured.</p>';
  ['createAbProvider','editAbProvider'].forEach(id=>{
@@ -1116,15 +1121,16 @@ function collectEvalCases(){
 }
 let activeEvalId=null;
 async function runEval(){
- const button=document.querySelector('#evalEditor button[onclick="runEval()"]');
+ setPromptWorkspaceTab('evaluation');
+ const button=$('runEvalButton');
  if(button?.disabled)return;
  const original=button?.innerHTML;
  if(button){button.disabled=true;button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Starting comparison…';button.setAttribute('aria-busy','true')}
  try{
   const models=[...new Set($('evalModels').value.split(',').map(value=>value.trim().toLowerCase()).filter(Boolean))];
   const versions=[$('evalVersionA').value,$('evalVersionB').value].map(value=>Number(value));
-  if(models.length<2)throw new Error('Choose at least two configured providers.');
-  const unknown=models.filter(model=>!configuredProviders.includes(model));if(unknown.length)throw new Error(`Provider(s) not configured: ${unknown.join(', ')}.`);
+  if(models.length<2)throw new Error('Enter at least two configured providers, separated by commas.');
+  const unknown=models.filter(model=>!configuredProviders.includes(model));if(unknown.length)throw new Error(`Provider(s) not configured: ${unknown.join(', ')}. Choose from: ${configuredProviders.join(', ')}.`);
   if(versions.some(version=>!Number.isInteger(version)||version<1)||versions[0]===versions[1])throw new Error('Choose two different saved prompt versions.');
   if(!promptVersions.some(item=>Number(item.version)===versions[0])||!promptVersions.some(item=>Number(item.version)===versions[1]))throw new Error('The selected prompt versions are no longer available. Refresh the prompt registry and try again.');
   setMessage('evalStatus','Checking provider credentials and API readiness before starting…');
@@ -1622,19 +1628,18 @@ $('adminLoginDialog').addEventListener('cancel',event=>{
 });
 $('checkProviderHealth').addEventListener('click',checkProviderHealth);
 $('evalVersionA').addEventListener('change',renderEvalPromptPreviews);$('evalVersionB').addEventListener('change',renderEvalPromptPreviews);
-const workflowNav=document.querySelector('.prompt-workflow-nav');
-workflowNav?.querySelectorAll('[data-workflow-target]').forEach(button=>button.addEventListener('click',()=>{
- const target=$(button.dataset.workflowTarget),scroller=$('appMain');
- if(!target||!scroller)return;
- workflowNav.querySelectorAll('[data-workflow-target]').forEach(item=>item.removeAttribute('aria-current'));
- button.setAttribute('aria-current','step');
- const targetTop=target.getBoundingClientRect().top-scroller.getBoundingClientRect().top;
- const nextTop=Math.max(0,scroller.scrollTop+targetTop-20);
- scroller.scrollTo({top:nextTop,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
- target.setAttribute('tabindex','-1');
- target.focus({preventScroll:true});
- if(location.hash)history.replaceState(history.state,'',location.pathname+location.search);
-}));
+document.querySelectorAll('[data-workspace-tab]').forEach(button=>button.addEventListener('click',()=>setPromptWorkspaceTab(button.dataset.workspaceTab)));
+function setPromptWorkspaceTab(tab){
+ const selected=tab==='evaluation'?'evaluation':'registry';
+ document.querySelectorAll('[data-workspace-tab]').forEach(button=>{
+  const active=button.dataset.workspaceTab===selected;
+  button.setAttribute('aria-selected',String(active));
+  button.tabIndex=active?0:-1;
+ });
+ $('promptRegistryWorkspace').classList.toggle('hidden',selected!=='registry');
+ $('evaluationWorkspace').classList.toggle('hidden',selected!=='evaluation');
+}
+setPromptWorkspaceTab('registry');
 
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
