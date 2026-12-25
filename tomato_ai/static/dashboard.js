@@ -332,9 +332,9 @@ function setPublicAppAccess(enabled){
  document.querySelectorAll('[data-mcp-tool]').forEach(button=>button.disabled=!hasMcpAccess);
  $('mcpAccessHelp').classList.toggle('hidden',hasMcpAccess);
  $('mcpAccessHelp').textContent=hasMcpAccess?'':'Sign in with the admin token to use the MCP assistant. Public application access enables it without a sign-in prompt.';
- $('teams-section').querySelector('th:last-child').textContent='Manage';
- $('promptRegistryNote').textContent=publicAppAccess?'Create and promote prompt versions, and run evaluations across configured providers. Global emergency controls remain admin-only.':'Version prompts, promote them instantly, and compare versions across configured providers.';
- $('promptVersionsTitle').textContent='Versions & promotion';
+ const teamActionHeader=$('teams-section')?.querySelector('th:last-child');if(teamActionHeader)teamActionHeader.textContent='Manage';
+ const promptRegistryNote=$('promptRegistryNote');if(promptRegistryNote)promptRegistryNote.textContent=publicAppAccess?'Create and promote prompt versions, and run evaluations across configured providers. Global emergency controls remain admin-only.':'Version prompts, promote them instantly, and compare versions across configured providers.';
+ const promptVersionsTitle=$('promptVersionsTitle');if(promptVersionsTitle)promptVersionsTitle.textContent='Versions & promotion';
  $('providerHealthNote').textContent='Read-only health checks make a bounded authenticated request to each configured provider’s models endpoint and confirm API reachability and credentials. The model selector lists IDs configured by the deployment; a health check does not guarantee generation access for each model. Provider API keys remain private in the deployment secret manager.';
 }
 function renderProviders(data){
@@ -456,6 +456,8 @@ function restoreProviderHealth(){
  }catch(error){}
 }
 async function checkProviderHealth(){
+ if(!configuredProviders.length)await loadProviderCatalog();
+ if(!configuredProviders.length){showToast('No configured providers are available to check.','error');return}
  const button=$('checkProviderHealth');button.disabled=true;button.textContent='Checking…';providerHealthChecked=true;
  configuredProviders.forEach(name=>{
   const status=document.querySelector(`[data-provider-health="${CSS.escape(name)}"]`);
@@ -834,47 +836,65 @@ function openTraceDetails(trace){
  $('traceDrawerContent').innerHTML=`<dl class="trace-details">${fields.map(([label,value])=>`<div class="trace-detail"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl><div class="trace-attempts"><h3>${trace.error?'Failure details':'Request outcome'}</h3><p>${escapeHtml(outcome.description)}</p>${attempts}${raw}</div>`;
  $('traceDrawer').showModal()
 }
+async function loadOverviewMetrics(){
+ try{
+  const metrics=await responseData(await api(timeRangeUrl('/api/metrics')));
+  $('requests').textContent=Number(metrics.requests).toLocaleString();
+  $('p50').textContent=formatLatency(metrics.p50_ms);
+  $('p95').textContent=formatLatency(metrics.p95_ms);
+  $('spend').textContent=formatInr(metrics.spend_inr);
+  $('errorRate').textContent=(Number(metrics.error_rate)*100).toFixed(2)+'%';
+  $('cacheRate').textContent=(Number(metrics.cache_hit_rate)*100).toFixed(1)+'%';
+  $('traceDrops').textContent=Number(metrics.trace_queue_drops).toLocaleString();
+  renderInsightCharts(metrics);
+  clearMetricLoading();
+  setMessage('status','');
+ }catch(error){
+  clearMetricLoading();
+  setMessage('status',error.message,'error');
+ }
+}
+async function loadTeamsDashboard(){
+ const results=await Promise.allSettled([
+  responseData(api('/api/teams')),
+  responseData(api(timeRangeUrl('/api/ab/metrics')))
+ ]);
+ if(results[0].status==='fulfilled')renderTeams(results[0].value);
+ else if($('teams'))$('teams').innerHTML='<tr><td colspan="4" class="muted">Team data could not be loaded. Use Refresh to try again.</td></tr>';
+ if(results[1].status==='fulfilled')renderAbMetrics(results[1].value);
+ else if($('abMetrics'))$('abMetrics').textContent='A/B routing metrics could not be loaded.';
+ const failure=results.find(result=>result.status==='rejected');
+ if(failure&&$('status')&&!$('status').textContent.trim())setMessage('status','Team workspace data is partially unavailable: '+failure.reason.message,'error');
+}
+async function loadProviderCatalog(){
+ try{
+  const [providerData,modelData]=await Promise.all([
+   responseData(fetch('/api/eval/providers')),
+   responseData(fetch('/api/models'))
+  ]);
+  renderProviders(providerData);
+  renderModels(modelData);
+ }catch(error){
+  if($('providers'))$('providers').innerHTML='<p class="empty-state">Provider configuration could not be loaded. Use Refresh to try again.</p>';
+  if($('status'))setMessage('status','Provider catalogue could not be loaded: '+error.message,'error');
+ }
+}
 async function refresh(){
- clearMetricLoading();
- const metricsTask=(async()=>{
-  try{
-   const metrics=await responseData(await api(timeRangeUrl('/api/metrics')));
-   $('requests').textContent=Number(metrics.requests).toLocaleString();
-   $('p50').textContent=formatLatency(metrics.p50_ms);
-   $('p95').textContent=formatLatency(metrics.p95_ms);
-   $('spend').textContent=formatInr(metrics.spend_inr);
-   $('errorRate').textContent=(Number(metrics.error_rate)*100).toFixed(2)+'%';
-   $('cacheRate').textContent=(Number(metrics.cache_hit_rate)*100).toFixed(1)+'%';
-   $('traceDrops').textContent=Number(metrics.trace_queue_drops).toLocaleString();
-   renderInsightCharts(metrics);
-   setMessage('status','');
-  }catch(error){
-   setMessage('status',error.message,'error');
-   throw error;
-  }
- })();
- const supportingTask=(async()=>{
-  try{
-   const [providerResponse,modelResponse,teamResponse,systemResponse,abResponse]=await Promise.all([
-    fetch('/api/eval/providers'),fetch('/api/models'),api('/api/teams'),api('/api/system/status'),api(timeRangeUrl('/api/ab/metrics'))
-   ]);
-   const [providerData,modelData,teams,system,ab]=await Promise.all([
-    responseData(providerResponse),responseData(modelResponse),responseData(teamResponse),responseData(systemResponse),responseData(abResponse)
-   ]);
-   setPublicAppAccess(system.public_app_access);
-   renderProviders(providerData);renderModels(modelData);renderTeams(teams);
-   renderAbMetrics(ab);renderSystemStatus(system);
-  }catch(error){
-   if($('teams').textContent.includes('Loading teams'))$('teams').innerHTML='<tr><td colspan="4" class="muted">Team data could not be loaded. Use Refresh after the service recovers.</td></tr>';
-   if(!$('status').textContent.trim())setMessage('status','Some supporting dashboard data could not be loaded: '+error.message,'error');
-  }
- })();
- const optionalTasks=[
-  loadPrompts(),
-  refreshShadowReport(false),
-  loadTraces()
- ];
- await Promise.allSettled([metricsTask,supportingTask,...optionalTasks]);
+ const route=routeViews[location.pathname]?location.pathname:'/';
+ if(route==='/'){
+  const tasks=[loadOverviewMetrics()];
+  if(adminToken)tasks.push((async()=>{
+   try{renderSystemStatus(await responseData(await api('/api/system/status')))}
+   catch(error){if($('status')&&!$('status').textContent.trim())setMessage('status','System controls could not be refreshed: '+error.message,'error')}
+  })());
+  await Promise.allSettled(tasks);
+ }else if(route==='/teams'){
+  await loadTeamsDashboard();
+ }else if(route==='/providers'){
+  await loadProviderCatalog();
+ }else if(route==='/traces'){
+  await loadTraces();
+ }
 }
 function parseTopics(value){return value.split(',').map(topic=>topic.trim()).filter(Boolean)}
 function openTeamProvision(){
@@ -1294,7 +1314,8 @@ function renderRoute(path,replace=false){
  $('appMain').scrollTop=0;closeNavigation();
  if(route==='/traces')loadTraces();
  if(route==='/prompts')loadPrompts();
- if(route==='/providers'&&configuredProviders.length&&!providerHealthChecked)checkProviderHealth();
+ if(route==='/teams')loadTeamsDashboard();
+ if(route==='/providers')loadProviderCatalog().then(()=>{if(configuredProviders.length&&!providerHealthChecked)checkProviderHealth()});
  if(route==='/audit'&&(publicAppAccess||adminToken))loadAudit(0)
 }
 function navigateTo(path){
@@ -1838,10 +1859,9 @@ setFormSnapshot('dataset');
 initializeTimeRangeControls();
 try{setSidebarCollapsed(localStorage.getItem('tomato-sidebar-collapsed-v2')==='true')}catch(error){}
 setPublicAppAccess(publicAppAccessConfigured);
-loadPrompts();
 renderRoute(location.pathname,true);
 if(publicAppAccessConfigured){
- refresh().then(()=>checkProviderHealth());loadPrompts()
+ refresh()
 }else{
  $('adminLoginCancel').classList.add('hidden');
  $('adminLoginDialog').showModal();$('adminTokenInput').focus()
