@@ -456,6 +456,8 @@ function restoreProviderHealth(){
  }catch(error){}
 }
 async function checkProviderHealth(){
+ if(!configuredProviders.length)await loadProviderCatalog();
+ if(!configuredProviders.length){showToast('No configured providers are available to check.','error');return}
  const button=$('checkProviderHealth');button.disabled=true;button.textContent='Checking…';providerHealthChecked=true;
  configuredProviders.forEach(name=>{
   const status=document.querySelector(`[data-provider-health="${CSS.escape(name)}"]`);
