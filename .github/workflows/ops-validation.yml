@@ -286,6 +286,20 @@ jobs:
                   assert connection.execute(
                       "SELECT 1 FROM eval_datasets WHERE name='refund-smoke'"
                   ).fetchone() is None
+                  stale_id = connection.execute(
+                      "INSERT INTO eval_runs(name,status,result,created_at) VALUES(?,?,?,?)",
+                      ("stale-worker-smoke", "queued", "[]", datetime.now(timezone.utc).isoformat()),
+                  ).lastrowid
+                  cancelled_id = connection.execute(
+                      "INSERT INTO eval_runs(name,status,result,created_at) VALUES(?,?,?,?)",
+                      ("cancel-worker-smoke", "queued", "[]", datetime.now(timezone.utc).isoformat()),
+                  ).lastrowid
+              stale = client.get(f"/api/evals/{stale_id}")
+              assert stale.status_code == 200 and stale.json()["status"] == "failed", stale.text
+              assert "worker is no longer available" in stale.json()["error"], stale.text
+              cancelled = client.delete(f"/api/evals/{cancelled_id}")
+              assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled", cancelled.text
+              assert client.get(f"/api/evals/{cancelled_id}").json()["status"] == "cancelled"
           from datetime import datetime, timezone
           import time
           from tomato_ai import control_plane
