@@ -58,9 +58,10 @@ async def benchmark(endpoint, api_key, requests, concurrency):
                         server_timing = parse_server_timing(
                             response.headers.get("server-timing", "")
                         )
-                        await response.aread()
+                        body = await response.aread()
                         return {
                             "status": str(response.status_code),
+                            "error_body": body[:500].decode("utf-8", errors="replace") if response.status_code != 200 else None,
                             "overhead_ms": float(overhead) if overhead is not None else None,
                             "provider": provider,
                             "server_timing": server_timing,
@@ -69,6 +70,7 @@ async def benchmark(endpoint, api_key, requests, concurrency):
                 except httpx.HTTPError as error:
                     return {
                         "status": "transport:" + type(error).__name__,
+                        "error_body": str(error)[:500],
                         "overhead_ms": None,
                         "provider": "unknown",
                         "server_timing": {},
@@ -104,6 +106,9 @@ def main():
         "http_200": len(successful),
         "with_gateway_timing": len(measured),
         "status_counts": dict(Counter(item["status"] for item in results)),
+        "errors": dict(Counter(
+            item["error_body"] for item in results if item.get("error_body")
+        )),
         "providers": dict(Counter(item["provider"] for item in measured)),
         "gateway_overhead_p50_ms": percentile(
             [item["overhead_ms"] for item in measured], 0.50
