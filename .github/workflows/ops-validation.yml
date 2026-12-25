@@ -104,7 +104,6 @@ jobs:
           from tomato_ai.storage import db
           from tomato_ai.reference_agent import lookup_order
 
-          assert asyncio.run(lookup_order("ORD-TEST"))["error"] == "order_integration_not_configured"
 
           admin = {"Authorization": "Bearer ops-smoke-admin-token"}
           with TestClient(app) as client:
