@@ -45,6 +45,18 @@ router = APIRouter()
 eval_tasks: Dict[int, asyncio.Task] = {}
 
 
+def _percentile(sorted_values: List[float], percentile: float):
+    """Return a linearly interpolated percentile (Hyndman-Fan type 7)."""
+    if not sorted_values:
+        return None
+    position = (len(sorted_values) - 1) * percentile
+    lower = int(position)
+    upper = min(lower + 1, len(sorted_values) - 1)
+    fraction = position - lower
+    value = sorted_values[lower] + (sorted_values[upper] - sorted_values[lower]) * fraction
+    return round(value, 2)
+
+
 class GatewayToggleRequest(BaseModel):
     enabled: bool
     confirmation: str
@@ -255,11 +267,6 @@ def metrics(
         teams = c.execute("SELECT id,name,used_inr,used_tokens,budget_inr,budget_tokens FROM teams").fetchall()
     latencies = sorted(float(row["latency_ms"]) for row in rows)
 
-    def percentile(p):
-        if not latencies:
-            return None
-        return round(latencies[min(len(latencies) - 1, int((len(latencies) - 1) * p))], 2)
-
     spend = {}
     spend_by_team = {}
     for team in teams:
@@ -304,7 +311,7 @@ def metrics(
     cache_hits = sum(int(bool(row["cache_hit"])) for row in rows)
     return {
         "window_start": start_value, "window_end": end_value,
-        "requests": len(rows), "p50_ms": percentile(0.50), "p95_ms": percentile(0.95),
+        "requests": len(rows), "p50_ms": _percentile(latencies, 0.50), "p95_ms": _percentile(latencies, 0.95),
         "error_rate": round(sum(1 for row in rows if row["error"]) / len(rows), 4) if rows else 0,
         "spend_inr": round(sum(float(row["cost_inr"]) for row in rows), 6),
         "cache_hit_rate": round(cache_hits / cache_total, 4) if cache_total else 0,
@@ -416,8 +423,8 @@ def ab_metrics(
             **aggregate,
             "error_rate": round(aggregate["errors"] / count, 4) if count else 0,
             "spend_inr": round(aggregate["spend_inr"], 6),
-            "p50_ms": round(latencies[int((len(latencies) - 1) * 0.50)], 2) if latencies else None,
-            "p95_ms": round(latencies[int((len(latencies) - 1) * 0.95)], 2) if latencies else None,
+            "p50_ms": _percentile(latencies, 0.50),
+            "p95_ms": _percentile(latencies, 0.95),
         }
     return {"window_start": start.isoformat(), "window_end": end.isoformat(), "arms": result}
 
