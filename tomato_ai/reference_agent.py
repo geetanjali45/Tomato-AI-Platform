@@ -294,6 +294,7 @@ async def refund_agent_stream(request: Request):
                     ) as response:
                         if response.status_code >= 400:
                             status = response.status_code
+                            await response.aread()
                             message_text = _gateway_error_message(response)
                             yield _sse({"type": "error", "message": message_text, "status": status})
                             return
