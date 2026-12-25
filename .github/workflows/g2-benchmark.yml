@@ -1,0 +1,98 @@
+name: G2 local streaming benchmark
+
+on:
+  push:
+    branches:
+      - test/g2-stream-benchmark
+    paths:
+      - ".github/workflows/g2-benchmark.yml"
+      - "app.py"
+      - "tomato_ai/**"
+      - "scripts/**"
+      - "requirements.txt"
+
+permissions:
+  contents: read
+
+jobs:
+  g2-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run 50 concurrent SSE requests against local provider stub
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TOMATO_LOAD_DOTENV=false
+          export TOMATO_GROQ_API_KEY=local-stub-key
+          export TOMATO_GROQ_BASE_URL=http://127.0.0.1:8765/v1
+          export TOMATO_GROQ_MODEL=local-stub
+          export TOMATO_DB_PATH=/tmp/tomato-g2.sqlite3
+          export TOMATO_EVAL_HOOKS_ENABLED=true
+          export TOMATO_SINGLE_INSTANCE_FAST_PATH=true
+          export TOMATO_EMBEDDING_MODEL=disabled
+          export TOMATO_PROVIDER_RETRIES=1
+
+          python scripts/mock_openai_provider.py --host 127.0.0.1 --port 8765 --first-chunk-delay-ms 80 >/tmp/tomato-mock.log 2>&1 &
+          MOCK_PID=$!
+          python -m uvicorn app:app --host 127.0.0.1 --port 8127 >/tmp/tomato-app.log 2>&1 &
+          APP_PID=$!
+          cleanup() {
+            kill "$APP_PID" "$MOCK_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          python - <<'PY'
+          import time, httpx
+          for _ in range(60):
+              try:
+                  if httpx.get("http://127.0.0.1:8127/healthz", timeout=1).status_code == 200:
+                      break
+              except httpx.HTTPError:
+                  pass
+              time.sleep(1)
+          else:
+              raise SystemExit("Tomato did not become healthy; app log follows")
+          PY
+
+          export TOMATO_API_KEY="$(python - <<'PY'
+          import httpx
+          response = httpx.post(
+              "http://127.0.0.1:8127/api/eval/team",
+              json={"rpm": 1000, "budget_inr": 1000},
+              timeout=10,
+          )
+          response.raise_for_status()
+          print(response.json()["api_key"])
+          PY
+          )"
+
+          for run in 1 2 3; do
+            echo "G2 repetition $run/3"
+            python scripts/live_sse_benchmark.py --url http://127.0.0.1:8127 --requests 50 --concurrency 50 | tee "/tmp/g2-$run.json"
+            python - "$run" <<'PY'
+          import json, sys
+          path = f"/tmp/g2-{sys.argv[1]}.json"
+          result = json.load(open(path))
+          assert result["requested"] == 50, result
+          assert result["http_200"] == 50, result
+          assert result["with_gateway_timing"] == 50, result
+          p95 = result["gateway_overhead_p95_ms"]
+          assert p95 is not None and p95 < 50, f"G2 target failed: p95={p95}ms (must be <50ms)"
+          print(f"PASS: 50/50 streams; gateway overhead p95={p95}ms")
+          PY
+          done
+
+          python - <<'PY'
+          import httpx
+          stats = httpx.get("http://127.0.0.1:8765/healthz", timeout=5).json()
+          assert stats["requests"] == 150, stats
+          print(f"PASS: local stub received {stats['requests']} provider requests; no external model API used")
+          PY
