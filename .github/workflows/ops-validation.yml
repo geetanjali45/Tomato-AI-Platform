@@ -103,6 +103,7 @@ jobs:
           from app import app
           from tomato_ai.storage import db
           from tomato_ai.reference_agent import lookup_order
+          from tomato_ai.storage import db
 
 
           admin = {"Authorization": "Bearer ops-smoke-admin-token"}
