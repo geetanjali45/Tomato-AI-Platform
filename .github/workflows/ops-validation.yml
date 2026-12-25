@@ -89,7 +89,12 @@ jobs:
           with TestClient(app) as client:
               assert client.get("/healthz").status_code == 200
               assert client.get("/audit").status_code == 200
-              created = client.post("/api/teams", json={
+              public_create = client.post("/api/teams", json={
+                  "name": "public-must-not-create", "rpm": 20, "budget_inr": 100,
+                  "budget_tokens": 1000, "routing": "cheapest"
+              })
+              assert public_create.status_code == 401, public_create.text
+              created = client.post("/api/teams", headers=admin, json={
                   "name": "ops-smoke-team", "rpm": 20, "budget_inr": 100,
                   "budget_tokens": 1000, "routing": "cheapest"
               })
@@ -140,8 +145,10 @@ jobs:
               serialized = str(report)
               assert created.json()["api_key"] not in serialized
               assert "prompts" in report["redactions"]
-              assert report["service"]["database_backend"] == "sqlite", report
+              assert "database_backend" not in report["service"], report
               assert report["service"]["configured_providers"] == ["groq"], report
+              assert "inventory" not in report and "trace_id" not in serialized, report
+              assert "generated_at" not in report and "database_schema" not in serialized, report
               assert "mock failure" not in serialized
               assert client.get("/api/audit", headers={"Authorization": "Bearer invalid-token"}).status_code == 401
               assert client.get("/api/diagnostics/export", headers={"Authorization": "Bearer invalid-token"}).status_code == 401
@@ -169,7 +176,7 @@ jobs:
             const pageErrors = [];
             page.on('pageerror', error => pageErrors.push(error.message));
             const base = 'http://127.0.0.1:8127';
-            for (const route of ['/', '/providers', '/traces', '/prompts', '/sandbox', '/teams', '/mcp']) {
+            for (const route of ['/', '/providers', '/traces', '/prompts', '/sandbox', '/teams', '/mcp', '/audit']) {
               await page.goto(base + route, { waitUntil: 'networkidle' });
               await page.waitForFunction(path => {
                 const view = document.querySelector('[data-spa-view="' + path + '"]');
@@ -178,10 +185,7 @@ jobs:
             }
             await page.goto(base + '/', { waitUntil: 'networkidle' });
             await page.locator('#themeToggle').click();
-            await page.locator('#adminAccess').click();
-            await page.locator('#adminTokenInput').fill('ops-smoke-admin-token');
-            await page.locator('#adminLoginForm button[type="submit"]').click();
-            await page.waitForFunction(() => document.querySelector('#adminAccess').textContent.includes('sign out'));
+            await page.waitForFunction(() => document.querySelector('#adminAccess').classList.contains('hidden'));
             await page.locator('a[data-route="/audit"]').click();
             await page.locator('#refreshAudit').click();
             await page.waitForFunction(() => !document.querySelector('#auditRows').textContent.includes('Loading audit'));
@@ -199,7 +203,7 @@ jobs:
             await mobile.locator('a[data-route="/providers"]').click();
             await mobile.waitForFunction(() => location.pathname === '/providers');
             if (pageErrors.length) throw new Error('Browser page errors: ' + pageErrors.join('; '));
-            console.log('Chromium dashboard walkthrough passed: routes, theme, admin audit, diagnostics download, and mobile navigation.');
+            console.log('Chromium dashboard walkthrough passed: routes, theme, public audit, hidden admin sign-in, diagnostics download, and mobile navigation.');
             await browser.close();
           })().catch(error => { console.error(error); process.exit(1); });
           JS

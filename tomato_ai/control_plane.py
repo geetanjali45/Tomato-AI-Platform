@@ -370,24 +370,20 @@ def export_diagnostics(_: bool = Depends(require_public_read)):
             (start,),
         ).fetchone()
         recent_errors = c.execute(
-            """SELECT id,provider,latency_ms,created_at FROM traces
+            """SELECT provider,latency_ms FROM traces
                WHERE error IS NOT NULL AND error<>'' AND created_at>=?
                ORDER BY created_at DESC LIMIT 20""",
             (start,),
         ).fetchall()
-        active_keys = int(c.execute("SELECT COUNT(*) FROM api_keys WHERE active=1").fetchone()[0])
-        team_count = int(c.execute("SELECT COUNT(*) FROM teams").fetchone()[0])
     requests = int(metrics_row["requests"] or 0)
     errors = int(metrics_row["errors"] or 0)
     return {
-        "generated_at": now.isoformat(),
+        "generated_date": now.date().isoformat(),
         "window": "24h",
         "service": {
             "name": "Tomato AI Gateway",
             "gateway": gateway_status(),
-            "database_backend": "postgres" if DATABASE_URL else "sqlite",
-            "database_schema": DB_SCHEMA if DATABASE_URL else None,
-            "single_instance_fast_path": SINGLE_INSTANCE_FAST_PATH,
+            "storage_configured": bool(DATABASE_URL),
             "eval_hooks_enabled": EVAL_HOOKS_ENABLED,
             "shadow_enabled": bool(SHADOW_PROVIDER),
             "configured_providers": sorted(PROVIDERS),
@@ -400,13 +396,12 @@ def export_diagnostics(_: bool = Depends(require_public_read)):
             "spend_inr": round(float(metrics_row["spend_inr"] or 0), 6),
             "fallbacks": int(metrics_row["fallbacks"] or 0),
         },
-        "inventory": {"teams": team_count, "active_api_keys": active_keys},
-        "recent_errors": [
-            {"trace_id": row["id"], "provider": row["provider"], "category": "request_failed",
-             "latency_ms": round(float(row["latency_ms"]), 1), "created_at": row["created_at"]}
+         "recent_errors": [
+            {"provider": row["provider"], "category": "request_failed",
+             "latency_ms": round(float(row["latency_ms"]), 1)}
             for row in recent_errors
         ],
-        "redactions": ["API keys", "provider credentials", "prompts", "request and response bodies", "raw error messages"],
+        "redactions": ["API keys", "provider credentials", "prompts", "request and response bodies", "raw error messages", "trace identifiers", "exact timestamps", "team and key inventory", "database schema details"],
     }
 
 @router.get("/api/ab/metrics")
@@ -546,7 +541,7 @@ def list_teams(_: bool = Depends(require_public_read)):
         )]
 
 @router.patch("/api/teams/{team_id}")
-def update_team(team_id: int, update: TeamUpdate, is_admin: bool = Depends(require_public_app)):
+def update_team(team_id: int, update: TeamUpdate, is_admin: bool = Depends(require_admin)):
     values = update.dict(exclude_unset=True)
     if "name" in values:
         values["name"] = values["name"].strip()
@@ -604,7 +599,7 @@ class TeamCreate(BaseModel):
     ab_percent: int = Field(default=0, ge=0, le=100)
 
 @router.post("/api/teams")
-def create_team(body: TeamCreate, is_admin: bool = Depends(require_public_app)):
+def create_team(body: TeamCreate, is_admin: bool = Depends(require_admin)):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     if body.routing not in ("cheapest", "fastest", "best_quality"):
@@ -658,7 +653,7 @@ def list_team_keys(team_id: int, _: Any = Depends(require_public_read)):
     return [dict(row) for row in rows]
 
 @router.post("/api/teams/{team_id}/keys")
-def create_team_key(team_id: int, body: KeyCreate, is_admin: bool = Depends(require_public_app)):
+def create_team_key(team_id: int, body: KeyCreate, is_admin: bool = Depends(require_admin)):
     if not key_issuance_enabled():
         raise HTTPException(status_code=503, detail="Team key issuance is paused.")
     raw_key = "tmt_" + secrets.token_urlsafe(32)
@@ -676,7 +671,7 @@ def create_team_key(team_id: int, body: KeyCreate, is_admin: bool = Depends(requ
     return {"id": cursor.lastrowid, "api_key": raw_key}
 
 @router.delete("/api/teams/{team_id}/keys/{key_id}")
-def revoke_team_key(team_id: int, key_id: int, is_admin: bool = Depends(require_public_app)):
+def revoke_team_key(team_id: int, key_id: int, is_admin: bool = Depends(require_admin)):
     with db() as c:
         cursor = c.execute("DELETE FROM api_keys WHERE id=? AND team_id=?", (key_id, team_id))
         if cursor.rowcount:
