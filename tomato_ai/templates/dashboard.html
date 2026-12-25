@@ -1,9 +1,12 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tomato AI Platform</title><link rel="stylesheet" href="/static/dashboard.css?v=20261225-3"></head><body class="access-pending" data-environment="__TOMATO_ENVIRONMENT__" data-public-app-access="__TOMATO_PUBLIC_APP_ACCESS__"><div class="app-shell">
+<title>Tomato AI Platform</title><link rel="stylesheet" href="/static/dashboard.css?v=20261225-4"></head><body class="access-pending" data-environment="__TOMATO_ENVIRONMENT__" data-public-app-access="__TOMATO_PUBLIC_APP_ACCESS__"><div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
 <button id="sidebarClose" class="sidebar-close" type="button" aria-label="Close navigation" onclick="closeNavigation()">×</button>
+<div class="sidebar-header">
+<button id="navToggle" class="nav-toggle sidebar-nav-toggle" type="button" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar" onclick="toggleNavigation()"><span class="hamburger" aria-hidden="true"><i></i><i></i><i></i></span></button>
 <a class="brand" href="/" data-route="/"><span class="brand-mark" aria-hidden="true"></span><span>Tomato<small>AI PLATFORM</small></span></a>
+</div>
 <span class="sidebar-caption">GATEWAY OPERATIONS</span>
 <nav class="primary-nav" aria-label="Workspace" tabindex="0">
 <a href="/" data-route="/" onclick="closeNavigation()"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9q-.425 0-.712-.288T13 8V4q0-.425.288-.712T14 3h6q.425 0 .713.288T21 4v4q0 .425-.288.713T20 9zM4 13q-.425 0-.712-.288T3 12V4q0-.425.288-.712T4 3h6q.425 0 .713.288T11 4v8q0 .425-.288.713T10 13zm10 8q-.425 0-.712-.288T13 20v-8q0-.425.288-.712T14 11h6q.425 0 .713.288T21 12v8q0 .425-.288.713T20 21zM4 21q-.425 0-.712-.288T3 20v-4q0-.425.288-.712T4 15h6q.425 0 .713.288T11 16v4q0 .425-.288.713T10 21z"/></svg></span>Overview</a>
@@ -26,7 +29,7 @@
 <button id="sidebarBackdrop" class="sidebar-backdrop" aria-label="Close navigation" onclick="closeNavigation()"></button>
 <div class="main-column">
 <header class="top">
-<button id="navToggle" class="nav-toggle" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar" onclick="toggleNavigation()"><span class="hamburger" aria-hidden="true"><i></i><i></i><i></i></span></button>
+<button id="mobileNavToggle" class="nav-toggle mobile-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar" onclick="toggleNavigation()"><span class="hamburger" aria-hidden="true"><i></i><i></i><i></i></span></button>
 <div class="top-title"><span class="section-kicker">Tomato / Operations</span><strong id="routeTitle">Overview</strong></div>
 <div class="top-actions"><button id="themeToggle" class="icon-button" type="button" aria-label="Switch to light theme" title="Switch theme">◐</button><button id="diagnosticsExport" class="secondary hidden" type="button" data-public-or-admin>Export diagnostics</button><button id="adminAccess" class="secondary hidden" type="button">Admin sign in</button><button id="commandPaletteOpen" class="palette-trigger" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"><span>Search</span><kbd>Ctrl K</kbd></button><a href="/docs">API docs ↗</a></div>
 </header>

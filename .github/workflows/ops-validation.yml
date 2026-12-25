@@ -331,6 +331,9 @@ jobs:
               }, route);
             }
             await page.goto(base + '/', { waitUntil: 'networkidle' });
+            if (!(await page.locator('#navToggle').evaluate(node => Boolean(node.closest('.sidebar-header'))))) {
+              throw new Error('Desktop navigation toggle must live in the sidebar header.');
+            }
             if (await page.locator('.usage-guide-trigger').count() !== 0) {
               throw new Error('Usage Guide should be in sidebar navigation, not the top bar.');
             }
@@ -355,7 +358,7 @@ jobs:
             }
             const mobile = await browser.newPage({ viewport: { width: 375, height: 812 } });
             await mobile.goto(base + '/', { waitUntil: 'networkidle' });
-            await mobile.locator('#navToggle').click();
+            await mobile.locator('#mobileNavToggle').click();
             await mobile.waitForFunction(() => document.querySelector('#sidebar').classList.contains('open'));
             await mobile.locator('a[data-route="/providers"]').click();
             await mobile.waitForFunction(() => location.pathname === '/providers');
