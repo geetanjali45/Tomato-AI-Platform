@@ -166,28 +166,6 @@ jobs:
               assert preflight.status_code == 200, preflight.text
               assert all(item["status"] == "healthy" and item["model"] for item in preflight.json()["providers"]), preflight.json()
 
-              # An evaluation must preserve completed provider results when a later provider fails.
-              assert client.post("/api/prompts/eval-partial-smoke", json={"template": "Answer briefly: {input}"}).status_code == 200
-              assert client.post("/api/prompts/eval-partial-smoke", json={"template": "Answer clearly: {input}"}).status_code == 200
-              started = client.post("/api/evals", json={
-                  "name": "eval-partial-smoke",
-                  "cases": [{"prompt": "test input", "expected": "gateway fallback succeeded"}],
-                  "models": ["openai", "groq"], "versions": [1, 2]
-              })
-              assert started.status_code == 200, started.text
-              eval_id = started.json()["id"]
-              for _ in range(100):
-                  evaluated = client.get(f"/api/evals/{eval_id}")
-                  assert evaluated.status_code == 200, evaluated.text
-                  if evaluated.json()["status"] not in ("queued", "running"):
-                      break
-                  time.sleep(0.1)
-              eval_result = evaluated.json()
-              assert eval_result["status"] == "failed", eval_result
-              assert "groq" in eval_result["error"], eval_result
-              assert len(eval_result["result"]) == 1, eval_result
-              assert all(item["provider"] == "openai" for item in eval_result["result"]), eval_result
-              assert sum(token == "Bearer ops-smoke-provider-key" for token in provider_calls) >= 2, provider_calls
 
               mcp = client.post("/mcp", json={
                   "jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -237,6 +215,30 @@ jobs:
               assert auto.status_code == 200, auto.text
               assert auto.headers.get("x-tomato-provider") == "openai", auto.headers
               assert "Bearer ops-smoke-openai-key" in provider_calls, provider_calls
+
+              # An evaluation must preserve completed provider results when a later provider fails.
+              assert client.post("/api/prompts/eval-partial-smoke", json={"template": "Answer briefly: {input}"}).status_code == 200
+              assert client.post("/api/prompts/eval-partial-smoke", json={"template": "Answer clearly: {input}"}).status_code == 200
+              started = client.post("/api/evals", json={
+                  "name": "eval-partial-smoke",
+                  "cases": [{"prompt": "test input", "expected": "gateway fallback succeeded"}],
+                  "models": ["openai", "groq"], "versions": [1, 2]
+              })
+              assert started.status_code == 200, started.text
+              eval_id = started.json()["id"]
+              for _ in range(100):
+                  evaluated = client.get(f"/api/evals/{eval_id}")
+                  assert evaluated.status_code == 200, evaluated.text
+                  if evaluated.json()["status"] not in ("queued", "running"):
+                      break
+                  time.sleep(0.1)
+              eval_result = evaluated.json()
+              assert eval_result["status"] == "failed", eval_result
+              assert "groq" in eval_result["error"], eval_result
+              assert len(eval_result["result"]) == 1, eval_result
+              assert all(item["provider"] == "openai" for item in eval_result["result"]), eval_result
+              assert sum(token == "Bearer ops-smoke-provider-key" for token in provider_calls) >= 2, provider_calls
+
               print("Operational APIs and provider routing smoke checks passed.")
           provider_server.shutdown()
           PY
