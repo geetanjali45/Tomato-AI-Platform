@@ -193,17 +193,33 @@ async def refund_agent(request: Request):
             payload = {"model": model, "messages": messages, "tools": REFUND_TOOLS}
             if order_lookup_required and turn == 0:
                 payload["tool_choice"] = "required"
-            response = await client.post(
-                str(request.base_url) + "v1/chat/completions",
-                headers={"Authorization": authorization},
-                json=payload,
-            )
+            try:
+                response = await client.post(
+                    str(request.base_url) + "v1/chat/completions",
+                    headers={"Authorization": authorization},
+                    json=payload,
+                )
+            except httpx.TimeoutException:
+                return JSONResponse({"error": {"message": "The gateway timed out while contacting a model provider.", "code": "gateway_timeout"}}, status_code=504)
+            except httpx.HTTPError:
+                return JSONResponse({"error": {"message": "The gateway could not reach a model provider.", "code": "gateway_connection_error"}}, status_code=502)
             if response.status_code >= 400:
-                return JSONResponse(response.json(), status_code=response.status_code)
+                try:
+                    error_body = response.json()
+                except ValueError:
+                    error_body = {"error": {"message": "The gateway returned an unreadable upstream error.", "code": "gateway_upstream_error"}}
+                status = response.status_code if response.status_code < 500 else 502
+                return JSONResponse(error_body, status_code=status)
             trace_id = response.headers.get("x-request-id")
             if trace_id and trace_id not in trace_ids:
                 trace_ids.append(trace_id)
-            message_data = response.json()["choices"][0]["message"]
+            try:
+                response_body = response.json()
+                message_data = response_body["choices"][0]["message"]
+                if not isinstance(message_data, dict):
+                    raise TypeError("Invalid assistant message.")
+            except (ValueError, KeyError, IndexError, TypeError):
+                return JSONResponse({"error": {"message": "The gateway returned an invalid assistant response.", "code": "invalid_gateway_response"}}, status_code=502)
             messages.append(message_data)
             calls = message_data.get("tool_calls") or []
             if not calls:
@@ -213,19 +229,22 @@ async def refund_agent(request: Request):
                     "trace_ids": trace_ids,
                 }
             for call in calls:
-                function = call.get("function", {})
+                function = call.get("function", {}) if isinstance(call, dict) else {}
                 name = function.get("name")
                 if name and name not in tool_names:
                     tool_names.append(name)
                 if name != "lookup_order":
                     continue
                 try:
-                    args = json.loads(function["arguments"])
-                except (KeyError, json.JSONDecodeError):
+                    args = json.loads(function.get("arguments", "{}"))
+                except (TypeError, json.JSONDecodeError):
                     args = {}
                 result = await lookup_order(str(args.get("order_id") or ""))
+                call_id = call.get("id")
+                if not call_id:
+                    return JSONResponse({"error": {"message": "The model returned an invalid order-tool call.", "code": "invalid_tool_call"}}, status_code=502)
                 messages.append({
-                    "role": "tool", "tool_call_id": call["id"], "content": json.dumps(result),
+                    "role": "tool", "tool_call_id": call_id, "content": json.dumps(result),
                 })
     return JSONResponse({"error": {"message": "Tool turn limit reached.", "code": "tool_turn_limit"}}, status_code=502)
 
@@ -253,12 +272,15 @@ async def refund_agent_stream(request: Request):
                         json=payload,
                     ) as response:
                         if response.status_code >= 400:
-                            body = await response.aread()
-                            yield _sse({
-                                "type": "error",
-                                "message": body.decode("utf-8", errors="replace"),
-                                "status": response.status_code,
-                            })
+                            status = response.status_code
+                            message = (
+                                "The provider rate-limited this request. Retry Auto after a short pause or use another eligible provider."
+                                if status == 429 else
+                                "The model gateway is temporarily unavailable. Retry in a moment."
+                                if status >= 500 else
+                                f"The gateway rejected the request (HTTP {status})."
+                            )
+                            yield _sse({"type": "error", "message": message, "status": status})
                             return
                         trace_id = response.headers.get("x-request-id")
                         if trace_id and trace_id not in trace_ids:
@@ -308,8 +330,14 @@ async def refund_agent_stream(request: Request):
                                 "content": "".join(content_parts) or None,
                                 "tool_calls": [calls[index] for index in sorted(calls)] or None,
                             }
-                except (httpx.HTTPError, json.JSONDecodeError, KeyError, TypeError) as error:
-                    yield _sse({"type": "error", "message": str(error), "status": 502})
+                except httpx.TimeoutException:
+                    yield _sse({"type": "error", "message": "The gateway timed out while contacting a model provider.", "status": 504})
+                    return
+                except httpx.HTTPError:
+                    yield _sse({"type": "error", "message": "The gateway could not reach a model provider.", "status": 502})
+                    return
+                except (json.JSONDecodeError, KeyError, TypeError, IndexError):
+                    yield _sse({"type": "error", "message": "The gateway returned an invalid assistant response.", "status": 502})
                     return
 
                 messages.append(message_data)
