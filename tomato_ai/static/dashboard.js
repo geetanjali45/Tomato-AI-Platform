@@ -855,10 +855,13 @@ async function loadOverviewMetrics(){
  }
 }
 async function loadTeamsDashboard(){
- const results=await Promise.allSettled([
-  responseData(api('/api/teams')),
-  responseData(api(timeRangeUrl('/api/ab/metrics')))
+ const responses=await Promise.allSettled([
+  api('/api/teams'),
+  api(timeRangeUrl('/api/ab/metrics'))
  ]);
+ const results=await Promise.all(responses.map(async result=>result.status==='fulfilled'
+  ?{status:'fulfilled',value:await responseData(result.value)}
+  :result));
  if(results[0].status==='fulfilled')renderTeams(results[0].value);
  else if($('teams'))$('teams').innerHTML='<tr><td colspan="4" class="muted">Team data could not be loaded. Use Refresh to try again.</td></tr>';
  if(results[1].status==='fulfilled')renderAbMetrics(results[1].value);
