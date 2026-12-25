@@ -247,6 +247,8 @@ jobs:
               )
               assert 'shipped' in order_answer and '1299.0 INR' in order_answer, order_answer
               assert 'cannot submit or approve a refund' in order_answer, order_answer
+              standalone_order_answer = _local_refund_answer('ORD-REAL-2048', team_id)
+              assert 'shipped' in standalone_order_answer, standalone_order_answer
               agent_status = client.post(
                   '/api/refund-agent',
                   headers=auth,
