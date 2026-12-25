@@ -712,6 +712,11 @@ def list_team_keys(team_id: int, _: Any = Depends(require_public_read)):
         ).fetchall()
     return [dict(row) for row in rows]
 
+@router.get("/api/teams/{team_id}/access")
+def verify_team_access(team_id: int, _: bool = Depends(require_team_access)):
+    return {"connected": True, "team_id": team_id}
+
+
 @router.post("/api/teams/{team_id}/keys")
 def create_team_key(team_id: int, body: KeyCreate, is_admin: bool = Depends(require_team_access)):
     if not key_issuance_enabled():
