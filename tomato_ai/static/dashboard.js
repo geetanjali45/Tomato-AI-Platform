@@ -245,6 +245,7 @@ function connectAgentKey(recordId){
  const record=agentKeyRecords.get(String(recordId));
  if(!record)return false;
  agentApiKey=record.key;activeAgentKeyId=record.id;
+ refreshOrderDataStatus();
  $('runAgentButton').disabled=false;$('runAgentButton').title='Send your message to the connected refund assistant.';$('agentMessage').title='Ask about an order. Your message will be sent using the connected team key.';
  const state=$('agentKeyState');state.classList.add('ready');
  state.querySelector('span').textContent=`Connected to ${record.label} · team #${record.teamId}. Key stays in this page session.`;
@@ -254,7 +255,8 @@ function connectAgentKey(recordId){
 }
 function clearAgentKeys(){
  agentApiKey='';agentKeyRecords.clear();activeAgentKeyId='';defaultAgentKeyId='';
- $('runAgentButton').disabled=true;$('runAgentButton').title='Connect a team key above before sending a message.';$('agentMessage').title='Connect a team key above to enable the refund assistant.';
+ $('runAgentButton').disabled=true;
+ refreshOrderDataStatus();$('runAgentButton').title='Connect a team key above before sending a message.';$('agentMessage').title='Connect a team key above to enable the refund assistant.';
  const state=$('agentKeyState');state.classList.remove('ready');
  state.querySelector('span').textContent='No team key linked yet.';
  $('agentAccessHelp').textContent='Connect a team key above to enable Send. Hover over Send for details.';
@@ -446,7 +448,7 @@ function renderTeams(teams){
   const tokenState=tokenPercent>=95?'danger':tokenPercent>=80?'warning':'';
   const action=`<button class="secondary" onclick="openTeamManager(${id})">Manage</button>`;
   const ab=team.ab_provider&&Number(team.ab_percent)>0?`<span class="subline">A/B ${escapeHtml(team.ab_provider)} · ${Number(team.ab_percent)}%</span>`:'';
-  return `<tr><td><span class="team-name">${escapeHtml(team.name)}</span><span class="subline">Team #${id} · ${Number(team.rpm)} req/min</span></td><td>${escapeHtml(team.routing)}${ab}</td><td><div class="usage-stack"><span>₹${Number(team.used_inr).toFixed(2)} / ₹${Number(team.budget_inr).toFixed(2)}</span><div class="budget-track ${spendState}" role="progressbar" aria-label="INR budget usage" aria-valuenow="${spendPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${spendPercent}%"></i></div><span class="subline">${Number(team.used_tokens).toLocaleString()} / ${tokenLimit} tokens</span>${Number(team.budget_tokens)>0?`<div class="budget-track ${tokenState}" role="progressbar" aria-label="Token budget usage" aria-valuenow="${tokenPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${tokenPercent}%"></i></div>`:''}</div></td><td>${action}</td></tr>`
+  return `<tr><td><span class="team-name">${escapeHtml(team.name)}</span><span class="subline">Team #${id} · ${Number(team.rpm)} req/min</span></td><td>${escapeHtml(team.routing)}${ab}</td><td><div class="usage-stack"><span>${formatInr(team.used_inr)} / ₹${Number(team.budget_inr).toFixed(2)}</span><div class="budget-track ${spendState}" role="progressbar" aria-label="INR budget usage" aria-valuenow="${spendPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${spendPercent}%"></i></div><span class="subline">${Number(team.used_tokens).toLocaleString()} / ${tokenLimit} tokens</span>${Number(team.budget_tokens)>0?`<div class="budget-track ${tokenState}" role="progressbar" aria-label="Token budget usage" aria-valuenow="${tokenPercent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${tokenPercent}%"></i></div>`:''}</div></td><td>${action}</td></tr>`
  }).join('')
  renderPagination('teamPagination',filtered.length,teamPage,pageSize,value=>{teamPage=value;renderTeams(teamsData)},false)
 }
@@ -523,7 +525,7 @@ function renderInsightCharts(metrics){
  const max=Math.max(...teams.map(team=>Number(team.spend_inr)||0),0);
  $('teamSpendInsight').innerHTML=teams.length&&max>0?teams.map(team=>{
   const value=Number(team.spend_inr)||0,width=Math.max(1,value/max*100);
-  return `<div class="team-spend-row"><span class="team-spend-name">${escapeHtml(team.team_name)}</span><div class="team-spend-track" role="progressbar" aria-label="${escapeHtml(team.team_name)} spend" aria-valuenow="${value.toFixed(4)}" aria-valuemin="0" aria-valuemax="${max.toFixed(4)}"><i style="width:${width}%"></i></div><strong>₹${value.toFixed(4)}</strong></div>`
+  return `<div class="team-spend-row"><span class="team-spend-name">${escapeHtml(team.team_name)}</span><div class="team-spend-track" role="progressbar" aria-label="${escapeHtml(team.team_name)} spend" aria-valuenow="${value.toFixed(4)}" aria-valuemin="0" aria-valuemax="${max.toFixed(4)}"><i style="width:${width}%"></i></div><strong>${formatInr(value)}</strong></div>`
  }).join(''):'<p class="empty-state">No team spend recorded in this time range.</p>'
 }
 function appendMcpMessage(role,text,pending=false){
@@ -1297,6 +1299,44 @@ async function loadTraces(){
  try{renderTraces(await responseData(await api(timeRangeUrl('/api/traces?limit=500'))))}
  catch(error){$('traceRows').innerHTML=`<tr><td colspan="9" class="trace-error">${escapeHtml(error.message)}</td></tr>`}
 }
+async function refreshOrderDataStatus(){
+ const status=$('orderDataStatus'),button=$('importOrdersButton');
+ if(!status)return;
+ const record=agentKeyRecords.get(activeAgentKeyId);
+ if(!record||!record.key){
+  status.textContent='Connect a team key to view or import that team’s private order records.';
+  if(button)button.disabled=true;
+  return;
+ }
+ if(button)button.disabled=false;
+ status.textContent='Checking this team’s order records…';
+ try{
+  const data=await responseData(await teamApi(`/api/teams/${record.teamId}/orders/status`,record.teamId));
+  status.textContent=data.has_orders
+   ? `${Number(data.order_count).toLocaleString()} team order records available · updated ${data.last_updated?new Date(data.last_updated).toLocaleString():'—'}`
+   : 'Order database is ready, but this team has no records yet. Import your real order export below. No sample orders are preloaded.';
+  status.dataset.state=data.has_orders?'ready':'empty';
+ }catch(error){
+  status.textContent='Could not load order records. Reconnect the team key or retry.';
+  status.dataset.state='error';
+ }
+}
+async function importTeamOrders(){
+ const record=agentKeyRecords.get(activeAgentKeyId);
+ if(!record||!record.key){setMessage('orderDataStatus','Connect a team key before importing orders.','error');return}
+ const button=$('importOrdersButton');
+ try{
+  const parsed=JSON.parse($('orderImportJson').value);
+  const orders=Array.isArray(parsed)?parsed:parsed.orders;
+  if(!Array.isArray(orders)||!orders.length)throw new Error('Paste a JSON array of order records, or an object with an orders array.');
+  button.disabled=true;button.textContent='Importing…';
+  const result=await responseData(await teamApi(`/api/teams/${record.teamId}/orders/import`,record.teamId,{method:'POST',body:JSON.stringify({orders})}));
+  $('orderImportJson').value='';
+  await refreshOrderDataStatus();
+  setMessage('orderDataStatus',`${Number(result.imported)} order records imported into team #${record.teamId}.`,'ok');
+ }catch(error){setMessage('orderDataStatus',error.message,'error')}
+ finally{button.disabled=!agentApiKey;button.textContent='Import order records'}
+}
 async function askAgent(){
  if(!agentApiKey){setMessage('agentStatus','Connect a team key from the toolbar before running the agent.','error');return}
  const message=$('agentMessage').value.trim();
@@ -1407,9 +1447,9 @@ function renderAgentInspector(data){
  const traces=(data.trace_ids||[]).map(id=>traceRecords.get(String(id))).filter(Boolean);
  const items=[];
  traces.forEach(trace=>{
-  items.push(['Route',trace.route||'Auto'],['Provider',trace.provider||'—'],['Tokens',`${Number(trace.input_tokens).toLocaleString()} in · ${Number(trace.output_tokens).toLocaleString()} out`],['Cost',`${formatInr(trace.cost_inr)}`],['Latency',formatLatency(trace.latency_ms)]);
+  items.push(['Route',trace.route||'Auto'],['Provider',trace.provider||'—'],['Actual model',trace.route||data.model||'—'],['Tokens',`${Number(trace.input_tokens).toLocaleString()} in · ${Number(trace.output_tokens).toLocaleString()} out`],['Cost',`${formatInr(trace.cost_inr)}`],['Latency',formatLatency(trace.latency_ms)]);
  });
- if(!items.length)items.push(['Routing','Completed through configured team policy'],['Provider',data.provider||'Provider metadata unavailable'],['Tools',(data.tool_calls||[]).join(', ')||'No order lookup required'],['Trace','Trace saved asynchronously; use the trace link above']);
+ if(!items.length)items.push(['Routing','Completed through configured team policy'],['Provider',data.provider||'Provider metadata unavailable'],['Actual model',data.model||'Model metadata unavailable'],['Tools',(data.tool_calls||[]).join(', ')||'No order lookup required'],['Trace','Trace saved asynchronously; use the trace link above']);
  $('agentInspector').innerHTML=items.map(([label,value])=>`<div class="inspector-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')
 }
 async function openAgentTrace(traceId){
