@@ -1095,7 +1095,7 @@ async def run_eval(ident: int, run: EvalRun):
                     payload = {"model": "auto", "messages": [{"role": "system", "content": system},
                                                               {"role": "user", "content": prompt}]}
                     started = time.monotonic()
-                    response, client = await call_provider(model, payload)
+                    response, client = await asyncio.wait_for(call_provider(model, payload), timeout=45.0)
                     try:
                         if response.status_code >= 400:
                             raise RuntimeError("Provider returned HTTP " + str(response.status_code))
@@ -1142,6 +1142,25 @@ async def evaluate(run: EvalRun, is_admin: bool = Depends(require_public_app)):
 def eval_result(ident: int, _: Any = Depends(require_public_read)):
     with db() as c:
         row = c.execute("SELECT id,name,status,result,error,created_at FROM eval_runs WHERE id=?", (ident,)).fetchone()
-    if not row:
-        raise HTTPException(status_code=404, detail="Evaluation not found.")
+        if not row:
+            raise HTTPException(status_code=404, detail="Evaluation not found.")
+        if row["status"] in ("queued", "running") and ident not in eval_tasks:
+            message = "Evaluation worker is no longer available (the process may have restarted). Start a new comparison."
+            c.execute("UPDATE eval_runs SET status='failed',error=? WHERE id=? AND status IN ('queued','running')", (message, ident))
+            row = c.execute("SELECT id,name,status,result,error,created_at FROM eval_runs WHERE id=?", (ident,)).fetchone()
     return {**dict(row), "result": json.loads(row["result"])}
+
+
+@router.delete("/api/evals/{ident}")
+def cancel_eval(ident: int, _: Any = Depends(require_public_app)):
+    with db() as c:
+        row = c.execute("SELECT status FROM eval_runs WHERE id=?", (ident,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Evaluation not found.")
+        if row["status"] in ("completed", "failed", "cancelled"):
+            return {"id": ident, "status": row["status"]}
+        task = eval_tasks.get(ident)
+        if task and not task.done():
+            task.cancel()
+        c.execute("UPDATE eval_runs SET status='cancelled',error='Cancelled by user.' WHERE id=?", (ident,))
+    return {"id": ident, "status": "cancelled"}
