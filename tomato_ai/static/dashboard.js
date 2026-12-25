@@ -1159,6 +1159,7 @@ async function runEval(){
   const unknown=models.filter(model=>!configuredProviders.includes(model));if(unknown.length)throw new Error(`Provider(s) not configured: ${unknown.join(', ')}. Choose from: ${configuredProviders.join(', ')}.`);
   if(versions.some(version=>!Number.isInteger(version)||version<1)||versions[0]===versions[1])throw new Error('Choose two different saved prompt versions.');
   if(!promptVersions.some(item=>Number(item.version)===versions[0])||!promptVersions.some(item=>Number(item.version)===versions[1]))throw new Error('The selected prompt versions are no longer available. Refresh the prompt registry and try again.');
+  collectEvalCases();
   setMessage('evalStatus','Checking provider credentials and API readiness before starting…');
   const preflight=await responseData(await api('/api/eval/preflight?providers='+encodeURIComponent(models.join(',')),{signal:AbortSignal.timeout(12000)}));
   const blocked=(preflight.providers||[]).filter(item=>item.status!=='healthy');
@@ -1218,22 +1219,23 @@ async function pollEval(id,remaining){
   }
   if(run.status==='completed'){renderEvalResults(run.result);setMessage('evalStatus',`Evaluation #${id} completed. Results are ready below.`,'ok');return}
   if(run.status==='failed'){
-   if(Array.isArray(run.result)&&run.result.length)renderEvalResults(run.result);
+   if(Array.isArray(run.result)&&run.result.length)renderEvalResults(run.result,true);
    throw new Error(run.error||'Evaluation failed without a reported error. Check the application logs.');
   }
   if(run.status==='cancelled')throw new Error(`Evaluation #${id} was cancelled. You can change the settings and run it again.`);
-  setMessage('evalStatus',`Evaluation #${id} is ${run.status}. The comparison is still running.`);
+  if(Array.isArray(run.result)&&run.result.length){renderEvalResults(run.result,true);setMessage('evalStatus',`Evaluation #${id} is ${run.status}. ${run.result.length} result(s) completed so far.`)}
+  else setMessage('evalStatus',`Evaluation #${id} is ${run.status}. Waiting for the first result…`);
   await new Promise(resolve=>setTimeout(resolve,1500));
  }
  throw new Error(`Evaluation #${id} exceeded the 3-minute wait limit. The run may still be processing on the server; retry or check the run again shortly.`);
 }
 
-function renderEvalResults(results){
+function renderEvalResults(results,partial=false){
  const groups={};
  for(const result of results){const key=`${result.version}|${result.provider}`;const group=groups[key]||(groups[key]={version:result.version,provider:result.provider,cases:0,correct:0,latency:0,cost:0});group.cases++;group.correct+=result.correct?1:0;group.latency+=Number(result.latency_ms);group.cost+=Number(result.cost_inr)}
  const values=Object.values(groups),total=values.reduce((sum,item)=>sum+item.cases,0),correct=values.reduce((sum,item)=>sum+item.correct,0);
  const rows=values.map(group=>`<tr><td><strong>Version ${Number(group.version)}</strong></td><td>${escapeHtml(group.provider)}</td><td>${(100*group.correct/group.cases).toFixed(0)}%</td><td>${(group.latency/group.cases).toFixed(0)} ms</td><td>${formatInr(group.cost)}</td><td>${group.cases}</td></tr>`).join('');
- $('evalResult').innerHTML=`<div class="eval-results-heading"><div><span class="section-kicker">RESULTS</span><h4>Evaluation summary</h4><p>${total} completed provider/version case results</p></div></div><div class="eval-results-summary"><div><small>Overall match rate</small><strong>${total?(100*correct/total).toFixed(0)+'%':'—'}</strong></div><div><small>Completed results</small><strong>${total}</strong></div><div><small>Provider/version pairs</small><strong>${values.length}</strong></div></div><div class="table-wrap"><table><thead><tr><th>Prompt version</th><th>Provider</th><th>Match rate</th><th>Avg latency</th><th>Estimated cost</th><th>Cases</th></tr></thead><tbody>${rows||'<tr><td colspan="6">No evaluation results.</td></tr>'}</tbody></table></div>`
+ $('evalResult').innerHTML=`<div class="eval-results-heading"><div><span class="section-kicker">${partial?'PROGRESS':'RESULTS'}</span><h4>${partial?'Partial results':'Evaluation summary'}</h4><p>${total} provider/version case result(s) ${partial?'completed so far':'completed'}</p></div></div><div class="eval-results-summary"><div><small>Overall match rate</small><strong>${total?(100*correct/total).toFixed(0)+'%':'—'}</strong></div><div><small>Completed results</small><strong>${total}</strong></div><div><small>Provider/version pairs</small><strong>${values.length}</strong></div></div><div class="table-wrap"><table><thead><tr><th>Prompt version</th><th>Provider</th><th>Match rate</th><th>Avg latency</th><th>Estimated cost</th><th>Cases</th></tr></thead><tbody>${rows||'<tr><td colspan="6">No evaluation results.</td></tr>'}</tbody></table></div>`
 }
 function renderRoute(path,replace=false){
  const route=Object.prototype.hasOwnProperty.call(routeViews,path)?path:'/';
