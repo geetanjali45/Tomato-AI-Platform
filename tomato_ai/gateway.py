@@ -217,16 +217,25 @@ async def gateway_completion(
     )
     policy = team["routing"]
     ranked = ranked_providers(policy)
-    requested_model = str(payload.get("model", "auto"))
+    requested_model = str(payload.get("model", "auto")).strip()
+    ab_arm = None
     if requested_model != "auto":
         matches = [
             name for name, cfg in PROVIDERS.items()
             if requested_model == name
             or requested_model in cfg.get("models", [cfg["model"]])
         ]
-        if matches:
-            ranked = matches + [name for name in ranked if name not in matches]
-    ranked, ab_arm = select_ab_arm(team, safe_payload, ranked, requested_model)
+        if not matches:
+            await trace_rejection(trace_id, team["id"], route, started, "unsupported_model")
+            return openai_error(
+                "The explicitly requested model is not configured for this deployment.",
+                "unsupported_model",
+                400,
+            )
+        # An explicit model is a user instruction: do not silently switch providers/models.
+        ranked = matches
+    else:
+        ranked, ab_arm = select_ab_arm(team, safe_payload, ranked, requested_model)
     if not ranked:
         await trace_rejection(trace_id, team["id"], route, started, "provider_unavailable")
         return openai_error("No LLM provider is configured.", "provider_unavailable", 503)
