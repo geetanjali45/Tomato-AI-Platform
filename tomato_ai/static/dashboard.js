@@ -1248,13 +1248,15 @@ function toggleNavigation(){
   const open=!$('sidebar').classList.contains('open');
   $('sidebar').classList.toggle('open',open);$('sidebarBackdrop').classList.toggle('open',open);
   $('navToggle').setAttribute('aria-expanded',String(open));$('navToggle').setAttribute('aria-label',open?'Close navigation':'Open navigation');
+  $('mobileNavToggle').setAttribute('aria-expanded',String(open));$('mobileNavToggle').setAttribute('aria-label',open?'Close navigation':'Open navigation');
   return
  }
  setSidebarCollapsed(!document.body.classList.contains('sidebar-collapsed'))
 }
 function closeNavigation(){
  $('sidebar').classList.remove('open');$('sidebarBackdrop').classList.remove('open');
- $('navToggle').setAttribute('aria-expanded','false');$('navToggle').setAttribute('aria-label','Open navigation')
+ $('navToggle').setAttribute('aria-expanded','false');$('navToggle').setAttribute('aria-label','Open navigation');
+ $('mobileNavToggle').setAttribute('aria-expanded','false');$('mobileNavToggle').setAttribute('aria-label','Open navigation')
 }
 
 let auditOffset=0;
