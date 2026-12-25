@@ -1593,6 +1593,13 @@ $('adminLoginDialog').addEventListener('cancel',event=>{
 });
 $('checkProviderHealth').addEventListener('click',checkProviderHealth);
 $('evalVersionA').addEventListener('change',renderEvalPromptPreviews);$('evalVersionB').addEventListener('change',renderEvalPromptPreviews);
+document.querySelectorAll('.prompt-workflow-nav a').forEach(link=>link.addEventListener('click',()=>{
+ document.querySelectorAll('.prompt-workflow-nav a').forEach(item=>item.removeAttribute('aria-current'));
+ link.setAttribute('aria-current','step')
+}));
+const initialWorkflowLink=document.querySelector('.prompt-workflow-nav a[href="'+location.hash+'"]');
+if(initialWorkflowLink)initialWorkflowLink.setAttribute('aria-current','step');
+
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
 $('auditSearch').addEventListener('input',()=>loadAudit(0));
