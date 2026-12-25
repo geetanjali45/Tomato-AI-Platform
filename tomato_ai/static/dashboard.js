@@ -868,9 +868,13 @@ async function loadTeamsDashboard(){
 }
 async function loadProviderCatalog(){
  try{
+  const [providerResponse,modelResponse]=await Promise.all([
+   fetch('/api/eval/providers'),
+   fetch('/api/models')
+  ]);
   const [providerData,modelData]=await Promise.all([
-   responseData(fetch('/api/eval/providers')),
-   responseData(fetch('/api/models'))
+   responseData(providerResponse),
+   responseData(modelResponse)
   ]);
   renderProviders(providerData);
   renderModels(modelData);
