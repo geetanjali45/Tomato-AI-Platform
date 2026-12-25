@@ -1194,10 +1194,11 @@ async function askAgent(){
  agentConversation.push({role:'user',content:message});
  renderAgentConversation();
  $('agentMessage').value='';
+ let progressTimer=null;
  try{
   $('runAgentButton').disabled=true;setMessage('agentStatus','Resolving through the Tomato gateway…');
   const pending=document.createElement('div');pending.className='chat-message assistant-message pending-message';pending.innerHTML='<span class="chat-avatar">T</span><div class="chat-bubble"><span class="typing-indicator"><i></i><i></i><i></i></span><span class="pending-copy">Checking order details… this can take a few seconds.</span></div>';
-  const progressTimer=setTimeout(()=>{const copy=pending.querySelector('.pending-copy');if(copy)copy.textContent='Still working… waiting for the connected tools and model.'},2800);
+  progressTimer=setTimeout(()=>{const copy=pending.querySelector('.pending-copy');if(copy)copy.textContent='Still working… waiting for the connected tools and model.'},2800);
   $('agentConversation').append(pending);$('agentConversation').scrollTop=$('agentConversation').scrollHeight;
   const history=agentConversation.slice(0,-1).slice(-20);
   const response=await fetch('/api/refund-agent/stream',{method:'POST',credentials:'same-origin',headers:{Authorization:'Bearer '+agentApiKey,'Content-Type':'application/json'},body:JSON.stringify({message,history,model:$('agentModel').value})});
