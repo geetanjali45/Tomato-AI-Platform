@@ -458,6 +458,21 @@ function renderShadowReport(data){
  const rows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>${formatInr(item.cost_inr)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:data.enabled?'<div class="empty-state">Waiting for eligible traffic. Shadow comparisons run only for sampled, non-streaming requests without tools or structured output, and the candidate must differ from the primary provider. Results appear after a real comparison completes; no synthetic rows are added.</div>':'<div class="empty-state">Shadow comparison is off. Configure a candidate provider and sample rate to collect real comparisons.</div>';
  $('shadowReport').innerHTML=summary+rows
 }
+async function refreshShadowReport(showFeedback=true){
+ const panel=$('shadowReport');
+ if(!panel)return;
+ panel.innerHTML='<div class="shadow-loading" role="status"><span class="material-progress" aria-hidden="true"></span><span>Loading shadow comparisons…</span></div>';
+ try{
+  const response=await api(timeRangeUrl('/api/shadow/metrics'));
+  const data=await responseData(response);
+  if(!data||typeof data!=='object'||Array.isArray(data))throw new Error('Shadow report returned an unexpected response.');
+  renderShadowReport(data);
+  if(showFeedback)showToast('Shadow report refreshed.','ok');
+ }catch(error){
+  panel.innerHTML='<div class="empty-state shadow-error" role="alert"><strong>Shadow report unavailable</strong><p>'+escapeHtml(error.message||'Unable to load comparison data.')+'</p><button class="secondary" type="button" onclick="refreshShadowReport()">Try again</button></div>';
+  if(showFeedback)showToast('Could not refresh shadow comparisons.','error');
+ }
+}
 function renderLineInsight(containerId,series,key,color,unit){
  const container=$(containerId);
  if(!series.length){container.innerHTML='<p class="empty-state">No data in this time range.</p>';return}
