@@ -102,26 +102,45 @@ def _sse(value):
 
 @router.post("/api/refund-agent")
 async def refund_agent(request: Request):
-    message, model, authorization, messages = await _agent_input(request)
-    requires_order_lookup = re.search(r"\bT\d{4}\b", message, re.IGNORECASE) is not None
+    message, model, authorization, messages, team_id = await _agent_input(request)
+    order_id = extract_order_id(message)
     tool_names = []
     trace_ids = []
     async with httpx.AsyncClient(timeout=90) as client:
         for turn in range(5):
             payload = {"model": model, "messages": messages, "tools": REFUND_TOOLS}
-            if requires_order_lookup and turn == 0:
+            if order_id and turn == 0:
                 payload["tool_choice"] = "required"
-            response = await client.post(
-                str(request.base_url) + "v1/chat/completions",
-                headers={"Authorization": authorization},
-                json=payload,
-            )
+            try:
+                response = await client.post(
+                    str(request.base_url) + "v1/chat/completions",
+                    headers={"Authorization": authorization},
+                    json=payload,
+                )
+            except httpx.TimeoutException:
+                return JSONResponse({"error": {"message": "The gateway timed out while contacting a model provider.", "code": "gateway_timeout"}}, status_code=504)
+            except httpx.HTTPError:
+                return JSONResponse({"error": {"message": "The gateway could not reach a model provider.", "code": "gateway_connection_error"}}, status_code=502)
             if response.status_code >= 400:
-                return JSONResponse(response.json(), status_code=response.status_code)
+                status = response.status_code
+                message_text = (
+                    "The selected provider rate-limited this request. Retry Auto after a short pause."
+                    if status == 429 else
+                    "The model gateway is temporarily unavailable. Retry in a moment."
+                    if status >= 500 else
+                    f"The gateway rejected the request (HTTP {status})."
+                )
+                return JSONResponse({"error": {"message": message_text, "code": "gateway_request_failed"}}, status_code=502 if status >= 500 else status)
             trace_id = response.headers.get("x-request-id")
             if trace_id and trace_id not in trace_ids:
                 trace_ids.append(trace_id)
-            message_data = response.json()["choices"][0]["message"]
+            try:
+                response_body = response.json()
+                message_data = response_body["choices"][0]["message"]
+                if not isinstance(message_data, dict):
+                    raise TypeError
+            except (ValueError, KeyError, IndexError, TypeError):
+                return JSONResponse({"error": {"message": "The gateway returned an invalid assistant response.", "code": "invalid_gateway_response"}}, status_code=502)
             messages.append(message_data)
             calls = message_data.get("tool_calls") or []
             if not calls:
@@ -141,7 +160,7 @@ async def refund_agent(request: Request):
                     args = json.loads(function["arguments"])
                 except (KeyError, json.JSONDecodeError):
                     args = {}
-                result = await lookup_order(str(args.get("order_id") or ""))
+                result = await lookup_order(str(args.get("order_id") or ""), team_id)
                 messages.append({
                     "role": "tool", "tool_call_id": call["id"], "content": json.dumps(result),
                 })
@@ -158,7 +177,7 @@ async def refund_agent_stream(request: Request):
         trace_ids = []
         async with httpx.AsyncClient(timeout=90) as client:
             for turn in range(5):
-                tool_turn = requires_order_lookup and turn == 0
+                tool_turn = bool(order_id) and turn == 0
                 payload = {"model": model, "messages": messages, "stream": not tool_turn}
                 if tool_turn:
                     payload["tools"] = REFUND_TOOLS
@@ -171,12 +190,15 @@ async def refund_agent_stream(request: Request):
                         json=payload,
                     ) as response:
                         if response.status_code >= 400:
-                            body = await response.aread()
-                            yield _sse({
-                                "type": "error",
-                                "message": body.decode("utf-8", errors="replace"),
-                                "status": response.status_code,
-                            })
+                            status = response.status_code
+                            message_text = (
+                                "The selected provider rate-limited this request. Retry Auto after a short pause."
+                                if status == 429 else
+                                "The model gateway is temporarily unavailable. Retry in a moment."
+                                if status >= 500 else
+                                f"The gateway rejected the request (HTTP {status})."
+                            )
+                            yield _sse({"type": "error", "message": message_text, "status": status})
                             return
                         trace_id = response.headers.get("x-request-id")
                         if trace_id and trace_id not in trace_ids:
@@ -226,8 +248,14 @@ async def refund_agent_stream(request: Request):
                                 "content": "".join(content_parts) or None,
                                 "tool_calls": [calls[index] for index in sorted(calls)] or None,
                             }
-                except (httpx.HTTPError, json.JSONDecodeError, KeyError, TypeError) as error:
-                    yield _sse({"type": "error", "message": str(error), "status": 502})
+                except httpx.TimeoutException:
+                    yield _sse({"type": "error", "message": "The gateway timed out while contacting a model provider.", "status": 504})
+                    return
+                except httpx.HTTPError:
+                    yield _sse({"type": "error", "message": "The gateway could not reach a model provider.", "status": 502})
+                    return
+                except (json.JSONDecodeError, KeyError, TypeError, IndexError):
+                    yield _sse({"type": "error", "message": "The gateway returned an invalid assistant response.", "status": 502})
                     return
 
                 messages.append(message_data)
@@ -250,7 +278,7 @@ async def refund_agent_stream(request: Request):
                         arguments = json.loads(function.get("arguments", "{}"))
                     except json.JSONDecodeError:
                         arguments = {}
-                    result = await lookup_order(str(arguments.get("order_id") or ""))
+                    result = await lookup_order(str(arguments.get("order_id") or ""), team_id)
                     messages.append({
                         "role": "tool",
                         "tool_call_id": call["id"],
