@@ -510,6 +510,20 @@ jobs:
             if (await page.locator('#evalProviderChoices .eval-provider-option').count() < 2) {
               throw new Error('Evaluation should show configured providers as selectable choices.');
             }
+            const studioTheme = await page.locator('#prompts-section').evaluate(node => {
+              const style = getComputedStyle(node);
+              return { studio: style.getPropertyValue('--m3-primary').trim(), app: style.getPropertyValue('--md-sys-color-primary').trim() };
+            });
+            if (!studioTheme.studio || studioTheme.studio !== studioTheme.app) {
+              throw new Error('Prompt Studio must inherit the application primary color instead of defining a separate palette.');
+            }
+            const providerLayout = await page.locator('#evalProviderChoices').evaluate(node => {
+              const style = getComputedStyle(node);
+              return { display: style.display, columns: style.gridTemplateColumns };
+            });
+            if (providerLayout.display !== 'grid' || !providerLayout.columns) {
+              throw new Error('Evaluation provider choices should use the aligned responsive grid.');
+            }
             await page.locator('#promptStepTab1').click();
             await page.waitForFunction(() => !document.querySelector('#promptStep1').classList.contains('hidden'));
             const stepperStyle = await page.locator('.prompt-stepper').evaluate(node => getComputedStyle(node).borderRadius);
