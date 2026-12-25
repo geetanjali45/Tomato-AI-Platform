@@ -113,30 +113,32 @@ def _cache_activity(start_time: str, end_time: str) -> Dict[str, Any]:
 def _provider_usage(start_time: str, end_time: str) -> Dict[str, Any]:
     with db() as connection:
         rows = connection.execute(
-            """SELECT COALESCE(provider,'unknown') AS provider,
+            """SELECT provider,route,
                       COUNT(*) AS requests,
                       SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
                       COALESCE(SUM(input_tokens+output_tokens),0) AS tokens,
                       COALESCE(SUM(cost_inr),0) AS spend_inr,
                       AVG(latency_ms) AS avg_latency_ms
                FROM traces WHERE created_at>=? AND created_at<?
-               GROUP BY COALESCE(provider,'unknown')
-               ORDER BY spend_inr DESC,requests DESC,provider ASC""",
+               GROUP BY provider,route
+               ORDER BY spend_inr DESC,requests DESC,provider ASC,route ASC""",
             (start_time, end_time),
         ).fetchall()
     providers = [
         {
-            "provider": str(row["provider"]),
+            "provider": str(row["provider"]) if row["provider"] else "not_selected",
+            "stage": "provider_request" if row["provider"] else "before_provider_selection",
+            "model": str(row["route"]) if row["provider"] and row["route"] else None,
+            "requested_route": str(row["route"]) if not row["provider"] and row["route"] else None,
             "requests": int(row["requests"] or 0),
             "errors": int(row["errors"] or 0),
             "tokens": int(row["tokens"] or 0),
-            "spend_inr": round(float(row["spend_inr"] or 0), 6),
+            "spend_inr": round(float(row["spend_inr"] or 0), 8),
             "avg_latency_ms": round(float(row["avg_latency_ms"] or 0), 2),
         }
         for row in rows
     ]
     return {"window": _window(start_time, end_time), "providers": providers}
-
 
 def _error_summary(start_time: str, end_time: str) -> Dict[str, Any]:
     with db() as connection:
@@ -147,9 +149,9 @@ def _error_summary(start_time: str, end_time: str) -> Dict[str, Any]:
             (start_time, end_time),
         ).fetchone()
         rows = connection.execute(
-            """SELECT COALESCE(provider,'unknown') AS provider,COUNT(*) AS errors
+            """SELECT COALESCE(provider,'not_selected') AS provider,COUNT(*) AS errors
                FROM traces WHERE created_at>=? AND created_at<? AND error IS NOT NULL
-               GROUP BY COALESCE(provider,'unknown')
+               GROUP BY COALESCE(provider,'not_selected')
                ORDER BY errors DESC,provider ASC""",
             (start_time, end_time),
         ).fetchall()
