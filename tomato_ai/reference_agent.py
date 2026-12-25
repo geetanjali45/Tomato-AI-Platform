@@ -99,10 +99,71 @@ async def _agent_input(request: Request):
 def _sse(value):
     return "data: " + json.dumps(value, ensure_ascii=False) + "\n\n"
 
+def _local_refund_answer(message: str, team_id: int):
+    """Serve order/refund intents from verified team data without requiring an LLM."""
+    lowered = message.lower()
+    refund_intent = any(word in lowered for word in ("refund", "return", "money back", "reimbursement"))
+    order_intent = refund_intent or any(
+        phrase in lowered
+        for phrase in ("order", "shipment", "tracking", "delivery", "where is my")
+    )
+    if not order_intent:
+        return None
+
+    order_id = extract_order_id(message)
+    if not order_id:
+        if refund_intent:
+            return (
+                "I can help check the order and its recorded status. Please share your order ID. "
+                "I can’t submit or approve a refund from this assistant, and I won’t claim one has been issued."
+            )
+        return "Please share your order ID and I’ll check it against your team’s private order records."
+
+    result = lookup_order(order_id, team_id)
+    if result.get("error") == "order_not_found":
+        return (
+            f"I couldn’t find order {order_id} in this team’s imported order records. "
+            "Please check the ID or ask your team administrator to import the order."
+        )
+    if result.get("error"):
+        return result.get("message", "I couldn’t look up that order.")
+
+    amount = result.get("amount")
+    amount_text = (
+        f"{amount} {result.get('currency', 'INR')}"
+        if amount is not None else "not recorded"
+    )
+    answer = (
+        f"Order {result['order_id']} ({result['item']}) is currently marked "
+        f"“{result['status']}”. Amount: {amount_text}."
+    )
+    if result.get("last_updated"):
+        answer += f" Last updated: {result['last_updated']}."
+    if refund_intent:
+        answer += (
+            " I can confirm the recorded order details, but this assistant cannot submit or approve "
+            "a refund. Please contact the store’s support team for the refund decision."
+        )
+    return answer
+
+
+def _local_refund_response(answer: str):
+    return {
+        "answer": answer,
+        "tool_calls": ["lookup_order"] if answer.startswith("Order ") else [],
+        "trace_ids": [],
+        "provider": "team-orders-db",
+        "model": "local-order-lookup",
+    }
+
+
 
 @router.post("/api/refund-agent")
 async def refund_agent(request: Request):
     message, model, authorization, messages, team_id = await _agent_input(request)
+    local_answer = _local_refund_answer(message, team_id)
+    if local_answer is not None:
+        return _local_refund_response(local_answer)
     order_id = extract_order_id(message)
     tool_names = []
     trace_ids = []
@@ -177,9 +238,21 @@ async def refund_agent(request: Request):
 @router.post("/api/refund-agent/stream")
 async def refund_agent_stream(request: Request):
     message, model, authorization, messages, team_id = await _agent_input(request)
-    order_id = extract_order_id(message)
+    local_answer = _local_refund_answer(message, team_id)
 
     async def events():
+        if local_answer is not None:
+            yield _sse({"type": "meta", "trace_ids": [], "provider": "team-orders-db", "model": "local-order-lookup"})
+            yield _sse({"type": "delta", "content": local_answer})
+            yield _sse({
+                "type": "done",
+                "tool_calls": ["lookup_order"] if local_answer.startswith("Order ") else [],
+                "trace_ids": [],
+                "provider": "team-orders-db",
+                "model": "local-order-lookup",
+            })
+            return
+        order_id = extract_order_id(message)
         tool_names = []
         trace_ids = []
         async with httpx.AsyncClient(timeout=90) as client:
