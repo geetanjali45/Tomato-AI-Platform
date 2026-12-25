@@ -489,6 +489,9 @@ jobs:
             await page.locator('#template').fill('Answer customer questions clearly. Context: {input}');
             await page.locator('#savePromptVersionButton').click();
             await page.waitForFunction(() => !document.querySelector('#promptStep2').classList.contains('hidden'));
+            await page.locator('#promptStepTab1').focus();
+            await page.keyboard.press('ArrowRight');
+            await page.waitForFunction(() => document.querySelector('#promptStepTab2').getAttribute('aria-selected') === 'true');
             await page.locator('#promptStep2 button').filter({ hasText: 'Add version' }).click();
             await page.locator('#template').fill('Answer customer questions accurately and concisely. Context: {input}');
             await page.locator('#savePromptVersionButton').click();
@@ -542,6 +545,9 @@ jobs:
             await mobile.waitForFunction(() => document.querySelector('#sidebar').classList.contains('open'));
             await mobile.locator('a[data-route="/providers"]').click();
             await mobile.waitForFunction(() => location.pathname === '/providers');
+            await mobile.goto(base + '/prompts', { waitUntil: 'networkidle' });
+            const promptOverflow = await mobile.locator('#prompts-section').evaluate(node => node.scrollWidth > node.clientWidth + 1);
+            if (promptOverflow) throw new Error('Prompt Studio must fit the mobile viewport without horizontal overflow.');
             if (pageErrors.length) throw new Error('Browser page errors: ' + pageErrors.join('; '));
             console.log('Chromium dashboard walkthrough passed: routes, theme, public audit, hidden admin sign-in, diagnostics download, and mobile navigation.');
             await browser.close();
