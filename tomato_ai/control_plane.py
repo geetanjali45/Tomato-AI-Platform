@@ -321,7 +321,7 @@ def metrics(
 def list_audit_events(
     limit: int = 50,
     offset: int = 0,
-    _: bool = Depends(require_public_read),
+    _: bool = Depends(require_admin),
 ):
     limit = max(1, min(limit, 100))
     offset = max(0, offset)
@@ -344,7 +344,7 @@ def list_audit_events(
 
 
 @router.get("/api/diagnostics/export")
-def export_diagnostics(_: bool = Depends(require_public_read)):
+def export_diagnostics(_: bool = Depends(require_admin)):
     now = datetime.now(timezone.utc)
     start = (now - __import__("datetime").timedelta(hours=24)).isoformat()
     with db() as c:
@@ -724,7 +724,7 @@ class EvalDatasetRequest(BaseModel):
 
 
 @router.put("/api/eval/datasets/{name}")
-def save_eval_dataset(name: str, dataset: EvalDatasetRequest, _: Any = Depends(require_public_app)):
+def save_eval_dataset(name: str, dataset: EvalDatasetRequest, is_admin: bool = Depends(require_public_app)):
     if not name.strip() or len(name) > 100 or not dataset.cases:
         raise HTTPException(status_code=422, detail="Dataset name and at least one case are required.")
     with db() as c:
@@ -732,6 +732,7 @@ def save_eval_dataset(name: str, dataset: EvalDatasetRequest, _: Any = Depends(r
             "INSERT OR REPLACE INTO eval_datasets(name,cases,updated_at) VALUES(?,?,?)",
             (name, json.dumps([case.dict() for case in dataset.cases]), utc_now()),
         )
+        record_audit_event(c, "admin" if is_admin else "public", "eval_dataset.saved", "eval_dataset", name, {"case_count": len(dataset.cases)})
     return {"name": name, "cases": len(dataset.cases)}
 
 
@@ -806,7 +807,7 @@ async def run_eval(ident: int, run: EvalRun):
                       (str(error)[:500], ident))
 
 @router.post("/api/evals")
-async def evaluate(run: EvalRun, _: Any = Depends(require_public_app)):
+async def evaluate(run: EvalRun, is_admin: bool = Depends(require_public_app)):
     if (not run.cases and not run.dataset) or not run.models or not run.versions:
         raise HTTPException(status_code=422, detail="Provide cases or a dataset, models, and prompt versions.")
     if run.cases and run.dataset:
@@ -819,6 +820,7 @@ async def evaluate(run: EvalRun, _: Any = Depends(require_public_app)):
             (run.name, utc_now()),
         )
         ident = cursor.lastrowid
+        record_audit_event(c, "admin" if is_admin else "public", "evaluation.started", "evaluation", ident, {"prompt": run.name, "providers": sorted(set(run.models)), "versions": run.versions, "dataset": run.dataset})
     eval_tasks[ident] = asyncio.create_task(run_eval(ident, run))
     return {"id": ident, "status": "queued"}
 
