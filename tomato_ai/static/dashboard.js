@@ -28,6 +28,8 @@ function updateTeamManagementControls(){
 
 let configuredProviders=[];
 let evaluationModelCatalog=[];
+let evalProviderChoicesLoaded=false;
+let evalProviderChoicesLoading=null;
 let providerHealthChecked=false;
 let teamsData=[];
 let publicAppAccess=publicAppAccessConfigured;
@@ -119,6 +121,20 @@ function applyCustomTimeRange(){
  setTimeRange(start,end,`${start.toLocaleString()} – ${end.toLocaleString()}`)
  $('customRangeFields').classList.add('hidden');
  $('customRangeToggle').setAttribute('aria-expanded','false')
+}
+async function ensureEvalProviderChoices(){
+ if(evalProviderChoicesLoaded)return;
+ if(evalProviderChoicesLoading)return evalProviderChoicesLoading;
+ evalProviderChoicesLoading=(async()=>{
+  const providerData=await responseData(await fetch('/api/eval/providers'));
+  configuredProviders=Array.isArray(providerData.providers)?providerData.providers:[];
+  if(!$('evalModels').value.trim())$('evalModels').value=configuredProviders.slice(0,2).join(',');
+  renderEvalProviderOptions();evalProviderChoicesLoaded=true;
+  try{const modelData=await responseData(await fetch('/api/models'));evaluationModelCatalog=Array.isArray(modelData.models)?modelData.models:[];renderEvalProviderOptions()}catch(error){}
+ })();
+ try{await evalProviderChoicesLoading}
+ catch(error){const container=$('evalProviderChoices');if(container)container.innerHTML='<p class="empty-state">Could not load configured providers. Refresh this page and try again.</p>';throw error}
+ finally{evalProviderChoicesLoading=null}
 }
 function renderEvalProviderOptions(){
  const container=$('evalProviderChoices');if(!container)return;
@@ -323,7 +339,7 @@ function setPublicAppAccess(enabled){
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
  if(!$('evalModels').value.trim()||$('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.slice(0,2).join(',');
- renderEvalProviderOptions();
+ evalProviderChoicesLoaded=true;renderEvalProviderOptions();
  $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<article class="provider-intel-card"><div class="provider-intel-heading"><strong>${escapeHtml(name)}</strong><span class="provider-state" data-provider-state="${escapeHtml(name)}">Not checked</span></div><p class="subline" data-provider-health="${escapeHtml(name)}">Run a health check to inspect availability.</p><div class="provider-intel-stats" data-provider-stats="${escapeHtml(name)}"><span>24h requests <strong>—</strong></span><span>Fallbacks <strong>—</strong></span><span>Errors <strong>—</strong></span><span>Avg latency <strong>—</strong></span></div></article>`).join(''):'<p class="empty-state">No provider secrets are configured.</p>';
  ['createAbProvider','editAbProvider'].forEach(id=>{
   const select=$(id),selected=select.value;
@@ -1674,6 +1690,7 @@ function setPromptStep(step,focus=false){
   return false;
  }
  activePromptStep=next;
+ if(next===4)ensureEvalProviderChoices().catch(error=>setMessage('evalStatus',error.message,'error'));
  document.querySelectorAll('[data-prompt-step]').forEach(tab=>{
   const current=Number(tab.dataset.promptStep)===next;
   tab.classList.toggle('is-current',current);
