@@ -52,6 +52,58 @@ _model_catalog_cache: Dict[str, Any] = {
     "last_success_at": None, "last_success_monotonic": 0.0, "status": "never",
 }
 _model_catalog_lock = asyncio.Lock()
+_model_catalog_loaded = False
+
+
+def _restore_model_catalog():
+    global _model_catalog_loaded
+    if _model_catalog_loaded:
+        return
+    now_wall = datetime.now(timezone.utc)
+    now_mono = time.monotonic()
+    try:
+        with db() as connection:
+            row = connection.execute(
+                "SELECT value FROM system_settings WHERE name=?",
+                ("model_catalog_cache",),
+            ).fetchone()
+        if row:
+            saved = json.loads(row["value"])
+            cached_models = saved.get("models")
+            if isinstance(cached_models, list):
+                _model_catalog_cache["models"] = [
+                    item for item in cached_models
+                    if isinstance(item, dict) and item.get("id") and item.get("provider")
+                ]
+            for key in ("last_checked_at", "last_success_at", "status"):
+                if saved.get(key) is not None:
+                    _model_catalog_cache[key] = saved[key]
+            checked = datetime.fromisoformat(saved["last_checked_at"]) if saved.get("last_checked_at") else None
+            success = datetime.fromisoformat(saved["last_success_at"]) if saved.get("last_success_at") else None
+            if checked:
+                age = max(0.0, (now_wall - checked.astimezone(timezone.utc)).total_seconds())
+                _model_catalog_cache["checked_at"] = now_mono - age
+            if success:
+                success_age = max(0.0, (now_wall - success.astimezone(timezone.utc)).total_seconds())
+                _model_catalog_cache["last_success_monotonic"] = now_mono - success_age
+    except (ValueError, TypeError, KeyError):
+        pass
+    _model_catalog_loaded = True
+
+
+def _persist_model_catalog():
+    payload = {
+        "models": _model_catalog_cache["models"],
+        "last_checked_at": _model_catalog_cache["last_checked_at"],
+        "last_success_at": _model_catalog_cache["last_success_at"],
+        "status": _model_catalog_cache["status"],
+    }
+    with db() as connection:
+        connection.execute(
+            """INSERT INTO system_settings(name,value) VALUES(?,?)
+               ON CONFLICT(name) DO UPDATE SET value=excluded.value""",
+            ("model_catalog_cache", json.dumps(payload, separators=(",", ":"))),
+        )
 
 
 def _percentile(sorted_values: List[float], percentile: float):
@@ -176,6 +228,8 @@ async def configured_models():
 
     now = time.monotonic()
     async with _model_catalog_lock:
+        if not _model_catalog_loaded:
+            await asyncio.to_thread(_restore_model_catalog)
         if now - float(_model_catalog_cache["checked_at"]) > 900:
             names = list(PROVIDERS.items())
             results = await asyncio.gather(
@@ -211,6 +265,7 @@ async def configured_models():
             if successful:
                 _model_catalog_cache["last_success_at"] = _model_catalog_cache["last_checked_at"]
                 _model_catalog_cache["last_success_monotonic"] = now
+            await asyncio.to_thread(_persist_model_catalog)
 
     models = []
     seen = set()
