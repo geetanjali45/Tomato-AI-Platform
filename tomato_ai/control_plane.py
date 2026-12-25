@@ -38,7 +38,7 @@ from .service_state import (
     set_gateway_enabled,
     set_key_issuance_enabled,
 )
-from .storage import db, lock_team_name_writes
+from .storage import db, lock_team_name_writes, record_audit_event
 from .time_ranges import parse_time_range
 
 router = APIRouter()
@@ -74,6 +74,8 @@ def update_gateway_state(body: GatewayToggleRequest, _: Any = Depends(require_ad
             detail=f"Type {expected} exactly to confirm this change.",
         )
     set_gateway_enabled(body.enabled)
+    with db() as c:
+        record_audit_event(c, "admin", "gateway.enabled" if body.enabled else "gateway.paused", "gateway", metadata={"enabled": body.enabled})
     return gateway_status()
 
 
@@ -94,6 +96,7 @@ def disable_all_keys(body: DisableAllKeysRequest, _: Any = Depends(require_admin
             "INSERT OR REPLACE INTO system_settings(name,value) VALUES(?,?)",
             ("key_issuance_enabled", "false"),
         )
+        record_audit_event(c, "admin", "api_keys.disabled_all", "api_keys", metadata={"disabled_count": cursor.rowcount})
     invalidate_team_key_cache()
     clear_rate_limit()
     return {"disabled_count": cursor.rowcount}
@@ -108,6 +111,8 @@ def update_key_issuance(body: GatewayToggleRequest, _: Any = Depends(require_adm
             detail=f"Type {expected} exactly to confirm this change.",
         )
     set_key_issuance_enabled(body.enabled)
+    with db() as c:
+        record_audit_event(c, "admin", "key_issuance.enabled" if body.enabled else "key_issuance.paused", "api_keys", metadata={"enabled": body.enabled})
     return {"key_issuance_enabled": key_issuance_enabled()}
 
 
@@ -172,8 +177,29 @@ async def probe_provider(name: str) -> Dict[str, Any]:
 
 
 @router.get("/api/providers/health", include_in_schema=False)
-async def provider_health(_: Any = Depends(require_public_read)):
-    return {"providers": await asyncio.gather(*(probe_provider(name) for name in PROVIDERS))}
+async def provider_health(_: bool = Depends(require_public_read)):
+    results = await asyncio.gather(*(probe_provider(name) for name in PROVIDERS))
+    since = datetime.now(timezone.utc).timestamp() - 24 * 60 * 60
+    since_value = datetime.fromtimestamp(since, timezone.utc).isoformat()
+    with db() as c:
+        for item in results:
+            stats = c.execute(
+                """SELECT COUNT(*) AS requests,
+                          SUM(CASE WHEN error IS NOT NULL AND error<>'' THEN 1 ELSE 0 END) AS errors,
+                          SUM(CASE WHEN fallback=1 THEN 1 ELSE 0 END) AS fallbacks,
+                          AVG(latency_ms) AS avg_latency_ms
+                   FROM traces WHERE provider=? AND created_at>=?""",
+                (item["provider"], since_value),
+            ).fetchone()
+            requests = int(stats["requests"] or 0)
+            item["activity_24h"] = {
+                "requests": requests,
+                "errors": int(stats["errors"] or 0),
+                "fallbacks": int(stats["fallbacks"] or 0),
+                "error_rate": round(int(stats["errors"] or 0) / requests, 4) if requests else 0,
+                "avg_latency_ms": round(float(stats["avg_latency_ms"]), 1) if stats["avg_latency_ms"] is not None else None,
+            }
+    return {"window": "24h", "providers": results}
 
 
 class EvalTeamRequest(BaseModel):
@@ -288,6 +314,77 @@ def metrics(
         )[:8],
         "series": series,
         "teams": [dict(row) for row in teams],
+    }
+
+
+@router.get("/api/audit")
+def list_audit_events(
+    limit: int = 50,
+    offset: int = 0,
+    _: bool = Depends(require_public_read),
+):
+    limit = max(1, min(limit, 100))
+    offset = max(0, offset)
+    with db() as c:
+        rows = c.execute(
+            "SELECT id,actor,action,resource_type,resource_id,metadata,created_at "
+            "FROM audit_events ORDER BY id DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+        total = c.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
+    events = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["metadata"] = json.loads(item["metadata"] or "{}")
+        except (TypeError, ValueError):
+            item["metadata"] = {}
+        events.append(item)
+    return {"events": events, "total": int(total), "limit": limit, "offset": offset}
+
+
+@router.get("/api/diagnostics/export")
+def export_diagnostics(_: bool = Depends(require_public_read)):
+    now = datetime.now(timezone.utc)
+    start = (now - __import__("datetime").timedelta(hours=24)).isoformat()
+    with db() as c:
+        metrics_row = c.execute(
+            """SELECT COUNT(*) AS requests,
+                      SUM(CASE WHEN error IS NOT NULL AND error<>'' THEN 1 ELSE 0 END) AS errors,
+                      AVG(latency_ms) AS avg_latency_ms,
+                      SUM(cost_inr) AS spend_inr,
+                      SUM(CASE WHEN fallback=1 THEN 1 ELSE 0 END) AS fallbacks
+               FROM traces WHERE created_at>=?""",
+            (start,),
+        ).fetchone()
+        recent_errors = c.execute(
+            """SELECT id,provider,latency_ms,created_at FROM traces
+               WHERE error IS NOT NULL AND error<>'' AND created_at>=?
+               ORDER BY created_at DESC LIMIT 20""",
+            (start,),
+        ).fetchall()
+        active_keys = int(c.execute("SELECT COUNT(*) FROM api_keys WHERE active=1").fetchone()[0])
+        team_count = int(c.execute("SELECT COUNT(*) FROM teams").fetchone()[0])
+    requests = int(metrics_row["requests"] or 0)
+    errors = int(metrics_row["errors"] or 0)
+    return {
+        "generated_at": now.isoformat(),
+        "window": "24h",
+        "service": {"name": "Tomato AI Gateway", "health": "available", "configured_providers": sorted(PROVIDERS)},
+        "usage": {
+            "requests": requests, "errors": errors,
+            "error_rate": round(errors / requests, 4) if requests else 0,
+            "avg_latency_ms": round(float(metrics_row["avg_latency_ms"]), 1) if metrics_row["avg_latency_ms"] is not None else None,
+            "spend_inr": round(float(metrics_row["spend_inr"] or 0), 6),
+            "fallbacks": int(metrics_row["fallbacks"] or 0),
+        },
+        "inventory": {"teams": team_count, "active_api_keys": active_keys},
+        "recent_errors": [
+            {"trace_id": row["id"], "provider": row["provider"], "category": "request_failed",
+             "latency_ms": round(float(row["latency_ms"]), 1), "created_at": row["created_at"]}
+            for row in recent_errors
+        ],
+        "redactions": ["API keys", "provider credentials", "prompts", "request and response bodies", "raw error messages"],
     }
 
 @router.get("/api/ab/metrics")
