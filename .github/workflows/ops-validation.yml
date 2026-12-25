@@ -242,7 +242,7 @@ jobs:
                           "I checked the imported order record: it is marked shipped for 1,299 INR. "
                           "I cannot submit a refund; the store must confirm its refund policy."
                       )}
-                  elif payload.get("tools"):
+                  elif payload.get("tool_choice") == "required":
                       message = {"role": "assistant", "content": None, "tool_calls": [{
                           "id": "call_lookup_order", "type": "function",
                           "function": {"name": "lookup_order", "arguments": json.dumps({"order_id": "ORD-REAL-2048"})}
