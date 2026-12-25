@@ -1249,3 +1249,13 @@ td button{white-space:nowrap}
  .section-heading{align-items:flex-start}
  th,td{padding:11px 12px}
 }
+
+/* Material 3 semantic button variants and navigation states */
+button:not(.secondary):not(.danger):not(.nav-toggle):not(.sort-button):not(.toast-dismiss){
+ background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);border-color:transparent
+}
+button:not(.secondary):not(.danger):not(.nav-toggle):not(.sort-button):not(.toast-dismiss):hover:not(:disabled){
+ background:color-mix(in srgb,var(--md-sys-color-primary) 88%,var(--md-sys-color-on-primary));color:var(--md-sys-color-on-primary)
+}
+.primary-nav a.active{background:var(--md-sys-color-secondary-container);border-color:var(--md-sys-color-outline-variant);color:var(--md-sys-color-on-secondary-container);box-shadow:inset 3px 0 var(--md-sys-color-primary)}
+.prompt-workflow-nav a[aria-current="step"]{background:var(--md-sys-color-secondary-container);color:var(--md-sys-color-on-secondary-container);border-color:var(--md-sys-color-outline-variant)}
