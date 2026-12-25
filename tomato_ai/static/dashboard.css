@@ -1488,3 +1488,30 @@ html[data-theme="light"] #prompts-section{
 #prompts-section{--m3-motion-short:150ms;--m3-motion-standard:220ms}
 #prompts-section .prompt-step,#prompts-section .prompt-stage-card,#prompts-section .eval-provider-option,#prompts-section button{transition:background-color var(--m3-motion-standard) cubic-bezier(.2,0,0,1),border-color var(--m3-motion-standard) cubic-bezier(.2,0,0,1),color var(--m3-motion-standard) cubic-bezier(.2,0,0,1)}
 @media(prefers-reduced-motion:reduce){#prompts-section *,#prompts-section *:before,#prompts-section *:after{scroll-behavior:auto!important;transition-duration:0.01ms!important;animation-duration:0.01ms!important;animation-iteration-count:1!important}}
+
+/* Canonical Material 3 system token names (Tomato brand-derived dark/light schemes). */
+#prompts-section{
+ --md-sys-color-primary:#c4b5fd;--md-sys-color-on-primary:#24124b;--md-sys-color-primary-container:#4b347b;--md-sys-color-on-primary-container:#eadfff;
+ --md-sys-color-secondary:#b8c9e8;--md-sys-color-on-secondary:#1d304b;--md-sys-color-secondary-container:#344966;--md-sys-color-on-secondary-container:#d8e5ff;
+ --md-sys-color-surface:#121319;--md-sys-color-surface-container-low:#191a21;--md-sys-color-surface-container:#20212a;--md-sys-color-surface-container-high:#292a34;
+ --md-sys-color-on-surface:#f1eff7;--md-sys-color-on-surface-variant:#c4c0d0;--md-sys-color-outline:#8d899a;--md-sys-color-outline-variant:#454452;--md-sys-color-error:#ffb4ab;
+ --md-sys-typescale-body-large-size:16px;--md-sys-typescale-body-medium-size:14px;--md-sys-typescale-label-medium-size:12px;
+ --md-sys-shape-corner-full:9999px;--md-sys-shape-corner-medium:16px;--md-sys-shape-corner-small:12px;
+ --md-sys-motion-duration-short4:150ms;--md-sys-motion-duration-medium2:220ms;
+ --m3-primary:var(--md-sys-color-primary);--m3-on-primary:var(--md-sys-color-on-primary);--m3-primary-container:var(--md-sys-color-primary-container);--m3-on-primary-container:var(--md-sys-color-on-primary-container);
+ --m3-secondary:var(--md-sys-color-secondary);--m3-on-secondary:var(--md-sys-color-on-secondary);--m3-secondary-container:var(--md-sys-color-secondary-container);--m3-on-secondary-container:var(--md-sys-color-on-secondary-container);
+ --m3-surface:var(--md-sys-color-surface);--m3-surface-low:var(--md-sys-color-surface-container-low);--m3-surface-container:var(--md-sys-color-surface-container);--m3-surface-high:var(--md-sys-color-surface-container-high);
+ --m3-on-surface:var(--md-sys-color-on-surface);--m3-on-surface-variant:var(--md-sys-color-on-surface-variant);--m3-outline:var(--md-sys-color-outline);--m3-outline-variant:var(--md-sys-color-outline-variant);--m3-error:var(--md-sys-color-error);
+ --m3-shape:var(--md-sys-shape-corner-medium);--m3-shape-small:var(--md-sys-shape-corner-small);
+ --m3-motion-short:var(--md-sys-motion-duration-short4);--m3-motion-standard:var(--md-sys-motion-duration-medium2);
+}
+html[data-theme="light"] #prompts-section{
+ --md-sys-color-primary:#5d3b91;--md-sys-color-on-primary:#fff;--md-sys-color-primary-container:#eadcff;--md-sys-color-on-primary-container:#241044;
+ --md-sys-color-secondary:#465d7a;--md-sys-color-on-secondary:#fff;--md-sys-color-secondary-container:#d8e5ff;--md-sys-color-on-secondary-container:#1d304b;
+ --md-sys-color-surface:#fff;--md-sys-color-surface-container-low:#f7f5fa;--md-sys-color-surface-container:#f0edf5;--md-sys-color-surface-container-high:#e9e5ef;
+ --md-sys-color-on-surface:#1b1a21;--md-sys-color-on-surface-variant:#494653;--md-sys-color-outline:#797583;--md-sys-color-outline-variant:#cac5d3;--md-sys-color-error:#ba1a1a;
+}
+#prompts-section .prompt-stepper{border-radius:var(--md-sys-shape-corner-medium)}
+#prompts-section .prompt-step{border-radius:var(--md-sys-shape-corner-small)}
+#prompts-section .prompt-select-card,#prompts-section .prompt-stage-card{border-radius:var(--md-sys-shape-corner-medium)}
+#prompts-section .prompt-stage-card button,#prompts-section .prompt-select-card button{border-radius:var(--md-sys-shape-corner-full)}
