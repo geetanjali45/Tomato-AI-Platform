@@ -351,6 +351,7 @@ async function checkProviderHealth(){
     stats.innerHTML=`<span>24h requests <strong>${Number(activity.requests||0).toLocaleString()}</strong></span><span>Fallbacks <strong>${Number(activity.fallbacks||0).toLocaleString()}</strong></span><span>Errors <strong>${(Number(activity.error_rate||0)*100).toFixed(1)}%</strong></span><span>Avg latency <strong>${activity.avg_latency_ms==null?'—':formatLatency(activity.avg_latency_ms)}</strong></span>`
    }
   });
+  $('overviewProviderHealth').innerHTML=result.providers.length?result.providers.map(provider=>{const activity=provider.activity_24h||{};return `<div class="provider-overview-row"><span><strong>${escapeHtml(provider.provider)}</strong><small>${Number(activity.requests||0).toLocaleString()} requests · ${Number(activity.fallbacks||0).toLocaleString()} fallbacks · ${activity.avg_latency_ms==null?'—':formatLatency(activity.avg_latency_ms)} avg</small></span><span class="provider-state ${provider.status}">${escapeHtml(provider.status)}</span></div>`}).join(''):'<p class="empty-state">No configured providers.</p>';
   showToast('Provider health and 24-hour routing activity refreshed.','ok')
  }catch(error){
   configuredProviders.forEach(name=>{
