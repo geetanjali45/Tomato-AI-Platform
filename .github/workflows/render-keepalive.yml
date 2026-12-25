@@ -18,7 +18,7 @@ jobs:
         id: window
         if: ${{ github.event_name == 'schedule' }}
         run: |
-          active="$(python - <<'PY'
+          active="$(python - <<'PY' | tail -n 1
           from datetime import datetime, timezone
           cutoff = datetime.fromisoformat("2027-01-29T18:30:00+00:00")
           now = datetime.now(timezone.utc)
@@ -26,7 +26,6 @@ jobs:
           print("true" if now < cutoff else "false")
           PY
           )"
-          active="$(printf '%s\\n' "$active" | tail -n 1)"
           echo "active=$active" >> "$GITHUB_OUTPUT"
           echo "Scheduled keep-alive active: $active"
 
