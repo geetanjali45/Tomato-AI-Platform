@@ -850,7 +850,7 @@ async function createTeam(nameOverride=''){
 }
 async function connectDefaultAgentTeam(){
  const existing=[...agentKeyRecords.values()].find(record=>record.key);
- if(existing){connectAgentKey(existing.id);setMessage('agentStatus','Connected team is ready for the refund assistant.','ok');return}
+ if(existing){defaultAgentKeyId=existing.id;connectAgentKey(existing.id);setMessage('agentStatus','Connected team is ready for the refund assistant.','ok');return}
  const button=$('defaultAgentKeyButton');button.disabled=true;button.textContent='Creating team…';
  try{
   const suffix=crypto.randomUUID().slice(0,8);
