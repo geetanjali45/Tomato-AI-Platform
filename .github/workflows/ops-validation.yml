@@ -244,7 +244,35 @@ jobs:
               assert other['error'] == 'order_not_found', other
               listing = client.get(f'/api/teams/{team_id}/orders', headers=auth)
               assert listing.status_code == 200 and len(listing.json()['orders']) == 1
-          print('Team-scoped order import, lookup, and isolation checks passed.')
+              rejected = client.post(
+                  f'/api/teams/{team_id}/orders/import',
+                  headers=auth,
+                  json={'orders': [{
+                      'order_id': 'ORD-PII', 'item': 'Test item', 'status': 'pending',
+                      'phone': '+911234567890',
+                  }]},
+              )
+              assert rejected.status_code == 422, rejected.text
+              with db() as connection:
+                  assert connection.execute(
+                      "SELECT 1 FROM eval_datasets WHERE name='refund-smoke'"
+                  ).fetchone() is None
+          from datetime import datetime, timezone
+          import time
+          from tomato_ai import control_plane
+          checked_at = datetime.now(timezone.utc).isoformat()
+          control_plane._model_catalog_cache.update({
+              'models': [{'id': 'persisted-live-model', 'provider': 'groq', 'default': False, 'catalog': 'live'}],
+              'last_checked_at': checked_at, 'last_success_at': checked_at, 'status': 'fresh',
+              'checked_at': time.monotonic(), 'last_success_monotonic': time.monotonic(),
+          })
+          control_plane._persist_model_catalog()
+          control_plane._model_catalog_cache['models'] = []
+          control_plane._model_catalog_loaded = False
+          control_plane._restore_model_catalog()
+          assert any(item['id'] == 'persisted-live-model' for item in control_plane._model_catalog_cache['models'])
+          assert 'persisted-live-model' in control_plane.PROVIDERS['groq']['models']
+          print('Team-scoped order import, PII rejection, no-seed, and model catalogue persistence checks passed.')
           PY
       - name: Walk through dashboard routes in Chromium
         run: |
