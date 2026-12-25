@@ -375,8 +375,6 @@ def export_diagnostics(_: bool = Depends(require_public_read)):
                ORDER BY created_at DESC LIMIT 20""",
             (start,),
         ).fetchall()
-        active_keys = int(c.execute("SELECT COUNT(*) FROM api_keys WHERE active=1").fetchone()[0])
-        team_count = int(c.execute("SELECT COUNT(*) FROM teams").fetchone()[0])
     requests = int(metrics_row["requests"] or 0)
     errors = int(metrics_row["errors"] or 0)
     return {
