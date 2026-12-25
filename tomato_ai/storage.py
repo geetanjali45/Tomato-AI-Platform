@@ -7,7 +7,15 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict
 
-from .config import DATABASE_URL, DB_CREATE_SCHEMA, DB_PATH, DB_POOL_MAX_SIZE, DB_SCHEMA
+from .config import (
+    DATABASE_URL,
+    DB_CREATE_SCHEMA,
+    DB_PATH,
+    DB_POOL_MAX_SIZE,
+    DB_POOL_MAX_WAITING,
+    DB_POOL_TIMEOUT_SECONDS,
+    DB_SCHEMA,
+)
 
 _postgres_pool = None
 _postgres_pool_lock = threading.Lock()
@@ -31,10 +39,12 @@ def open_db_pool():
                 DATABASE_URL,
                 min_size=1,
                 max_size=DB_POOL_MAX_SIZE,
-                timeout=5,
+                timeout=DB_POOL_TIMEOUT_SECONDS,
+                max_waiting=DB_POOL_MAX_WAITING,
                 kwargs={
                     "row_factory": _postgres_row_factory,
                     "prepare_threshold": None,
+                    "application_name": "tomato-ai",
                 },
                 open=False,
             )
