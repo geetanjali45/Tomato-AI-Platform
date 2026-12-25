@@ -1023,3 +1023,23 @@ input:disabled{background:var(--md-sys-color-surface-container);color:var(--text
  .trace-attempt-list li{grid-template-columns:minmax(0,1fr)}
  .trace-attempt-list li>span{text-align:left}
 }
+
+/* Operational intelligence additions use the existing Tomato Material surface tokens. */
+.provider-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.provider-intel-card{min-width:0;padding:16px;border:1px solid var(--border-subtle);border-radius:var(--shape-corner-medium);background:var(--bg-surface)}
+.provider-intel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.provider-intel-heading>strong{font-size:15px;font-weight:600;color:var(--text-primary)}
+.provider-state{display:inline-flex;align-items:center;padding:4px 9px;border:1px solid var(--border-subtle);border-radius:var(--shape-corner-full);color:var(--text-muted);font-size:11px;font-weight:600;text-transform:capitalize}
+.provider-state.healthy{border-color:color-mix(in srgb,var(--status-ok) 45%,var(--border-subtle));color:var(--status-ok)}
+.provider-state.degraded{border-color:color-mix(in srgb,var(--status-warning) 45%,var(--border-subtle));color:var(--status-warning)}
+.provider-state.unhealthy{border-color:color-mix(in srgb,var(--status-error) 45%,var(--border-subtle));color:var(--status-error)}
+.provider-intel-card .provider-health{min-height:36px;margin:10px 0;color:var(--text-muted);font-size:12px}
+.provider-intel-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding-top:12px;border-top:1px solid var(--border-subtle)}
+.provider-intel-stats>span{display:flex;justify-content:space-between;gap:8px;color:var(--text-muted);font-size:11px}
+.provider-intel-stats strong{color:var(--text-primary);font-size:12px;font-variant-numeric:tabular-nums}
+#audit-section .table-wrap{overflow-x:auto}
+#audit-section table{min-width:760px}
+#audit-section td code{display:block;max-width:360px;overflow-wrap:anywhere;white-space:normal;color:var(--text-muted);font-size:11px}
+#auditPagination{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:14px}
+#diagnosticsExport{white-space:nowrap}
+@media(max-width:600px){.provider-intel-stats{grid-template-columns:1fr}#auditPagination{justify-content:space-between}}
