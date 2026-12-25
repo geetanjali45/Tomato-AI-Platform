@@ -296,7 +296,7 @@ function setPublicAppAccess(enabled){
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
- if($('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
+ if(!$('evalModels').value.trim()||$('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
  $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<article class="provider-intel-card"><div class="provider-intel-heading"><strong>${escapeHtml(name)}</strong><span class="provider-state" data-provider-state="${escapeHtml(name)}">Not checked</span></div><p class="subline" data-provider-health="${escapeHtml(name)}">Run a health check to inspect availability.</p><div class="provider-intel-stats" data-provider-stats="${escapeHtml(name)}"><span>24h requests <strong>—</strong></span><span>Fallbacks <strong>—</strong></span><span>Errors <strong>—</strong></span><span>Avg latency <strong>—</strong></span></div></article>`).join(''):'<p class="empty-state">No provider secrets are configured.</p>';
  ['createAbProvider','editAbProvider'].forEach(id=>{
   const select=$(id),selected=select.value;
@@ -1014,7 +1014,13 @@ function renderEvalVersionSelectors(data,preserve=false){
  const distinctLatest=[...sorted].reverse().find(prompt=>Number(prompt.version)!==Number(baselineDefault));
  const comparisonDefault=distinctLatest?String(Number(distinctLatest.version)):'';
  baseline.value=preserve&&available.has(previousBaseline)?previousBaseline:baselineDefault;
- comparison.value=preserve&&available.has(previousComparison)&&previousComparison!==baseline.value?previousComparison:comparisonDefault
+ comparison.value=preserve&&available.has(previousComparison)&&previousComparison!==baseline.value?previousComparison:comparisonDefault;
+ renderEvalPromptPreviews()
+}
+function renderEvalPromptPreviews(){
+ const container=$('evalPromptPreviews');if(!container)return;
+ const selected=[['Baseline',$('evalVersionA').value],['Compare with',$('evalVersionB').value]];
+ container.innerHTML='<div class="eval-preview-grid">'+selected.map(([label,version])=>{const prompt=promptVersions.find(item=>String(Number(item.version))===String(version));return '<section class="eval-prompt-preview"><h4>'+escapeHtml(label)+(version?' · Version '+escapeHtml(version):'')+'</h4><pre>'+(prompt?escapeHtml(prompt.template||''):'Select a saved prompt version to preview its template.')+'</pre></section>'}).join('')+'</div>'
 }
 async function loadPrompts(){
  try{
@@ -1036,6 +1042,7 @@ async function loadPrompts(){
   if(!preserveVersionChoices){loadedPromptName=name;promptComparisonChosen=false}
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name)));
   if(!data.length){promptVersions=[];renderEvalVersionSelectors([],false);$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Write a template and save it to create the first version.</p>';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
+  promptVersions=data;
   const active=data.find(prompt=>Number(prompt.active)===1);
   const promotedAt=active?.last_promoted_at||active?.created_at;
   const promotedLabel=active?.last_promoted_at?'Last promoted':'Promotion timestamp unavailable · active version created';
@@ -1078,12 +1085,12 @@ async function saveEvalDataset(){
 function addEvalCase(prompt='',expected=''){
  const row=document.createElement('tr');
  const promptCell=document.createElement('td'),expectedCell=document.createElement('td'),actionCell=document.createElement('td');
- const promptInput=document.createElement('textarea');promptInput.rows=2;promptInput.value=prompt;promptInput.setAttribute('aria-label','Evaluation prompt');
+ const promptInput=document.createElement('textarea');promptInput.rows=2;promptInput.value=prompt;promptInput.placeholder='e.g. Where is order ORD-123?';promptInput.setAttribute('aria-label','Test input inserted into the {input} placeholder');
  const expectedInput=document.createElement('input');expectedInput.value=expected;expectedInput.setAttribute('aria-label','Expected answer');
  const removeButton=document.createElement('button');removeButton.type='button';removeButton.className='remove-case';removeButton.textContent='Remove';
  removeButton.addEventListener('click',()=>{row.remove();updateFormDirtyState('dataset')});
  promptCell.append(promptInput);expectedCell.append(expectedInput);actionCell.append(removeButton);
- row.append(promptCell,expectedCell,actionCell);$('evalCaseRows').append(row);updateFormDirtyState('dataset')
+ row.append(promptCell,expectedCell,actionCell);$('evalCaseRows').append(row)
 }
 function readEvalCases(){
  return Array.from($('evalCaseRows').querySelectorAll('tr')).map(row=>({
@@ -1107,12 +1114,21 @@ async function runEval(){
  const original=button?.innerHTML;
  if(button){button.disabled=true;button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Starting comparison…';button.setAttribute('aria-busy','true')}
  try{
-  const models=$('evalModels').value.split(',').map(value=>value.trim()).filter(Boolean);
+  const models=[...new Set($('evalModels').value.split(',').map(value=>value.trim().toLowerCase()).filter(Boolean))];
   const versions=[$('evalVersionA').value,$('evalVersionB').value].map(value=>Number(value));
   if(models.length<2)throw new Error('Choose at least two configured providers.');
   const unknown=models.filter(model=>!configuredProviders.includes(model));if(unknown.length)throw new Error(`Provider(s) not configured: ${unknown.join(', ')}.`);
   if(versions.some(version=>!Number.isInteger(version)||version<1)||versions[0]===versions[1])throw new Error('Choose two different saved prompt versions.');
-  const data=await responseData(await api('/api/evals',{method:'POST',signal:AbortSignal.timeout(15000),body:JSON.stringify({name:$('promptSelector').value.trim(),dataset:$('evalDatasetName').value.trim(),models,versions})}));
+  if(!promptVersions.some(item=>Number(item.version)===versions[0])||!promptVersions.some(item=>Number(item.version)===versions[1]))throw new Error('The selected prompt versions are no longer available. Refresh the prompt registry and try again.');
+  setMessage('evalStatus','Checking provider credentials and API readiness before starting…');
+  const preflight=await responseData(await api('/api/eval/preflight?providers='+encodeURIComponent(models.join(',')),{signal:AbortSignal.timeout(12000)}));
+  const blocked=(preflight.providers||[]).filter(item=>item.status!=='healthy');
+  if(blocked.length)throw new Error(blocked.map(item=>`${item.provider} (${item.model||'configured model'}): ${item.detail||item.status}`).join(' · '));
+  let dataset='';let cases;const requestedDataset=$('evalDatasetName').value.trim();
+  if(requestedDataset&&!dirtyForms.has('dataset')){try{await responseData(await api('/api/eval/datasets/'+encodeURIComponent(requestedDataset),{signal:AbortSignal.timeout(5000)}));dataset=requestedDataset}catch(error){if(!/not found/i.test(error.message))throw error}}
+  if(!dataset)cases=collectEvalCases();
+  const payload={name:$('promptSelector').value.trim(),models,versions,...(dataset?{dataset}:{cases})};
+  const data=await responseData(await api('/api/evals',{method:'POST',signal:AbortSignal.timeout(15000),body:JSON.stringify(payload)}));
   activeEvalId=data.id;
   $('cancelEvalButton').classList.remove('hidden');$('cancelEvalButton').disabled=false;$('cancelEvalButton').textContent='Cancel evaluation';
   $('evalResult').innerHTML='<div class="eval-running"><span class="button-spinner" aria-hidden="true"></span><strong>Evaluation is running</strong><p>Comparing prompt versions across providers. You can cancel this run at any time.</p></div>';
@@ -1122,7 +1138,7 @@ async function runEval(){
  }catch(error){
   const message=error.name==='TimeoutError'?'Starting the evaluation timed out. Check the connection and retry.':error.message;
   $('evalResult').innerHTML='<p class="empty-state status-error">'+escapeHtml(message)+'</p>';
-  setMessage('evalStatus',message,'error');
+  setMessage('evalStatus','Evaluation stopped. See the error details below.','error');
  }finally{
   activeEvalId=null;$('cancelEvalButton').classList.add('hidden');$('cancelEvalButton').disabled=false;
   if(button){button.disabled=false;button.innerHTML=original;button.removeAttribute('aria-busy')}
@@ -1151,7 +1167,7 @@ async function pollEval(id,remaining){
    continue;
   }
   if(run.status==='completed'){renderEvalResults(run.result);setMessage('evalStatus',`Evaluation #${id} completed. Results are ready below.`,'ok');return}
-  if(run.status==='failed')throw new Error(run.error||'Evaluation failed. Check provider configuration and retry.');
+  if(run.status==='failed')throw new Error(run.error||'Evaluation failed without a reported error. Check the application logs.');
   if(run.status==='cancelled')throw new Error(`Evaluation #${id} was cancelled. You can change the settings and run it again.`);
   setMessage('evalStatus',`Evaluation #${id} is ${run.status}. The comparison is still running.`);
   await new Promise(resolve=>setTimeout(resolve,1500));
@@ -1584,6 +1600,14 @@ $('adminLoginDialog').addEventListener('cancel',event=>{
  if(!publicAppAccessConfigured)event.preventDefault()
 });
 $('checkProviderHealth').addEventListener('click',checkProviderHealth);
+$('evalVersionA').addEventListener('change',renderEvalPromptPreviews);$('evalVersionB').addEventListener('change',renderEvalPromptPreviews);
+document.querySelectorAll('.prompt-workflow-nav a').forEach(link=>link.addEventListener('click',()=>{
+ document.querySelectorAll('.prompt-workflow-nav a').forEach(item=>item.removeAttribute('aria-current'));
+ link.setAttribute('aria-current','step')
+}));
+const initialWorkflowLink=document.querySelector('.prompt-workflow-nav a[href="'+location.hash+'"]');
+if(initialWorkflowLink)initialWorkflowLink.setAttribute('aria-current','step');
+
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
 $('auditSearch').addEventListener('input',()=>loadAudit(0));

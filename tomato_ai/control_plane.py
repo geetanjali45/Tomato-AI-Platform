@@ -201,6 +201,22 @@ def eval_providers():
     return {"providers": list(PROVIDERS)}
 
 
+@router.get("/api/eval/preflight")
+async def eval_preflight(providers: str, _: Any = Depends(require_public_read)):
+    requested = list(dict.fromkeys(name.strip().lower() for name in providers.split(",") if name.strip()))
+    if not requested:
+        raise HTTPException(status_code=422, detail="Select at least one provider to check.")
+    results = []
+    for name in requested:
+        if name not in PROVIDERS:
+            results.append({"provider": name, "model": None, "status": "unconfigured", "detail": "Provider is not configured on this deployment."})
+            continue
+        result = await probe_provider(name)
+        result["model"] = PROVIDERS[name].get("model", "configured default")
+        results.append(result)
+    return {"providers": results}
+
+
 @router.get("/api/models")
 async def configured_models():
     """Return configured IDs plus a bounded, last-known-good live catalogue."""
@@ -1097,10 +1113,24 @@ async def run_eval(ident: int, run: EvalRun):
                     payload = {"model": "auto", "messages": [{"role": "system", "content": system},
                                                               {"role": "user", "content": prompt}]}
                     started = time.monotonic()
-                    response, client = await asyncio.wait_for(call_provider(model, payload), timeout=45.0)
+                    try:
+                        response, client = await asyncio.wait_for(call_provider(model, payload), timeout=45.0)
+                    except asyncio.TimeoutError as error:
+                        raise RuntimeError("Provider " + model + " (model " + str(PROVIDERS[model].get("model", "configured default")) + ") timed out after 45 seconds.") from error
+                    except Exception as error:
+                        detail = redact_text(str(error)).strip()[:240] or error.__class__.__name__
+                        raise RuntimeError("Provider " + model + " (model " + str(PROVIDERS[model].get("model", "configured default")) + ") request failed: " + detail) from error
                     try:
                         if response.status_code >= 400:
-                            raise RuntimeError("Provider returned HTTP " + str(response.status_code))
+                            detail = ""
+                            try:
+                                body = response.json()
+                                error_value = body.get("error", body) if isinstance(body, dict) else body
+                                detail = error_value.get("message", str(error_value)) if isinstance(error_value, dict) else str(error_value)
+                            except Exception:
+                                detail = response.text[:240]
+                            detail = redact_text(str(detail)).strip()[:240] or "No error detail returned"
+                            raise RuntimeError("Provider " + model + " (model " + str(PROVIDERS[model].get("model", "configured default")) + ") returned HTTP " + str(response.status_code) + ": " + detail)
                         data = response.json()
                         answer = data["choices"][0]["message"].get("content") or ""
                         usage = data.get("usage") or {}
@@ -1111,6 +1141,11 @@ async def run_eval(ident: int, run: EvalRun):
                             "cost_inr": round(provider_cost(model, usage), 8),
                             "usage": usage,
                         })
+                    except Exception as error:
+                        if str(error).startswith("Provider "):
+                            raise
+                        detail = redact_text(str(error)).strip()[:240] or error.__class__.__name__
+                        raise RuntimeError("Provider " + model + " (model " + str(PROVIDERS[model].get("model", "configured default")) + ") returned an invalid response: " + detail) from error
                     finally:
                         await response.aclose()
                         await close_provider_client(client)
@@ -1139,7 +1174,22 @@ async def evaluate(run: EvalRun, is_admin: bool = Depends(require_public_app)):
     if run.cases and run.dataset:
         raise HTTPException(status_code=422, detail="Use either inline cases or a saved dataset, not both.")
     if len(run.models) < 2:
-        raise HTTPException(status_code=422, detail="An evaluation requires at least two models.")
+        raise HTTPException(status_code=422, detail="An evaluation requires at least two providers.")
+    unknown = [name for name in run.models if name not in PROVIDERS]
+    if unknown:
+        raise HTTPException(status_code=422, detail="Provider(s) not configured: " + ", ".join(unknown))
+    if run.dataset:
+        with db() as c:
+            dataset_row = c.execute("SELECT 1 FROM eval_datasets WHERE name=?", (run.dataset,)).fetchone()
+        if not dataset_row:
+            raise HTTPException(status_code=404, detail="Evaluation dataset not found: " + run.dataset)
+    elif not run.cases:
+        raise HTTPException(status_code=422, detail="Add at least one test input and expected answer.")
+    preflight = await asyncio.gather(*(probe_provider(name) for name in dict.fromkeys(run.models)))
+    unavailable = [item for item in preflight if item["status"] != "healthy"]
+    if unavailable:
+        details = "; ".join(item["provider"] + " (" + str(PROVIDERS[item["provider"]].get("model", "configured model")) + "): " + item["detail"] for item in unavailable)
+        raise HTTPException(status_code=503, detail="Provider pre-flight failed: " + details)
     with db() as c:
         cursor = c.execute(
             "INSERT INTO eval_runs(name,status,result,created_at) VALUES(?,'queued','[]',?)",
