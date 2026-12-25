@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from psycopg_pool import PoolTimeout
+from psycopg_pool import PoolTimeout, TooManyRequests
 
 from tomato_ai.config import (
     DATABASE_URL,
@@ -37,7 +37,8 @@ app = FastAPI(title="Tomato AI Gateway", version="1.0.0")
 
 
 @app.exception_handler(PoolTimeout)
-async def database_pool_timeout(request: Request, exc: PoolTimeout):
+@app.exception_handler(TooManyRequests)
+async def database_pool_timeout(request: Request, exc: Exception):
     return JSONResponse(
         status_code=503,
         headers={"Retry-After": "2"},
