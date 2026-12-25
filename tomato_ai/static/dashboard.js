@@ -9,6 +9,7 @@ async function api(url,opts={}){
  return fetch(url,{...opts,credentials:'same-origin',headers})
 }
 let configuredProviders=[];
+let providerHealthChecked=false;
 let teamsData=[];
 let publicAppAccess=publicAppAccessConfigured;
 let selectedTeamId=null;
@@ -333,7 +334,7 @@ async function confirmSystemAction(){
  }catch(error){setMessage('systemControlStatus',error.message,'error')}
 }
 async function checkProviderHealth(){
- const button=$('checkProviderHealth');button.disabled=true;button.textContent='Checking…';
+ const button=$('checkProviderHealth');button.disabled=true;button.textContent='Checking…';providerHealthChecked=true;
  configuredProviders.forEach(name=>{
   const status=document.querySelector(`[data-provider-health="${CSS.escape(name)}"]`);
   if(status){status.textContent='Checking provider API…';status.className='subline provider-health checking'}
@@ -1059,7 +1060,7 @@ function renderRoute(path,replace=false){
  $('appMain').scrollTop=0;closeNavigation();
  if(route==='/traces')loadTraces();
  if(route==='/prompts')loadPrompts();
- if(route==='/providers'&&configuredProviders.length)checkProviderHealth();
+ if(route==='/providers'&&configuredProviders.length&&!providerHealthChecked)checkProviderHealth();
  if(route==='/audit'&&adminToken)loadAudit(0)
 }
 function navigateTo(path){
