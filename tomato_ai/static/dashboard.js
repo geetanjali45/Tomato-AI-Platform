@@ -123,8 +123,9 @@ function formatInr(value){
  const amount=Number(value);
  if(!Number.isFinite(amount))return '—';
  if(amount===0)return '₹0.00';
- if(Math.abs(amount)<0.00005)return '<₹0.0001';
- if(Math.abs(amount)<0.01)return '₹'+amount.toFixed(4);
+ if(Math.abs(amount)<0.0000005)return '<₹0.000001';
+ if(Math.abs(amount)<0.01)return '₹'+amount.toFixed(6);
+ if(Math.abs(amount)<1)return '₹'+amount.toFixed(4);
  return '₹'+amount.toFixed(2)
 }
 function formatLatency(value){
