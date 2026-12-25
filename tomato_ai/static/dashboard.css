@@ -1577,3 +1577,18 @@ main#appMain{scroll-behavior:auto}
  .page-toolbar{margin-bottom:10px}
  .overview-heading.page-toolbar .time-range-controls{width:100%;justify-content:flex-start}
 }
+
+/* Usage guide route cards use the Tomato accent container in both themes. */
+.usage-guide-routes button{
+ border-color:var(--md-sys-color-primary);
+ background:var(--md-sys-color-primary-container);
+ color:var(--md-sys-color-on-primary-container);
+}
+.usage-guide-routes button strong{color:var(--md-sys-color-on-primary-container)}
+.usage-guide-routes button span{color:var(--md-sys-color-on-primary-container);opacity:.82}
+.usage-guide-routes button:hover{
+ border-color:var(--md-sys-color-primary);
+ background:var(--md-sys-color-primary);
+ color:var(--md-sys-color-on-primary);
+}
+.usage-guide-routes button:hover strong,.usage-guide-routes button:hover span{color:var(--md-sys-color-on-primary)}
