@@ -29,6 +29,8 @@ Read-only audit/diagnostics APIs -> public dashboard when public access is enabl
 
 ## Data model
 
+The `orders` table is scoped by `team_id` and has a unique `(team_id, order_id)` key. Teams import real order exports through the control-plane API; the refund reference agent validates the caller's API key and queries only that team's records. No synthetic order rows are seeded.
+
 - `teams`: route policy, RPM, INR/token ceilings and cumulative usage, blocked topics, cache controls, and optional A/B candidate/weight.
 - `api_keys`: SHA-256 key digests, team ownership, label, active/deactivated state and per-key RPM. Plaintext is returned once at creation.
 - `system_settings`: durable gateway enabled/paused state and key-issuance pause. Environment-level `TOMATO_GATEWAY_ENABLED=false` always overrides gateway state.
