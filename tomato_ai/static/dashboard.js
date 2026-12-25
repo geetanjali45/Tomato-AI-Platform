@@ -27,6 +27,9 @@ function updateTeamManagementControls(){
 }
 
 let configuredProviders=[];
+let evaluationModelCatalog=[];
+let evalProviderChoicesLoaded=false;
+let evalProviderChoicesLoading=null;
 let providerHealthChecked=false;
 let teamsData=[];
 let publicAppAccess=publicAppAccessConfigured;
@@ -118,6 +121,45 @@ function applyCustomTimeRange(){
  setTimeRange(start,end,`${start.toLocaleString()} – ${end.toLocaleString()}`)
  $('customRangeFields').classList.add('hidden');
  $('customRangeToggle').setAttribute('aria-expanded','false')
+}
+async function ensureEvalProviderChoices(){
+ if(evalProviderChoicesLoaded)return;
+ if(evalProviderChoicesLoading)return evalProviderChoicesLoading;
+ evalProviderChoicesLoading=(async()=>{
+  const providerData=await responseData(await fetch('/api/eval/providers'));
+  configuredProviders=Array.isArray(providerData.providers)?providerData.providers:[];
+  if(!$('evalModels').value.trim())$('evalModels').value=configuredProviders.slice(0,2).join(',');
+  renderEvalProviderOptions();evalProviderChoicesLoaded=true;
+  try{const modelData=await responseData(await fetch('/api/models'));evaluationModelCatalog=Array.isArray(modelData.models)?modelData.models:[];renderEvalProviderOptions()}catch(error){}
+ })();
+ try{await evalProviderChoicesLoading}
+ catch(error){const container=$('evalProviderChoices');if(container)container.innerHTML='<p class="empty-state">Could not load configured providers. Refresh this page and try again.</p>';throw error}
+ finally{evalProviderChoicesLoading=null}
+}
+function renderEvalProviderOptions(){
+ const container=$('evalProviderChoices');if(!container)return;
+ const initialized=container.dataset.initialized==='true';
+ const selected=new Set(($('evalModels').value||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean));
+ container.replaceChildren();
+ if(!configuredProviders.length){container.innerHTML='<p class="empty-state">No providers are configured. Add provider credentials in Providers &amp; routing before running an evaluation.</p>';$('evalModels').value='';container.dataset.initialized='true';return}
+ configuredProviders.forEach((provider,index)=>{
+  const label=document.createElement('label');label.className='eval-provider-option';
+  const input=document.createElement('input');input.type='checkbox';input.value=provider;input.checked=initialized?selected.has(provider):(selected.size?selected.has(provider):index<2);
+  const copy=document.createElement('span');copy.className='eval-provider-copy';
+  const name=document.createElement('strong');name.textContent=provider;
+  const meta=document.createElement('small');const defaultModel=evaluationModelCatalog.find(item=>item.provider===provider&&item.default)?.id;meta.textContent=defaultModel?'Default model · '+defaultModel:'Configured default model';
+  copy.append(name,meta);label.append(input,copy);label.classList.toggle('is-selected',input.checked);container.append(label);
+  input.addEventListener('change',()=>{
+   label.classList.toggle('is-selected',input.checked);
+   const chosen=Array.from(container.querySelectorAll('input:checked')).map(item=>item.value);
+   $('evalModels').value=chosen.join(',');
+   const count=$('evalProviderCount');if(count)count.textContent=chosen.length+' selected';
+  });
+ });
+ container.dataset.initialized='true';
+ const chosen=Array.from(container.querySelectorAll('input:checked')).map(item=>item.value);
+ $('evalModels').value=chosen.join(',');
+ const count=$('evalProviderCount');if(count)count.textContent=chosen.length+' selected';
 }
 function formatInr(value){
  const amount=Number(value);
@@ -296,7 +338,8 @@ function setPublicAppAccess(enabled){
 }
 function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
- if(!$('evalModels').value.trim()||$('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.join(',');
+ if(!$('evalModels').value.trim()||$('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.slice(0,2).join(',');
+ evalProviderChoicesLoaded=true;renderEvalProviderOptions();
  $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<article class="provider-intel-card"><div class="provider-intel-heading"><strong>${escapeHtml(name)}</strong><span class="provider-state" data-provider-state="${escapeHtml(name)}">Not checked</span></div><p class="subline" data-provider-health="${escapeHtml(name)}">Run a health check to inspect availability.</p><div class="provider-intel-stats" data-provider-stats="${escapeHtml(name)}"><span>24h requests <strong>—</strong></span><span>Fallbacks <strong>—</strong></span><span>Errors <strong>—</strong></span><span>Avg latency <strong>—</strong></span></div></article>`).join(''):'<p class="empty-state">No provider secrets are configured.</p>';
  ['createAbProvider','editAbProvider'].forEach(id=>{
   const select=$(id),selected=select.value;
@@ -313,6 +356,7 @@ function syncAbTrafficControl(providerId,percentId,hintId){
  $(hintId).textContent=enabled?'Percentage of requests routed to this candidate.':'Choose an A/B candidate to set traffic allocation.'
 }
 function renderModels(data){
+ evaluationModelCatalog=Array.isArray(data.models)?data.models:[];renderEvalProviderOptions();
  const select=$('agentModel'),selected=select.value||'auto';
  const models=Array.isArray(data.models)?data.models:[];
  select.innerHTML='<option value="auto">Auto · team routing policy</option>'+models.map(model=>`<option value="${escapeHtml(model.id)}">${escapeHtml(model.id)} · ${escapeHtml(model.provider)}${model.default?' · default':''}</option>`).join('');
@@ -952,7 +996,7 @@ async function createPrompt(){
  try{
   const name=$('promptSelector').value.trim();if(!name)throw new Error('Choose or enter a prompt name.');
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name),{method:'POST',body:JSON.stringify({template:$('template').value})}));
-  setFormSnapshot('prompt');setMessage('promptStatus',`Saved version ${data.version}.`,'ok');await loadPrompts();return true
+  setFormSnapshot('prompt');setMessage('promptStatus',`Saved version ${data.version}.`,'ok');await loadPrompts();setPromptStep(2,true);return true
  }catch(error){setMessage('promptStatus',error.message,'error');return false}
 }
 function renderPromptComparison(data){
@@ -1037,11 +1081,11 @@ async function loadPrompts(){
    selector.value=values.includes(previousName)?previousName:values[0]
   }
   const name=selector.value.trim();
-  if(!name){promptVersions=[];loadedPromptName='';promptComparisonChosen=false;renderEvalVersionSelectors([],false);$('prompts').innerHTML='<p class="empty-state">Create a prompt to begin the registry.</p>';$('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
+  if(!name){promptVersions=[];loadedPromptName='';promptComparisonChosen=false;$('template').value='';setFormSnapshot('prompt');renderEvalVersionSelectors([],false);$('prompts').innerHTML='<p class="empty-state">Create a prompt to begin the registry.</p>';$('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';setPromptStep(1);return}
   const preserveVersionChoices=name===loadedPromptName;
   if(!preserveVersionChoices){loadedPromptName=name;promptComparisonChosen=false}
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name)));
-  if(!data.length){promptVersions=[];renderEvalVersionSelectors([],false);$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Write a template and save it to create the first version.</p>';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
+  if(!data.length){promptVersions=[];if(!dirtyForms.has('prompt')){$('template').value='';setFormSnapshot('prompt')}renderEvalVersionSelectors([],false);$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Write a template and save it to create the first version.</p>';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';setPromptStep(1);return}
   promptVersions=data;
   const active=data.find(prompt=>Number(prompt.active)===1);
   const promotedAt=active?.last_promoted_at||active?.created_at;
@@ -1054,8 +1098,11 @@ async function loadPrompts(){
    return `<div class="prompt-version-row"><span><strong>Version ${version}</strong> · ${state}</span>${action}</div>`
   }).join('');
   $('prompts').innerHTML=`<div class="prompt-version-list">${rows}</div>`;
-  renderPromptComparison(data);renderEvalVersionSelectors(data,preserveVersionChoices)
- }catch(error){promptVersions=[];renderEvalVersionSelectors([],false);$('prompts').textContent=error.message;$('promptComparison').textContent=error.message}
+  renderPromptComparison(data);renderEvalVersionSelectors(data,preserveVersionChoices);
+  if(!preserveVersionChoices&&!dirtyForms.has('prompt')){$('template').value=data.reduce((latest,item)=>Number(item.version)>Number(latest.version)?item:latest,data[0]).template||'';setFormSnapshot('prompt')}
+  const allowedStep=promptVersions.length===0?1:(promptVersions.length===1&&activePromptStep>2?2:activePromptStep);
+  setPromptStep(allowedStep)
+ }catch(error){promptVersions=[];renderEvalVersionSelectors([],false);$('prompts').textContent=error.message;$('promptComparison').textContent=error.message;setPromptStep(1)}
 }
 function startNewPrompt(event){
  event.preventDefault();
@@ -1063,13 +1110,13 @@ function startNewPrompt(event){
  const name=$('newPromptName').value.trim();
  if(!name||name.length>100){setMessage('promptStatus','Prompt names must contain 1–100 characters.','error');return}
  const existing=Array.from($('promptSelector').options).some(option=>option.value===name);
- if(existing){$('promptSelector').value=name;$('newPromptForm').classList.add('hidden');setMessage('promptStatus','That prompt already exists; it is now selected.','ok');loadPrompts();return}
+ if(existing){$('promptSelector').value=name;$('newPromptForm').classList.add('hidden');setMessage('promptStatus','That prompt already exists; it is now selected.','ok');setPromptStep(1,true);loadPrompts();return}
  const option=document.createElement('option');option.value=name;option.textContent=name;$('promptSelector').append(option);$('promptSelector').value=name;
  loadedPromptName=name;promptVersions=[];promptComparisonChosen=false;renderEvalVersionSelectors([],false);
  $('template').value='';$('prompts').innerHTML='<p class="empty-state">Write a template and save it to create the first version.</p>';
  $('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';
  $('newPromptForm').classList.add('hidden');setFormSnapshot('prompt');
- setMessage('promptStatus',`New prompt “${name}” selected. Write a template and save its first version.`,'ok')
+ setMessage('promptStatus',`New prompt “${name}” selected. Write a template and save its first version.`,'ok');setPromptStep(1,true)
 }
 async function promote(version){
  try{await responseData(await api(`/api/prompts/${encodeURIComponent($('promptSelector').value.trim())}/${version}/promote`,{method:'POST'}));setMessage('promptStatus',`Promoted version ${version}.`,'ok');await loadPrompts()}
@@ -1090,17 +1137,17 @@ async function saveEvalDataset(){
  }catch(error){setMessage('evalStatus',error.message,'error');return false}
 }
 function addEvalCase(prompt='',expected=''){
- const row=document.createElement('tr');
- const promptCell=document.createElement('td'),expectedCell=document.createElement('td'),actionCell=document.createElement('td');
- const promptInput=document.createElement('textarea');promptInput.rows=2;promptInput.value=prompt;promptInput.placeholder='e.g. Where is order ORD-123?';promptInput.setAttribute('aria-label','Test input inserted into the {input} placeholder');
- const expectedInput=document.createElement('input');expectedInput.value=expected;expectedInput.setAttribute('aria-label','Expected answer');
- const removeButton=document.createElement('button');removeButton.type='button';removeButton.className='remove-case';removeButton.textContent='Remove';
+ const row=document.createElement('div');row.className='eval-case-row';
+ const promptLabel=document.createElement('label');promptLabel.textContent='Test input';
+ const promptInput=document.createElement('textarea');promptInput.rows=3;promptInput.value=prompt;promptInput.placeholder='e.g. Where is order ORD-123?';promptInput.setAttribute('aria-label','Test input inserted into the {input} placeholder');promptLabel.append(promptInput);
+ const expectedLabel=document.createElement('label');expectedLabel.textContent='Expected answer';
+ const expectedInput=document.createElement('input');expectedInput.value=expected;expectedInput.placeholder='What should the model include?';expectedInput.setAttribute('aria-label','Expected answer');expectedLabel.append(expectedInput);
+ const removeButton=document.createElement('button');removeButton.type='button';removeButton.className='secondary remove-case';removeButton.textContent='Remove';removeButton.setAttribute('aria-label','Remove this test case');
  removeButton.addEventListener('click',()=>{row.remove();updateFormDirtyState('dataset')});
- promptCell.append(promptInput);expectedCell.append(expectedInput);actionCell.append(removeButton);
- row.append(promptCell,expectedCell,actionCell);$('evalCaseRows').append(row)
+ row.append(promptLabel,expectedLabel,removeButton);$('evalCaseRows').append(row)
 }
 function readEvalCases(){
- return Array.from($('evalCaseRows').querySelectorAll('tr')).map(row=>({
+ return Array.from($('evalCaseRows').querySelectorAll('.eval-case-row')).map(row=>({
   prompt:row.querySelector('textarea').value,
   expected:row.querySelector('input').value,
  }))
@@ -1116,17 +1163,19 @@ function collectEvalCases(){
 }
 let activeEvalId=null;
 async function runEval(){
- const button=document.querySelector('#evalEditor button[onclick="runEval()"]');
+ setPromptStep(4);
+ const button=$('runEvalButton');
  if(button?.disabled)return;
  const original=button?.innerHTML;
  if(button){button.disabled=true;button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Starting comparison…';button.setAttribute('aria-busy','true')}
  try{
   const models=[...new Set($('evalModels').value.split(',').map(value=>value.trim().toLowerCase()).filter(Boolean))];
   const versions=[$('evalVersionA').value,$('evalVersionB').value].map(value=>Number(value));
-  if(models.length<2)throw new Error('Choose at least two configured providers.');
-  const unknown=models.filter(model=>!configuredProviders.includes(model));if(unknown.length)throw new Error(`Provider(s) not configured: ${unknown.join(', ')}.`);
+  if(models.length<2)throw new Error('Enter at least two configured providers, separated by commas.');
+  const unknown=models.filter(model=>!configuredProviders.includes(model));if(unknown.length)throw new Error(`Provider(s) not configured: ${unknown.join(', ')}. Choose from: ${configuredProviders.join(', ')}.`);
   if(versions.some(version=>!Number.isInteger(version)||version<1)||versions[0]===versions[1])throw new Error('Choose two different saved prompt versions.');
   if(!promptVersions.some(item=>Number(item.version)===versions[0])||!promptVersions.some(item=>Number(item.version)===versions[1]))throw new Error('The selected prompt versions are no longer available. Refresh the prompt registry and try again.');
+  collectEvalCases();
   setMessage('evalStatus','Checking provider credentials and API readiness before starting…');
   const preflight=await responseData(await api('/api/eval/preflight?providers='+encodeURIComponent(models.join(',')),{signal:AbortSignal.timeout(12000)}));
   const blocked=(preflight.providers||[]).filter(item=>item.status!=='healthy');
@@ -1186,21 +1235,23 @@ async function pollEval(id,remaining){
   }
   if(run.status==='completed'){renderEvalResults(run.result);setMessage('evalStatus',`Evaluation #${id} completed. Results are ready below.`,'ok');return}
   if(run.status==='failed'){
-   if(Array.isArray(run.result)&&run.result.length)renderEvalResults(run.result);
+   if(Array.isArray(run.result)&&run.result.length)renderEvalResults(run.result,true);
    throw new Error(run.error||'Evaluation failed without a reported error. Check the application logs.');
   }
   if(run.status==='cancelled')throw new Error(`Evaluation #${id} was cancelled. You can change the settings and run it again.`);
-  setMessage('evalStatus',`Evaluation #${id} is ${run.status}. The comparison is still running.`);
+  if(Array.isArray(run.result)&&run.result.length){renderEvalResults(run.result,true);setMessage('evalStatus',`Evaluation #${id} is ${run.status}. ${run.result.length} result(s) completed so far.`)}
+  else setMessage('evalStatus',`Evaluation #${id} is ${run.status}. Waiting for the first result…`);
   await new Promise(resolve=>setTimeout(resolve,1500));
  }
  throw new Error(`Evaluation #${id} exceeded the 3-minute wait limit. The run may still be processing on the server; retry or check the run again shortly.`);
 }
 
-function renderEvalResults(results){
+function renderEvalResults(results,partial=false){
  const groups={};
  for(const result of results){const key=`${result.version}|${result.provider}`;const group=groups[key]||(groups[key]={version:result.version,provider:result.provider,cases:0,correct:0,latency:0,cost:0});group.cases++;group.correct+=result.correct?1:0;group.latency+=Number(result.latency_ms);group.cost+=Number(result.cost_inr)}
- const rows=Object.values(groups).map(group=>`<tr><td>v${Number(group.version)}</td><td>${escapeHtml(group.provider)}</td><td>${(100*group.correct/group.cases).toFixed(0)}%</td><td>${(group.latency/group.cases).toFixed(0)} ms</td><td>${formatInr(group.cost)}</td><td>${group.cases}</td></tr>`).join('');
- $('evalResult').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Version</th><th>Provider</th><th>Accuracy</th><th>Avg latency</th><th>Cost</th><th>Cases</th></tr></thead><tbody>${rows||'<tr><td colspan="6">No evaluation results.</td></tr>'}</tbody></table></div>`
+ const values=Object.values(groups),total=values.reduce((sum,item)=>sum+item.cases,0),correct=values.reduce((sum,item)=>sum+item.correct,0);
+ const rows=values.map(group=>`<tr><td><strong>Version ${Number(group.version)}</strong></td><td>${escapeHtml(group.provider)}</td><td>${(100*group.correct/group.cases).toFixed(0)}%</td><td>${(group.latency/group.cases).toFixed(0)} ms</td><td>${formatInr(group.cost)}</td><td>${group.cases}</td></tr>`).join('');
+ $('evalResult').innerHTML=`<div class="eval-results-heading"><div><span class="section-kicker">${partial?'PROGRESS':'RESULTS'}</span><h4>${partial?'Partial results':'Evaluation summary'}</h4><p>${total} provider/version case result(s) ${partial?'completed so far':'completed'}</p></div></div><div class="eval-results-summary"><div><small>Overall match rate</small><strong>${total?(100*correct/total).toFixed(0)+'%':'—'}</strong></div><div><small>Completed results</small><strong>${total}</strong></div><div><small>Provider/version pairs</small><strong>${values.length}</strong></div></div><div class="table-wrap"><table><thead><tr><th>Prompt version</th><th>Provider</th><th>Match rate</th><th>Avg latency</th><th>Estimated cost</th><th>Cases</th></tr></thead><tbody>${rows||'<tr><td colspan="6">No evaluation results.</td></tr>'}</tbody></table></div>`
 }
 function renderRoute(path,replace=false){
  const route=Object.prototype.hasOwnProperty.call(routeViews,path)?path:'/';
@@ -1569,7 +1620,10 @@ setTheme(savedTheme|| (matchMedia('(prefers-color-scheme: light)').matches?'ligh
 $('themeToggle').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
 setFormSnapshot('prompt');
 $('commandPaletteOpen').addEventListener('click',openCommandPalette);
-$('promptSelector').addEventListener('change',loadPrompts);
+$('promptSelector').addEventListener('change',()=>{
+ if(dirtyForms.has('prompt')){$('promptSelector').value=loadedPromptName;setMessage('promptStatus','Save this version or discard your edits before switching prompts.','error');return}
+ loadPrompts();
+});
 $('createAbProvider').addEventListener('change',()=>syncAbTrafficControl('createAbProvider','createAbPercent','createAbPercentHelp'));
 $('editAbProvider').addEventListener('change',()=>syncAbTrafficControl('editAbProvider','editAbPercent','editAbPercentHelp'));
 $('rangePresetGroup').querySelectorAll('[data-range-preset]').forEach(button=>button.addEventListener('click',()=>applyPresetTimeRange(button.dataset.rangePreset)));
@@ -1622,19 +1676,54 @@ $('adminLoginDialog').addEventListener('cancel',event=>{
 });
 $('checkProviderHealth').addEventListener('click',checkProviderHealth);
 $('evalVersionA').addEventListener('change',renderEvalPromptPreviews);$('evalVersionB').addEventListener('change',renderEvalPromptPreviews);
-const workflowNav=document.querySelector('.prompt-workflow-nav');
-workflowNav?.querySelectorAll('[data-workflow-target]').forEach(button=>button.addEventListener('click',()=>{
- const target=$(button.dataset.workflowTarget),scroller=$('appMain');
- if(!target||!scroller)return;
- workflowNav.querySelectorAll('[data-workflow-target]').forEach(item=>item.removeAttribute('aria-current'));
- button.setAttribute('aria-current','step');
- const targetTop=target.getBoundingClientRect().top-scroller.getBoundingClientRect().top;
- const nextTop=Math.max(0,scroller.scrollTop+targetTop-20);
- scroller.scrollTo({top:nextTop,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
- target.setAttribute('tabindex','-1');
- target.focus({preventScroll:true});
- if(location.hash)history.replaceState(history.state,'',location.pathname+location.search);
-}));
+let activePromptStep=1;
+function promptStepAvailable(step){
+ if(step===1)return true;
+ if(promptVersions.length<1)return false;
+ if(step>=3&&promptVersions.length<2)return false;
+ return true;
+}
+function setPromptStep(step,focus=false){
+ const next=Math.min(4,Math.max(1,Number(step)||1));
+ if(!promptStepAvailable(next)){
+  setMessage('promptStatus',next===2?'Save the first prompt version before continuing.':'Save at least two versions before comparing or evaluating.','error');
+  return false;
+ }
+ activePromptStep=next;
+ if(next===4)ensureEvalProviderChoices().catch(error=>setMessage('evalStatus',error.message,'error'));
+ document.querySelectorAll('[data-prompt-step]').forEach(tab=>{
+  const current=Number(tab.dataset.promptStep)===next;
+  tab.classList.toggle('is-current',current);
+  tab.classList.toggle('is-complete',Number(tab.dataset.promptStep)<next);
+  tab.setAttribute('aria-selected',String(current));
+  tab.tabIndex=current?0:-1;
+  tab.disabled=!promptStepAvailable(Number(tab.dataset.promptStep));
+ });
+ document.querySelectorAll('.prompt-step-panel').forEach(panel=>{
+  const current=panel.id==='promptStep'+next;
+  panel.classList.toggle('hidden',!current);
+  panel.setAttribute('aria-hidden',String(!current));
+ });
+ document.querySelectorAll('[data-step-next]').forEach(button=>{button.disabled=!promptStepAvailable(Number(button.dataset.stepNext))});
+ if(focus){const panel=$('promptStep'+next);panel?.focus({preventScroll:true});$('appMain').scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
+ return true;
+}
+document.querySelectorAll('[data-prompt-step]').forEach(tab=>tab.addEventListener('click',()=>setPromptStep(Number(tab.dataset.promptStep),true)));
+document.querySelectorAll('[data-step-next]').forEach(button=>button.addEventListener('click',()=>setPromptStep(Number(button.dataset.stepNext),true)));
+document.querySelectorAll('[data-step-back]').forEach(button=>button.addEventListener('click',()=>setPromptStep(Number(button.dataset.stepBack),true)));
+document.querySelector('.prompt-stepper')?.addEventListener('keydown',event=>{
+ const tabs=[...document.querySelectorAll('[data-prompt-step]:not(:disabled)')],index=tabs.indexOf(document.activeElement);
+ let target=null;
+ if(event.key==='ArrowRight')target=tabs[Math.min(tabs.length-1,index+1)];
+ if(event.key==='ArrowLeft')target=tabs[Math.max(0,index-1)];
+ if(event.key==='Home')target=tabs[0];
+ if(event.key==='End')target=tabs[tabs.length-1];
+ if(target){event.preventDefault();target.focus();setPromptStep(Number(target.dataset.promptStep))}
+});
+setPromptStep(1);
+if(!$('evalDatasetName').value.trim())$('evalDatasetName').value=generateEvalDatasetName();
+if(!$('evalCaseRows').children.length)addEvalCase();
+setFormSnapshot('dataset')
 
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
