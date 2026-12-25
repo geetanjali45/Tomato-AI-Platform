@@ -128,6 +128,11 @@ function formatInr(value){
  if(Math.abs(amount)<1)return '₹'+amount.toFixed(4);
  return '₹'+amount.toFixed(2)
 }
+function formatTraceCost(provider,value){
+ const formatted=formatInr(value),amount=Number(value);
+ if(!Number.isFinite(amount)||amount===0||provider==='openrouter')return formatted;
+ return '≈'+formatted
+}
 function formatLatency(value){
  if(value===null||value===undefined||value==='')return '—';
  const latency=Number(value);
@@ -472,7 +477,7 @@ function renderShadowReport(data){
  const latest=comparisonRows.slice(0,5);
  const state=data.enabled?`Enabled · ${escapeHtml(data.candidate_model||data.candidate_provider)} · ${(Number(data.sample_rate)*100).toFixed(1)}% sample`:'Disabled; configure TOMATO_SHADOW_PROVIDER and TOMATO_SHADOW_SAMPLE_RATE to enable.';
  const summary=`<p>${state}</p><p>${Number(data.comparisons)} comparisons · mean similarity ${data.mean_similarity===null?'—':Number(data.mean_similarity).toFixed(4)} · shadow spend ${formatInr(data.shadow_spend_inr)} (${escapeHtml(selectedTimeRange.label.toLowerCase())})</p>`;
- const tableRows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>${formatInr(item.cost_inr)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:data.enabled?'<div class="empty-state">Waiting for eligible traffic. Shadow comparisons run only for sampled, non-streaming requests without tools or structured output, and the candidate must differ from the primary provider. Results appear after a real comparison completes; no synthetic rows are added.</div>':'<div class="empty-state">Shadow comparison is off. Configure a candidate provider and sample rate to collect real comparisons.</div>';
+ const tableRows=latest.length?`<div class="table-wrap"><table><thead><tr><th>Time</th><th>Primary → candidate model</th><th>Similarity</th><th>Latency</th><th>Cost</th><th>Status</th></tr></thead><tbody>${latest.map(item=>`<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.primary_provider)} → ${escapeHtml(item.shadow_model||item.shadow_provider)}</td><td>${item.similarity===null?'—':Number(item.similarity).toFixed(4)}</td><td>${Number(item.latency_ms).toFixed(0)} ms</td><td>${formatTraceCost(item.shadow_provider,item.cost_inr)}</td><td>${escapeHtml(item.error||'Compared')}</td></tr>`).join('')}</tbody></table></div>`:data.enabled?'<div class="empty-state">Waiting for eligible traffic. Shadow comparisons run only for sampled, non-streaming requests without tools or structured output, and the candidate must differ from the primary provider. Results appear after a real comparison completes; no synthetic rows are added.</div>':'<div class="empty-state">Shadow comparison is off. Configure a candidate provider and sample rate to collect real comparisons.</div>';
  $('shadowReport').innerHTML=summary+tableRows
 }
 async function refreshShadowReport(showFeedback=true){
@@ -754,7 +759,7 @@ function renderTraces(traces){
  $('traceRows').innerHTML=pageRows.map(trace=>{
   const outcome=traceOutcome(trace);
   const result=`<span class="trace-result-badge ${trace.error?'failed':'succeeded'}" title="${escapeHtml(outcome.description)}">${escapeHtml(outcome.label)}</span>`;
-  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td title="${trace.provider?'Selected provider':trace.error?'Request stopped before a provider was selected':'Provider not recorded'}">${escapeHtml(trace.provider||(trace.error?'Not selected':'Not recorded'))}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>${formatInr(trace.cost_inr)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
+  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td title="${trace.provider?'Selected provider':trace.error?'Request stopped before a provider was selected':'Provider not recorded'}">${escapeHtml(trace.provider||(trace.error?'Not selected':'Not recorded'))}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>${formatTraceCost(trace.provider,trace.cost_inr)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
  }).join('')
  document.querySelectorAll('.trace-open').forEach(button=>button.addEventListener('click',()=>openTraceDetails(traceRecords.get(button.dataset.traceId))))
  renderPagination('tracePagination',filtered.length,tracePage,tracePageSize,value=>{tracePage=value;renderTraces(allTraces)},traces.length>=500)
