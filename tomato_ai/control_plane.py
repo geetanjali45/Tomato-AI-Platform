@@ -75,6 +75,13 @@ def _restore_model_catalog():
                     item for item in cached_models
                     if isinstance(item, dict) and item.get("id") and item.get("provider")
                 ]
+                for name, provider in PROVIDERS.items():
+                    live_ids = [
+                        item["id"] for item in _model_catalog_cache["models"]
+                        if item.get("provider") == name
+                    ]
+                    configured = provider.get("configured_models", [provider["model"]])
+                    provider["models"] = list(dict.fromkeys(list(configured) + live_ids))
             for key in ("last_checked_at", "last_success_at", "status"):
                 if saved.get(key) is not None:
                     _model_catalog_cache[key] = saved[key]
