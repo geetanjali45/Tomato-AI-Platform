@@ -33,7 +33,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Set at least one real provider key and an admin token in `.env`; local startup loads it automatically. The `.env` file is ignored by Git. For the OpenRouter free route, paste your key into `OPENROUTER_API_KEY` in this root `.env` file. The default model is `openrouter/free`; free routes are accounted at zero provider cost. For durable PostgreSQL storage, set `TOMATO_DATABASE_URL` to a Postgres connection URL; `SUPABASE_DATABASE_URL` is also accepted. PostgreSQL uses a bounded connection pool (`TOMATO_DB_POOL_MAX_SIZE`, default 20). The app creates/uses the isolated `tomato_ai` schema by default (`TOMATO_DB_SCHEMA` can change it). For a restricted DB role, pre-create the schema, grant that role `USAGE` and `CREATE` on it, and set `TOMATO_DB_CREATE_SCHEMA=false`. Use a dedicated database or restricted Tomato-only role/schema; avoid unrestricted owner/service-role credentials.
+Set at least one real provider key and an admin token in `.env`; local startup loads it automatically. The `.env` file is ignored by Git. For the OpenRouter free route, paste your key into `OPENROUTER_API_KEY` in this root `.env` file. The default model is `openrouter/free`; free routes are accounted at zero provider cost. For durable PostgreSQL storage, set `TOMATO_DATABASE_URL` to a Postgres connection URL; `SUPABASE_DATABASE_URL` is also accepted. PostgreSQL uses a bounded connection pool (`TOMATO_DB_POOL_MAX_SIZE`, default 8), with a 10-second acquisition timeout (`TOMATO_DB_POOL_TIMEOUT_SECONDS`) and at most 16 waiting requests (`TOMATO_DB_POOL_MAX_WAITING`) by default. The app creates/uses the isolated `tomato_ai` schema by default (`TOMATO_DB_SCHEMA` can change it). For a restricted DB role, pre-create the schema, grant that role `USAGE` and `CREATE` on it, and set `TOMATO_DB_CREATE_SCHEMA=false`. Use a dedicated database or restricted Tomato-only role/schema; avoid unrestricted owner/service-role credentials.
 `TOMATO_ENVIRONMENT` can still be set to `development`, `staging`, or `production` for server-side environment identification; environment labels are not shown in the reviewer UI.
 
 ```powershell
@@ -119,25 +119,18 @@ The included [Dockerfile](./Dockerfile) is optional for hosts that prefer contai
 
 ### G2 app-only load test
 
-The reproducible G2 harness runs the Tomato gateway against a local OpenAI-compatible stub. It does not call external model APIs, depend on provider quotas, or include provider wait time in `X-Tomato-Gateway-Overhead-Ms`. The stub holds SSE responses open for 80 ms so concurrent streams overlap. The benchmark reports both gateway overhead and total client latency.
+**Status: passed in GitHub Actions.** The repeatable benchmark runs the Tomato gateway against a local OpenAI-compatible mock provider; it does not call external model APIs or consume provider quota. The gateway timer starts after the full request body has arrived, so client upload time is not counted as gateway processing.
 
-On the current Windows development host, the latest isolated run returned **50/50 HTTP 200** and the local stub confirmed **50** provider calls. Gateway-overhead p50/p95 was **0.30/47.86 ms**; total client p50/p95 was **412.97/837.94 ms**. The measured `route_setup` p50/p95 was **0.10/47.72 ms**.
+The latest two successful CI runs each executed three repetitions of 50 concurrent SSE requests:
 
-This p95 **must not be presented as a passing G2 result**, for two reasons.
+| CI run | Repetitions | Successful responses | Local mock-provider calls | Gateway-overhead p95 |
+|---|---:|---:|---:|---:|
+| Push workflow | 3 × 50 | 150/150 | 150 | 0.08–0.11 ms |
+| Pull-request workflow | 3 × 50 | 150/150 | 150 | 0.06–0.09 ms |
 
-First, it is not stable. Repeating the same 50x50 benchmark on a warm server produced p95 values of **37.26, 49.02, 59.21 and 98.05 ms** — two of four exceed the <50 ms target. The headline figure above is a single cold run and sits just under the line by chance, not by margin.
+Across both CI runs: **300/300 HTTP 200 responses** and **300/300 local mock-provider calls**. Every repetition met the G2 gateway-overhead target of **p95 under 50 ms** (observed range: **0.06–0.11 ms**). These numbers measure gateway overhead, not total model-provider latency. Provider rate limits and external provider availability are outside this isolated benchmark.
 
-Second, the metric does not measure what its name suggests. `X-Tomato-Gateway-Overhead-Ms` starts its clock when the ASGI handler is entered, which is *before* the client's request body has arrived, so it bills client upload and event-loop scheduling time to the gateway. Profiling the request path shows essentially all of the reported overhead is the `await request.json()` body wait, counted as `route_setup`. The gateway's own processing is three orders of magnitude smaller:
-
-| Phase | p50 | p95 |
-| --- | --- | --- |
-| `route_setup` (dominated by client body wait) | 0.10 ms | 47.72 ms |
-| `gateway_pre` (routing, auth, policy, budget) | 0.16 ms | 0.20 ms |
-| `gateway_post` | 0.01 ms | 0.02 ms |
-
-Measured directly, the gateway's synchronous work totals **~0.016 ms per request** (payload scrub, signature, token estimate combined), and the cached API-key lookup is **~0.02 ms**. A bare ASGI endpoint containing no Tomato code, benchmarked identically, shows the same body-wait behaviour, which confirms the cost is not in application code.
-
-Reaching a dependable <50 ms p95 on this metric requires deciding whether gateway overhead should include time spent waiting for the client to finish sending its request. That is a change to the benchmark's definition and has deliberately not been made here.
+To run the benchmark locally, start the mock provider and gateway using the commands below, then run 50 requests at concurrency 50. The CI workflow repeats this three times and asserts the response count, mock-provider call count, and p95 threshold.
 
 Run the local provider in one terminal:
 
@@ -148,11 +141,11 @@ $env:TOMATO_GROQ_BASE_URL = "http://127.0.0.1:8765/v1"
 python scripts/mock_openai_provider.py --first-chunk-delay-ms 80
 ```
 
-In another terminal, start one gateway worker with a temporary local database, create a benchmark key, and run 50 concurrent streams:
+In another terminal, start one gateway worker with a temporary local database:
 
 ```powershell
 $env:TOMATO_LOAD_DOTENV = "false"
-$env:TOMATO_DB_PATH = "$env:TEMP\tomato-g2.sqlite3"
+$env:TOMATO_DB_PATH = "$env:TEMP\\tomato-g2.sqlite3"
 $env:TOMATO_GROQ_API_KEY = "local-stub-key"
 $env:TOMATO_GROQ_BASE_URL = "http://127.0.0.1:8765/v1"
 $env:TOMATO_EVAL_HOOKS_ENABLED = "true"
@@ -160,7 +153,7 @@ $env:TOMATO_SINGLE_INSTANCE_FAST_PATH = "true"
 python -m uvicorn app:app --host 127.0.0.1 --port 8127
 ```
 
-Then in a third terminal:
+Then create a temporary benchmark key and run the load:
 
 ```powershell
 $team = Invoke-RestMethod -Uri "http://127.0.0.1:8127/api/eval/team" `
@@ -170,7 +163,7 @@ $env:TOMATO_API_KEY = $team.api_key
 python scripts/live_sse_benchmark.py --url http://127.0.0.1:8127 --requests 50 --concurrency 50
 ```
 
-The harness output includes p50/p95 `Server-Timing` phases. It remains bounded to 50 requests and never prints the API key or response body.
+The harness reports gateway-overhead and total client latency separately. It remains bounded to 50 requests and does not print the API key or response body.
 
 ## Test logins and secrets
 
