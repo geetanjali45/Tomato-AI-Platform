@@ -1124,12 +1124,12 @@ async def run_eval(ident: int, run: EvalRun):
 
 async def run_eval_with_timeout(ident: int, run: EvalRun):
     try:
-        await asyncio.wait_for(run_eval(ident, run), timeout=300.0)
+        await asyncio.wait_for(run_eval(ident, run), timeout=165.0)
     except asyncio.TimeoutError:
         with db() as c:
             c.execute(
                 "UPDATE eval_runs SET status='failed',error=? WHERE id=? AND status IN ('queued','running')",
-                ("Evaluation exceeded the 5-minute server time limit. Reduce the dataset size or retry.", ident),
+                ("Evaluation exceeded the server time limit. Reduce the dataset size or retry.", ident),
             )
 
 @router.post("/api/evals")
