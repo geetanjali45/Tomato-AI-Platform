@@ -32,11 +32,23 @@ jobs:
       TOMATO_ADMIN_TOKEN: ops-smoke-admin-token
       TOMATO_EVAL_HOOKS_ENABLED: "true"
     steps:
-      - uses: actions/checkout@v4
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \\
+            -H "Authorization: Bearer $GH_TOKEN" \\
+            -H "Accept: application/vnd.github+json" \\
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$SOURCE_SHA" \\
+            --output /tmp/tomato-source.tar.gz
+          mkdir -p /tmp/tomato-source
+          tar -xzf /tmp/tomato-source.tar.gz --strip-components=1 -C /tmp/tomato-source
+          cp -a /tmp/tomato-source/. "$GITHUB_WORKSPACE/"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
