@@ -1,0 +1,62 @@
+name: Render 35-day keep-alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keep-alive:
+    name: Wake and verify the existing Render service
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Stop scheduled checks after the 35-day window
+        if: ${{ github.event_name == 'schedule' }}
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timezone
+          cutoff = datetime.fromisoformat("2027-01-29T18:30:00+00:00")
+          now = datetime.now(timezone.utc)
+          print(f"Keep-alive window ends at {cutoff.isoformat()}")
+          print(f"Current UTC time: {now.isoformat()}")
+          if now >= cutoff:
+              print("35-day keep-alive window has ended; skipping ping.")
+              raise SystemExit(1)
+          PY
+
+      - name: GET the application's health endpoint
+        env:
+          HEALTH_URL: https://tomato-ai-platform-6fw1.onrender.com/healthz
+        run: |
+          set -euo pipefail
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+
+          status_code="$(curl \
+            --silent --show-error --location \
+            --fail-with-body \
+            --retry 2 --retry-all-errors --retry-delay 5 \
+            --connect-timeout 15 --max-time 90 \
+            --output "$response_file" \
+            --write-out '%{http_code}' \
+            "$HEALTH_URL")"
+
+          if [ "$status_code" != "200" ]; then
+            echo "Health endpoint returned HTTP $status_code"
+            cat "$response_file"
+            exit 1
+          fi
+
+          python - "$response_file" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as response:
+              payload = json.load(response)
+          if payload.get("status") != "ok":
+              raise SystemExit(f"Unexpected health response: {payload!r}")
+          print("Tomato AI health check passed (HTTP 200, status=ok).")
+          PY
