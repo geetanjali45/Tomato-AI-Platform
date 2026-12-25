@@ -1279,3 +1279,5 @@ button.remove-case:hover:not(:disabled){background:var(--md-sys-color-error);col
 .workflow-anchor{scroll-margin:0}
 main#appMain{scroll-behavior:auto}
 @media(max-width:520px){.prompt-workflow-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.prompt-workflow-nav button{width:100%;padding:8px 10px}}
+
+/* The prompt workflow step group is intentionally borderless; only its step controls are outlined. */
