@@ -1075,9 +1075,16 @@ async function promote(version){
  try{await responseData(await api(`/api/prompts/${encodeURIComponent($('promptSelector').value.trim())}/${version}/promote`,{method:'POST'}));setMessage('promptStatus',`Promoted version ${version}.`,'ok');await loadPrompts()}
  catch(error){setMessage('promptStatus',error.message,'error')}
 }
+function generateEvalDatasetName(){
+ const now=new Date(),stamp=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('');
+ const suffix=Math.floor(100000+Math.random()*900000);
+ return `eval-${stamp}-${suffix}`;
+}
 async function saveEvalDataset(){
  try{
-  const name=$('evalDatasetName').value.trim(),cases=collectEvalCases();
+  const name=$('evalDatasetName').value.trim()||generateEvalDatasetName();
+  $('evalDatasetName').value=name;
+  const cases=collectEvalCases();
   const data=await responseData(await api('/api/eval/datasets/'+encodeURIComponent(name),{method:'PUT',body:JSON.stringify({cases})}));
   setFormSnapshot('dataset');setMessage('evalStatus',`Saved dataset "${data.name}" with ${data.cases} case(s).`,'ok');return true
  }catch(error){setMessage('evalStatus',error.message,'error');return false}
@@ -1124,10 +1131,19 @@ async function runEval(){
   const preflight=await responseData(await api('/api/eval/preflight?providers='+encodeURIComponent(models.join(',')),{signal:AbortSignal.timeout(12000)}));
   const blocked=(preflight.providers||[]).filter(item=>item.status!=='healthy');
   if(blocked.length)throw new Error(blocked.map(item=>`${item.provider} (${item.model||'configured model'}): ${item.detail||item.status}`).join(' · '));
-  let dataset='';let cases;const requestedDataset=$('evalDatasetName').value.trim();
-  if(requestedDataset&&!dirtyForms.has('dataset')){try{await responseData(await api('/api/eval/datasets/'+encodeURIComponent(requestedDataset),{signal:AbortSignal.timeout(5000)}));dataset=requestedDataset}catch(error){if(!/not found/i.test(error.message))throw error}}
-  if(!dataset)cases=collectEvalCases();
-  const payload={name:$('promptSelector').value.trim(),models,versions,...(dataset?{dataset}:{cases})};
+  const requestedDataset=$('evalDatasetName').value.trim()||generateEvalDatasetName();
+  $('evalDatasetName').value=requestedDataset;
+  const dataset=requestedDataset;let existingDataset=false;
+  if(!dirtyForms.has('dataset')){
+   try{
+    await responseData(await api('/api/eval/datasets/'+encodeURIComponent(requestedDataset),{signal:AbortSignal.timeout(5000)}));
+    existingDataset=true;
+   }catch(error){if(!/not found/i.test(error.message))throw error}
+  }
+  if(!existingDataset){
+   if(!(await saveEvalDataset()))throw new Error('Could not save the evaluation dataset. Fix the dataset error and retry.');
+  }
+  const payload={name:$('promptSelector').value.trim(),models,versions,dataset};
   const data=await responseData(await api('/api/evals',{method:'POST',signal:AbortSignal.timeout(15000),body:JSON.stringify(payload)}));
   activeEvalId=data.id;
   $('cancelEvalButton').classList.remove('hidden');$('cancelEvalButton').disabled=false;$('cancelEvalButton').textContent='Cancel evaluation';
@@ -1708,6 +1724,7 @@ $('closeTraceDrawer').addEventListener('click',()=>$('traceDrawer').close());
 $('navToggle').addEventListener('keydown',event=>{if(event.key==='Escape')closeNavigation()});
 $('customRangeFields').addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('input'))applyCustomTimeRange()});
 window.addEventListener('popstate',()=>renderRoute(location.pathname,true));
+$('evalDatasetName').value=$('evalDatasetName').value.trim()||generateEvalDatasetName();
 setFormSnapshot('dataset');
 initializeTimeRangeControls();
 try{setSidebarCollapsed(localStorage.getItem('tomato-sidebar-collapsed-v2')==='true')}catch(error){}

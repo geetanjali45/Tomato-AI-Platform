@@ -479,6 +479,10 @@ jobs:
               }, route);
             }
             await page.goto(base + '/prompts', { waitUntil: 'networkidle' });
+            const autoDatasetName = await page.locator('#evalDatasetName').inputValue();
+            if (!/^eval-\d{8}-\d{6}$/.test(autoDatasetName)) {
+              throw new Error('Evaluation dataset name should be prefilled with a unique default.');
+            }
             await page.locator('.prompt-workflow-nav [data-workflow-target="evalEditor"]').click();
             await page.waitForFunction(() => document.querySelector('#appMain').scrollTop > 0);
             const workflowNavStyle = await page.locator('.prompt-workflow-nav').evaluate(node => {
