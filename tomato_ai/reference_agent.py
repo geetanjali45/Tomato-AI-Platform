@@ -11,38 +11,116 @@ router = APIRouter()
 
 ORDER_API_BASE_URL = os.getenv("TOMATO_ORDER_API_BASE_URL", "").strip().rstrip("/")
 ORDER_API_TOKEN = os.getenv("TOMATO_ORDER_API_TOKEN", "").strip()
+WOOCOMMERCE_STORE_URL = os.getenv("TOMATO_WOOCOMMERCE_STORE_URL", "").strip().rstrip("/")
+WOOCOMMERCE_CONSUMER_KEY = os.getenv("TOMATO_WOOCOMMERCE_CONSUMER_KEY", "").strip()
+WOOCOMMERCE_CONSUMER_SECRET = os.getenv("TOMATO_WOOCOMMERCE_CONSUMER_SECRET", "").strip()
 ORDER_API_TIMEOUT = max(2.0, min(float(os.getenv("TOMATO_ORDER_API_TIMEOUT_SECONDS", "8")), 20.0))
 
 
+def order_integration_status() -> dict:
+    if ORDER_API_BASE_URL:
+        valid = ORDER_API_BASE_URL.startswith("https://") or ORDER_API_BASE_URL.startswith("http://127.0.0.1")
+        return {
+            "connected": valid,
+            "provider": "Custom REST API",
+            "message": "Live custom order API is configured." if valid else "The order service URL must use HTTPS.",
+        }
+    woo_any = bool(WOOCOMMERCE_STORE_URL or WOOCOMMERCE_CONSUMER_KEY or WOOCOMMERCE_CONSUMER_SECRET)
+    woo_ready = bool(WOOCOMMERCE_STORE_URL and WOOCOMMERCE_CONSUMER_KEY and WOOCOMMERCE_CONSUMER_SECRET)
+    if woo_ready:
+        valid = WOOCOMMERCE_STORE_URL.startswith("https://")
+        return {
+            "connected": valid,
+            "provider": "WooCommerce",
+            "message": "Live WooCommerce order lookup is configured." if valid else "The WooCommerce store URL must use HTTPS.",
+        }
+    if woo_any:
+        return {
+            "connected": False,
+            "provider": "WooCommerce",
+            "message": "WooCommerce configuration is incomplete. Set the store URL, consumer key, and consumer secret.",
+        }
+    return {
+        "connected": False,
+        "provider": None,
+        "message": "No live order source is connected. No sample orders are used.",
+    }
+
+
 async def lookup_order(order_id: str) -> dict:
-    if not ORDER_API_BASE_URL:
-        return {"error": "order_integration_not_configured", "message": "The order system is not connected. Configure TOMATO_ORDER_API_BASE_URL in the deployment environment."}
-    if not ORDER_API_BASE_URL.startswith("https://") and not ORDER_API_BASE_URL.startswith("http://127.0.0.1"):
-        return {"error": "order_integration_invalid", "message": "The configured order service must use HTTPS."}
+    order_id = str(order_id or "").strip()
+    if not order_id:
+        return {"error": "order_id_required", "message": "Provide an order ID."}
+
     headers = {"Accept": "application/json"}
-    if ORDER_API_TOKEN:
-        headers["Authorization"] = "Bearer " + ORDER_API_TOKEN
+    auth = None
+    if ORDER_API_BASE_URL:
+        base_url = ORDER_API_BASE_URL
+        if not base_url.startswith("https://") and not base_url.startswith("http://127.0.0.1"):
+            return {"error": "order_integration_invalid", "message": "The configured order service must use HTTPS."}
+        if ORDER_API_TOKEN:
+            headers["Authorization"] = "Bearer " + ORDER_API_TOKEN
+        url = base_url + "/orders/" + quote(order_id, safe="")
+        provider = "custom"
+    elif WOOCOMMERCE_STORE_URL and WOOCOMMERCE_CONSUMER_KEY and WOOCOMMERCE_CONSUMER_SECRET:
+        if not WOOCOMMERCE_STORE_URL.startswith("https://"):
+            return {"error": "order_integration_invalid", "message": "The WooCommerce store URL must use HTTPS."}
+        woo_order_id = re.sub(r"^T", "", order_id, flags=re.IGNORECASE)
+        if not woo_order_id.isdigit():
+            return {"error": "order_id_invalid", "message": "WooCommerce order IDs must be numeric."}
+        base_url = WOOCOMMERCE_STORE_URL
+        url = base_url + "/wp-json/wc/v3/orders/" + quote(woo_order_id, safe="")
+        auth = httpx.BasicAuth(WOOCOMMERCE_CONSUMER_KEY, WOOCOMMERCE_CONSUMER_SECRET)
+        provider = "woocommerce"
+    else:
+        return {
+            "error": "order_integration_not_configured",
+            "message": "No live order source is connected. Connect a WooCommerce store or configure the custom order API. No sample orders are available.",
+        }
+
     try:
         async with httpx.AsyncClient(timeout=ORDER_API_TIMEOUT, follow_redirects=False) as client:
-            response = await client.get(ORDER_API_BASE_URL + "/orders/" + quote(order_id, safe=""), headers=headers)
+            response = await client.get(url, headers=headers, auth=auth)
         if response.status_code == 404:
-            return {"error": "order_not_found", "message": "No matching order was found."}
+            return {"error": "order_not_found", "message": "No matching order was found in the connected order system."}
+        if response.status_code in (401, 403):
+            return {"error": "order_integration_auth_failed", "message": "The order service rejected its credentials or the key lacks read access to orders."}
+        if response.status_code >= 500:
+            return {"error": "order_service_unavailable", "message": "The connected order service is temporarily unavailable."}
         response.raise_for_status()
         payload = response.json()
         order = payload.get("order", payload) if isinstance(payload, dict) else {}
         if not isinstance(order, dict):
             return {"error": "order_response_invalid", "message": "The order service returned an unsupported response."}
+        if provider == "woocommerce":
+            line_items = order.get("line_items") or []
+            item = str((line_items[0] or {}).get("name") or "Order item") if line_items else "Order item"
+            amount = order.get("total")
+        else:
+            item = str(order.get("item") or order.get("product_name") or order.get("title") or "Order item")
+            amount = order.get("amount") if order.get("amount") is not None else order.get("total_price")
         return {
             "order_id": str(order.get("order_id") or order.get("id") or order_id),
-            "item": str(order.get("item") or order.get("product_name") or order.get("title") or "Order item"),
+            "item": item,
             "status": str(order.get("status") or order.get("fulfillment_status") or "status unavailable"),
-            "amount": order.get("amount") if order.get("amount") is not None else order.get("total_price"),
+            "amount": amount,
             "currency": str(order.get("currency") or "INR"),
         }
     except httpx.TimeoutException:
         return {"error": "order_service_timeout", "message": "The connected order service did not respond in time."}
     except (httpx.HTTPError, ValueError):
         return {"error": "order_service_unavailable", "message": "The connected order service is temporarily unavailable."}
+
+
+def requires_order_lookup(message: str) -> bool:
+    has_prefixed_id = re.search(r"\bT\d{4,}\b", message, re.IGNORECASE) is not None
+    has_order_number = re.search(r"\b(?:order|shipment|refund)\b.{0,50}\b#?\d{1,}\b", message, re.IGNORECASE) is not None
+    return has_prefixed_id or has_order_number
+
+
+@router.get("/api/refund-agent/status")
+async def refund_agent_status():
+    return order_integration_status()
 
 
 REFUND_TOOLS = [{
@@ -107,13 +185,13 @@ def _sse(value):
 @router.post("/api/refund-agent")
 async def refund_agent(request: Request):
     message, model, authorization, messages = await _agent_input(request)
-    requires_order_lookup = re.search(r"\bT\d{4}\b", message, re.IGNORECASE) is not None
+    order_lookup_required = requires_order_lookup(message)
     tool_names = []
     trace_ids = []
     async with httpx.AsyncClient(timeout=90) as client:
         for turn in range(5):
             payload = {"model": model, "messages": messages, "tools": REFUND_TOOLS}
-            if requires_order_lookup and turn == 0:
+            if order_lookup_required and turn == 0:
                 payload["tool_choice"] = "required"
             response = await client.post(
                 str(request.base_url) + "v1/chat/completions",
@@ -155,14 +233,14 @@ async def refund_agent(request: Request):
 @router.post("/api/refund-agent/stream")
 async def refund_agent_stream(request: Request):
     message, model, authorization, messages = await _agent_input(request)
-    requires_order_lookup = re.search(r"\bT\d{4}\b", message, re.IGNORECASE) is not None
+    order_lookup_required = requires_order_lookup(message)
 
     async def events():
         tool_names = []
         trace_ids = []
         async with httpx.AsyncClient(timeout=90) as client:
             for turn in range(5):
-                tool_turn = requires_order_lookup and turn == 0
+                tool_turn = order_lookup_required and turn == 0
                 payload = {"model": model, "messages": messages, "stream": not tool_turn}
                 if tool_turn:
                     payload["tools"] = REFUND_TOOLS
