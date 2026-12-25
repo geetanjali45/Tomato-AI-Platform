@@ -67,6 +67,7 @@ jobs:
           python - <<'PY'
           from datetime import datetime, timezone
           import asyncio
+          import time
           from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
           import threading
           from fastapi.testclient import TestClient
@@ -164,6 +165,29 @@ jobs:
               preflight = client.get("/api/eval/preflight?providers=groq,openai")
               assert preflight.status_code == 200, preflight.text
               assert all(item["status"] == "healthy" and item["model"] for item in preflight.json()["providers"]), preflight.json()
+
+              # An evaluation must preserve completed provider results when a later provider fails.
+              assert client.post("/api/prompts/eval-partial-smoke", json={"template": "Answer briefly: {input}"}).status_code == 200
+              assert client.post("/api/prompts/eval-partial-smoke", json={"template": "Answer clearly: {input}"}).status_code == 200
+              started = client.post("/api/evals", json={
+                  "name": "eval-partial-smoke",
+                  "cases": [{"prompt": "test input", "expected": "gateway fallback succeeded"}],
+                  "models": ["openai", "groq"], "versions": [1, 2]
+              })
+              assert started.status_code == 200, started.text
+              eval_id = started.json()["id"]
+              for _ in range(100):
+                  evaluated = client.get(f"/api/evals/{eval_id}")
+                  assert evaluated.status_code == 200, evaluated.text
+                  if evaluated.json()["status"] not in ("queued", "running"):
+                      break
+                  time.sleep(0.1)
+              eval_result = evaluated.json()
+              assert eval_result["status"] == "failed", eval_result
+              assert "groq" in eval_result["error"], eval_result
+              assert len(eval_result["result"]) == 2, eval_result
+              assert all(item["provider"] == "openai" for item in eval_result["result"]), eval_result
+              assert sum(token == "Bearer ops-smoke-provider-key" for token in provider_calls) >= 4, provider_calls
 
               mcp = client.post("/mcp", json={
                   "jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -452,6 +476,20 @@ jobs:
                 return view && !view.classList.contains('is-inactive');
               }, route);
             }
+            await page.goto(base + '/prompts', { waitUntil: 'networkidle' });
+            await page.locator('.prompt-workflow-nav [data-workflow-target="evalEditor"]').click();
+            await page.waitForFunction(() => document.querySelector('#appMain').scrollTop > 0);
+            const workflowNavStyle = await page.locator('.prompt-workflow-nav').evaluate(node => {
+              const style = getComputedStyle(node);
+              return { border: style.borderWidth, background: style.backgroundColor };
+            });
+            if (parseFloat(workflowNavStyle.border) !== 0) {
+              throw new Error('Prompt workflow navigation must not render an outer border.');
+            }
+            if (await page.locator('#evalEditor').evaluate(node => {
+              const main = document.querySelector('#appMain');
+              return node.getBoundingClientRect().top < main.getBoundingClientRect().top;
+            })) throw new Error('Evaluation step scrolled outside the application content pane.');
             await page.goto(base + '/', { waitUntil: 'networkidle' });
             if (!(await page.locator('#navToggle').evaluate(node => Boolean(node.closest('.sidebar-header'))))) {
               throw new Error('Desktop navigation toggle must live in the sidebar header.');
