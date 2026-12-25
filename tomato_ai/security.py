@@ -52,11 +52,7 @@ def require_admin(authorization: Optional[str] = Header(default=None)):
         except (binascii.Error, UnicodeDecodeError, ValueError):
             supplied = ""
     if not hmac.compare_digest(supplied, ADMIN_TOKEN):
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid admin credentials.",
-            headers={"WWW-Authenticate": 'Basic realm="Tomato Admin", charset="UTF-8"'},
-        )
+        raise HTTPException(status_code=401, detail="Invalid admin credentials.")
     return True
 
 
@@ -71,6 +67,23 @@ def require_public_read(
 
 def require_public_app(authorization: Optional[str] = Header(default=None)):
     if PUBLIC_APP_ACCESS and not authorization:
+        return False
+    return require_admin(authorization)
+
+def require_team_access(
+    team_id: int, authorization: Optional[str] = Header(default=None)
+):
+    """Allow an admin or a valid API key scoped to the requested team."""
+    if authorization and ADMIN_TOKEN:
+        try:
+            require_admin(authorization)
+            return True
+        except HTTPException:
+            pass
+    if PUBLIC_APP_ACCESS:
+        team = get_team_key(authorization)
+        if int(team["id"]) != int(team_id):
+            raise HTTPException(status_code=403, detail="This API key cannot manage another team.")
         return False
     return require_admin(authorization)
 
