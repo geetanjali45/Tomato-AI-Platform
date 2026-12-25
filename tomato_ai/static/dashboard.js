@@ -1462,6 +1462,20 @@ $('agentKeySelect').addEventListener('change',()=>updateAgentKeyControls($('agen
 $('connectAgentKeyButton').addEventListener('click',()=>{
  if(connectAgentKey($('agentKeySelect').value))setMessage('agentStatus','Selected team key connected.','ok')
 });
+$('connectTeamManagementKey').addEventListener('click',async()=>{
+ if(!selectedTeamId)return;
+ const key=$('teamManagementKey').value.trim();
+ if(!key){setMessage('teamStatus','Paste the API key for this team first.','error');return}
+ const button=$('connectTeamManagementKey');button.disabled=true;button.textContent='Checking…';
+ try{
+  await responseData(await api(`/api/teams/${selectedTeamId}/access`,{headers:{Authorization:'Bearer '+key}}));
+  registerAgentKey(key,selectedTeamId,`Team #${selectedTeamId} management key`);
+  $('teamManagementKey').value='';
+  updateTeamManagementControls();
+  setMessage('teamStatus','Team key connected for this page session.','ok');
+ }catch(error){setMessage('teamStatus','That key could not access this team. Check the key and try again.','error')}
+ finally{button.disabled=false;button.textContent='Connect key'}
+});
 $('defaultAgentKeyButton').addEventListener('click',connectDefaultAgentTeam);
 $('newPromptButton').addEventListener('click',()=>{
  if(dirtyForms.has('prompt')){setMessage('promptStatus','Save or discard the current prompt edits before starting another prompt.','error');return}
