@@ -1524,6 +1524,7 @@ document.querySelectorAll('[data-guide-route]').forEach(button=>button.addEventL
  const route=button.dataset.guideRoute;$('usageGuideDialog').close();navigateTo(route)
 }));
 $('agentComposer').addEventListener('submit',event=>{event.preventDefault();askAgent()});
+$('importOrdersButton').addEventListener('click',importTeamOrders);
 document.querySelectorAll('[data-agent-prompt]').forEach(button=>button.addEventListener('click',()=>{
  $('agentMessage').value=button.dataset.agentPrompt;$('agentMessage').focus()
 }));
