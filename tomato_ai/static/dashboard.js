@@ -1099,7 +1099,7 @@ async function loadPrompts(){
   }).join('');
   $('prompts').innerHTML=`<div class="prompt-version-list">${rows}</div>`;
   renderPromptComparison(data);renderEvalVersionSelectors(data,preserveVersionChoices);
-  if(!preserveVersionChoices&&!dirtyForms.has('prompt')){$('template').value=(data.find(item=>Number(item.active)===1)||data[0]).template||'';setFormSnapshot('prompt')}
+  if(!preserveVersionChoices&&!dirtyForms.has('prompt')){$('template').value=data.reduce((latest,item)=>Number(item.version)>Number(latest.version)?item:latest,data[0]).template||'';setFormSnapshot('prompt')}
   const allowedStep=promptVersions.length===0?1:(promptVersions.length===1&&activePromptStep>2?2:activePromptStep);
   setPromptStep(allowedStep)
  }catch(error){promptVersions=[];renderEvalVersionSelectors([],false);$('prompts').textContent=error.message;$('promptComparison').textContent=error.message;setPromptStep(1)}
