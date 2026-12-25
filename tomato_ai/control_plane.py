@@ -808,6 +808,82 @@ def verify_team_access(team_id: int, _: bool = Depends(require_team_access)):
     return {"connected": True, "team_id": team_id}
 
 
+class OrderImportRecord(BaseModel):
+    order_id: str = Field(min_length=1, max_length=100)
+    item: str = Field(min_length=1, max_length=240)
+    status: str = Field(min_length=1, max_length=80)
+    amount: Optional[float] = Field(default=None, ge=0)
+    currency: str = Field(default="INR", min_length=3, max_length=3)
+
+
+class OrderImportRequest(BaseModel):
+    orders: List[OrderImportRecord] = Field(min_items=1, max_items=500)
+
+
+@router.get("/api/teams/{team_id}/orders/status")
+def team_orders_status(team_id: int, _: bool = Depends(require_team_access)):
+    with db() as c:
+        row = c.execute(
+            "SELECT COUNT(*) AS order_count, MAX(updated_at) AS last_updated FROM orders WHERE team_id=?",
+            (team_id,),
+        ).fetchone()
+    return {
+        "ready": True,
+        "has_orders": int(row["order_count"] or 0) > 0,
+        "order_count": int(row["order_count"] or 0),
+        "last_updated": row["last_updated"],
+        "source": "Tomato team orders database",
+    }
+
+
+@router.get("/api/teams/{team_id}/orders")
+def list_team_orders(team_id: int, _: bool = Depends(require_team_access)):
+    with db() as c:
+        rows = c.execute(
+            """SELECT order_id,item,status,amount,currency,updated_at
+               FROM orders WHERE team_id=? ORDER BY updated_at DESC LIMIT 100""",
+            (team_id,),
+        ).fetchall()
+    return {"orders": [dict(row) for row in rows]}
+
+
+@router.post("/api/teams/{team_id}/orders/import")
+def import_team_orders(
+    team_id: int,
+    body: OrderImportRequest,
+    is_admin: bool = Depends(require_team_access),
+):
+    timestamp = utc_now()
+    normalized = []
+    seen = set()
+    for order in body.orders:
+        order_id = order.order_id.strip()
+        if not order_id or order_id in seen:
+            raise HTTPException(status_code=422, detail="Order IDs must be non-empty and unique within an import.")
+        seen.add(order_id)
+        normalized.append((
+            team_id, order_id, order.item.strip(), order.status.strip(),
+            order.amount, order.currency.upper(), timestamp, timestamp,
+        ))
+    with db() as c:
+        if not c.execute("SELECT 1 FROM teams WHERE id=?", (team_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Team not found.")
+        for record in normalized:
+            c.execute(
+                """INSERT INTO orders(team_id,order_id,item,status,amount,currency,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?)
+                   ON CONFLICT(team_id,order_id) DO UPDATE SET
+                     item=excluded.item,status=excluded.status,amount=excluded.amount,
+                     currency=excluded.currency,updated_at=excluded.updated_at""",
+                record,
+            )
+        record_audit_event(
+            c, "admin" if is_admin else "public", "orders.imported", "orders",
+            metadata={"team_id": team_id, "record_count": len(normalized)},
+        )
+    return {"imported": len(normalized), "team_id": team_id, "updated_at": timestamp}
+
+
 @router.post("/api/teams/{team_id}/keys")
 def create_team_key(team_id: int, body: KeyCreate, is_admin: bool = Depends(require_team_access)):
     if not key_issuance_enabled():
