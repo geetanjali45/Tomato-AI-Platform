@@ -1,0 +1,71 @@
+name: One-time live shadow probe
+on:
+  push:
+    branches:
+      - ops/live-shadow-probe-20261225
+permissions:
+  contents: read
+jobs:
+  live-shadow-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Exercise the public app as a new visitor
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://tomato-ai-platform-6fw1.onrender.com"
+          STATUS="$(curl --retry 4 --retry-delay 3 --retry-all-errors -fsS "$BASE/api/system/status")"
+          test "$(jq -r '.public_app_access' <<<"$STATUS")" = "true"
+          test "$(jq -r '.key_issuance_enabled' <<<"$STATUS")" = "true"
+          SHADOW="$(curl --retry 4 --retry-delay 3 --retry-all-errors -fsS "$BASE/api/shadow/metrics")"
+          CANDIDATE="$(jq -r '.candidate_provider // empty' <<<"$SHADOW")"
+          RATE="$(jq -r '.sample_rate // 0' <<<"$SHADOW")"
+          BEFORE="$(jq -r '.comparisons // 0' <<<"$SHADOW")"
+          test -n "$CANDIDATE"
+          test "$RATE" != "0"
+          if [ "$CANDIDATE" = "groq" ]; then PRIMARY="openrouter"; else PRIMARY="groq"; fi
+          TEAM_NAME="Public demo visitor shadow probe 20261225"
+          TEAM="$(curl --retry 2 --retry-delay 2 --retry-all-errors -fsS \
+            -H "Content-Type: application/json" \
+            -d "$(jq -nc --arg name "$TEAM_NAME" '{name:$name,rpm:60,budget_inr:5,routing:"cheapest"}')" \
+            "$BASE/api/teams")"
+          API_KEY="$(jq -r '.api_key // empty' <<<"$TEAM")"
+          TEAM_ID="$(jq -r '.team_id // empty' <<<"$TEAM")"
+          test -n "$API_KEY"
+          echo "::add-mask::$API_KEY"
+          echo "Created a public visitor team (team id $TEAM_ID); API key masked."
+          SUCCESS=0
+          FAILED=0
+          for i in $(seq 1 30); do
+            PAYLOAD="$(jq -nc --arg model "$PRIMARY" --arg prompt "Live shadow probe request $i. Reply briefly that Tomato gateway routing is working." '{model:$model,messages:[{role:"user",content:$prompt}],stream:false,max_tokens:24,temperature:0}')"
+            CODE="$(curl -sS -o /tmp/tomato-response.json -D /tmp/tomato-headers.txt -w '%{http_code}' \
+              -X POST "$BASE/v1/chat/completions" \
+              -H "Authorization: Bearer $API_KEY" \
+              -H "Content-Type: application/json" \
+              --data "$PAYLOAD")"
+            if [ "$CODE" = "200" ]; then
+              SUCCESS=$((SUCCESS+1))
+            else
+              FAILED=$((FAILED+1))
+              echo "Request $i returned HTTP $CODE."
+            fi
+            sleep 1
+          done
+          echo "Completed $SUCCESS successful gateway requests; $FAILED failed. Primary requested: $PRIMARY; shadow candidate: $CANDIDATE; sample rate: $RATE."
+          FOUND=0
+          for attempt in $(seq 1 20); do
+            CURRENT="$(curl --retry 2 --retry-delay 1 --retry-all-errors -fsS "$BASE/api/shadow/metrics")"
+            COUNT="$(jq -r '.comparisons // 0' <<<"$CURRENT")"
+            if [ "$COUNT" -gt "$BEFORE" ]; then
+              FOUND=1
+              echo "A real shadow comparison is now persisted. Total comparisons in the current window: $COUNT."
+              jq -c '.recent_comparisons[0] | {primary_provider,shadow_provider,shadow_model,similarity,latency_ms,input_tokens,output_tokens,cost_inr,error,created_at}' <<<"$CURRENT"
+              break
+            fi
+            sleep 2
+          done
+          if [ "$FOUND" -ne 1 ]; then
+            echo "No sampled comparison was persisted in this run. The gateway accepted requests, but the configured sample rate did not select one or shadow execution did not complete."
+            exit 1
+          fi
