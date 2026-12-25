@@ -1032,28 +1032,40 @@ function collectEvalCases(){
  })
 }
 async function runEval(){
+ const button=document.querySelector('#evalEditor .button-row button:last-child');
+ if(button?.disabled)return;
+ const original=button?.innerHTML;
+ if(button){button.disabled=true;button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Starting comparison…';button.setAttribute('aria-busy','true')}
  try{
-  const button=document.querySelector('#evalEditor .button-row button:last-child');if(button?.disabled)return;const original=button?.innerHTML;if(button){button.disabled=true;button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Running comparison…';button.setAttribute('aria-busy','true')}
   const models=$('evalModels').value.split(',').map(value=>value.trim()).filter(Boolean);
   const versions=[$('evalVersionA').value,$('evalVersionB').value].map(value=>Number(value));
   if(models.length<2)throw new Error('Choose at least two configured providers.');
   const unknown=models.filter(model=>!configuredProviders.includes(model));if(unknown.length)throw new Error(`Provider(s) not configured: ${unknown.join(', ')}.`);
   if(versions.some(version=>!Number.isInteger(version)||version<1)||versions[0]===versions[1])throw new Error('Choose two different saved prompt versions.');
   const data=await responseData(await api('/api/evals',{method:'POST',body:JSON.stringify({name:$('promptSelector').value.trim(),dataset:$('evalDatasetName').value.trim(),models,versions})}));
-  setMessage('evalStatus',`Evaluation #${data.id} queued; comparing ${versions.length} versions across ${models.length} providers.`);$('evalResult').textContent='';
-  pollEval(data.id,120)
+  $('evalResult').innerHTML='<div class="eval-running"><span class="button-spinner" aria-hidden="true"></span><strong>Evaluation is running</strong><p>Comparing prompt versions across providers. Results will appear here automatically.</p></div>';
+  if(button)button.innerHTML='<span class="button-spinner" aria-hidden="true"></span> Comparing…';
+  setMessage('evalStatus',`Evaluation #${data.id} started. This may take a few seconds; keep this page open for live results.`);
+  await pollEval(data.id,120);
  }catch(error){setMessage('evalStatus',error.message,'error')}
  finally{if(button){button.disabled=false;button.innerHTML=original;button.removeAttribute('aria-busy')}}
 }
 async function pollEval(id,remaining){
- try{
-  const run=await responseData(await api(`/api/evals/${id}`));
-  if(run.status==='completed'){renderEvalResults(run.result);setMessage('evalStatus',`Evaluation #${id} completed. Results are ready below.`,'ok');return}
-  if(run.status==='failed'){setMessage('evalStatus',run.error||'Evaluation failed. Open the run details and check provider configuration.','error');return}
-  if(remaining<=0){setMessage('evalStatus',`Evaluation #${id} is still ${run.status}; check again shortly.`);return}
-  setMessage('evalStatus',`Evaluation #${id} is ${run.status}. This can take a little while; results will appear automatically.`);setTimeout(()=>pollEval(id,remaining-1),1500)
- }catch(error){setMessage('evalStatus',error.message,'error')}
+ for(let attempt=0;attempt<remaining;attempt++){
+  try{
+   const run=await responseData(await api(`/api/evals/${id}`));
+   if(run.status==='completed'){renderEvalResults(run.result);setMessage('evalStatus',`Evaluation #${id} completed. Results are ready below.`,'ok');return}
+   if(run.status==='failed')throw new Error(run.error||'Evaluation failed. Check provider configuration and the run details.');
+   setMessage('evalStatus',`Evaluation #${id} is ${run.status}. The comparison is still running; results will update automatically.`);
+  }catch(error){
+   if(attempt===remaining-1){setMessage('evalStatus',`Evaluation #${id} is still running or temporarily unreachable. Refresh the page and reopen evaluations to check its final state.`,'error');return}
+   setMessage('evalStatus','Reconnecting to the evaluation worker…');
+  }
+  await new Promise(resolve=>setTimeout(resolve,1500));
+ }
+ setMessage('evalStatus',`Evaluation #${id} is taking longer than expected. It may still be running; refresh evaluations to check again.`);
 }
+
 function renderEvalResults(results){
  const groups={};
  for(const result of results){const key=`${result.version}|${result.provider}`;const group=groups[key]||(groups[key]={version:result.version,provider:result.provider,cases:0,correct:0,latency:0,cost:0});group.cases++;group.correct+=result.correct?1:0;group.latency+=Number(result.latency_ms);group.cost+=Number(result.cost_inr)}
