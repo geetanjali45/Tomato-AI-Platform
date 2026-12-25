@@ -424,7 +424,7 @@ async def gateway_completion(
             relay(), media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
                      "X-Request-Id": trace_id, "X-Tomato-Provider": selected,
-                     "X-Tomato-Model": actual_model,
+                     "X-Tomato-Model": provider_model(selected, requested_model),
                      **({"X-Tomato-AB-Arm": ab_arm} if ab_arm else {}),
                      **gateway_timing_headers(
                          started, gateway_started, provider_elapsed,
