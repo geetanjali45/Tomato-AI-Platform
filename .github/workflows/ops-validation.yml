@@ -1,0 +1,107 @@
+name: Operations feature validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "tomato_ai/**"
+      - "README.md"
+      - "ARCHITECTURE.md"
+      - ".github/workflows/ops-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "tomato_ai/**"
+      - "README.md"
+      - "ARCHITECTURE.md"
+      - ".github/workflows/ops-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      TOMATO_LOAD_DOTENV: "false"
+      TOMATO_DB_PATH: /tmp/tomato-ops-smoke.sqlite3
+      TOMATO_PUBLIC_APP_ACCESS: "true"
+      TOMATO_ADMIN_TOKEN: ops-smoke-admin-token
+      TOMATO_EVAL_HOOKS_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install application dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check Python and browser JavaScript syntax
+        run: |
+          python -m compileall -q app.py tomato_ai
+          node --check tomato_ai/static/dashboard.js
+      - name: Exercise operational APIs against isolated SQLite
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timezone
+          from fastapi.testclient import TestClient
+          from app import app
+          from tomato_ai.storage import db
+
+          admin = {"Authorization": "Bearer ops-smoke-admin-token"}
+          with TestClient(app) as client:
+              assert client.get("/healthz").status_code == 200
+              assert client.get("/audit").status_code == 200
+              created = client.post("/api/teams", json={
+                  "name": "ops-smoke-team", "rpm": 20, "budget_inr": 100,
+                  "budget_tokens": 1000, "routing": "cheapest"
+              })
+              assert created.status_code == 200, created.text
+              team_id = created.json()["team_id"]
+
+              now = datetime.now(timezone.utc).isoformat()
+              with db() as connection:
+                  for index, latency in enumerate((100, 200, 300, 400, 500)):
+                      connection.execute(
+                          "INSERT INTO traces(id,team_id,latency_ms,created_at) VALUES(?,?,?,?)",
+                          (f"ops-smoke-{index}", team_id, latency, now),
+                      )
+
+              metrics = client.get("/api/metrics").json()
+              assert metrics["requests"] == 5, metrics
+              assert metrics["p50_ms"] == 300.0, metrics
+              assert metrics["p95_ms"] == 480.0, metrics
+
+              health = client.get("/api/providers/health")
+              assert health.status_code == 200, health.text
+              assert health.json()["providers"] == []
+
+              mcp = client.post("/mcp", json={
+                  "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                  "params": {"name": "tomato_platform_summary", "arguments": {}}
+              })
+              assert mcp.status_code == 200, mcp.text
+
+              audit = client.get("/api/audit", headers=admin)
+              assert audit.status_code == 200, audit.text
+              actions = [event["action"] for event in audit.json()["events"]]
+              assert "team.created" in actions, actions
+              assert "api_key.created" in actions, actions
+              assert "mcp.tool_executed" in actions, actions
+
+              diagnostics = client.get("/api/diagnostics/export", headers=admin)
+              assert diagnostics.status_code == 200, diagnostics.text
+              report = diagnostics.json()
+              serialized = str(report)
+              assert created.json()["api_key"] not in serialized
+              assert "prompts" in report["redactions"]
+              assert client.get("/api/audit").status_code == 401
+              assert client.get("/api/diagnostics/export").status_code == 401
+              print("Operational API smoke checks passed.")
+          PY
