@@ -353,7 +353,6 @@ def list_audit_events(
 @router.get("/api/diagnostics/export")
 def export_diagnostics(_: bool = Depends(require_admin)):
     now = datetime.now(timezone.utc)
-    start = (now - __import__("datetime").timedelta(hours=24)).isoformat()
     with db() as c:
         metrics_row = c.execute(
             """SELECT COUNT(*) AS requests,
@@ -377,7 +376,7 @@ def export_diagnostics(_: bool = Depends(require_admin)):
     return {
         "generated_at": now.isoformat(),
         "window": "24h",
-        "service": {"name": "Tomato AI Gateway", "health": "available", "configured_providers": sorted(PROVIDERS)},
+        "service": {"name": "Tomato AI Gateway", "gateway": gateway_status(), "configured_providers": sorted(PROVIDERS)},
         "usage": {
             "requests": requests, "errors": errors,
             "error_rate": round(errors / requests, 4) if requests else 0,
@@ -624,8 +623,8 @@ def create_team(body: TeamCreate, is_admin: bool = Depends(require_public_app)):
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), "initial-key", body.rpm, utc_now()),
         )
-        record_audit_event(c, "admin" if is_admin else "public", "team.created", "team", team_id, {"name": team_name})
-        record_audit_event(c, "admin" if is_admin else "public", "api_key.created", "api_key", key_cursor.lastrowid, {"team_id": team_id, "label": "initial-key", "rpm": body.rpm})
+        record_audit_event(c, "admin" if is_admin else "public", "team.created", "team", team_id, {"routing": body.routing})
+        record_audit_event(c, "admin" if is_admin else "public", "api_key.created", "api_key", key_cursor.lastrowid, {"team_id": team_id, "rpm": body.rpm})
     get_team_key("Bearer " + raw_key)
     return {"team_id": team_id, "api_key": raw_key, "key_id": key_cursor.lastrowid}
 
@@ -656,7 +655,7 @@ def create_team_key(team_id: int, body: KeyCreate, is_admin: bool = Depends(requ
             "INSERT INTO api_keys(team_id,key_hash,label,rpm,created_at) VALUES(?,?,?,?,?)",
             (team_id, key_digest(raw_key), body.label, rpm, utc_now()),
         )
-        record_audit_event(c, "admin" if is_admin else "public", "api_key.created", "api_key", cursor.lastrowid, {"team_id": team_id, "label": body.label, "rpm": rpm})
+        record_audit_event(c, "admin" if is_admin else "public", "api_key.created", "api_key", cursor.lastrowid, {"team_id": team_id, "rpm": rpm})
     get_team_key("Bearer " + raw_key)
     return {"id": cursor.lastrowid, "api_key": raw_key}
 
