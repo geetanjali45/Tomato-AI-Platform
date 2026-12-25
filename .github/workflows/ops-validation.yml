@@ -153,6 +153,18 @@ jobs:
               limited = client.get("/api/providers/health").json()["providers"][0]
               assert limited["status"] == "degraded", limited
 
+              provider_response_status = 401
+              blocked_eval = client.post("/api/evals", json={
+                  "name": "preflight-smoke", "cases": [{"prompt": "test input", "expected": "expected"}],
+                  "models": ["groq", "openai"], "versions": [1, 2]
+              })
+              assert blocked_eval.status_code == 503, blocked_eval.text
+              assert "groq" in blocked_eval.json()["detail"] and "model" in blocked_eval.json()["detail"], blocked_eval.text
+              provider_response_status = 200
+              preflight = client.get("/api/eval/preflight?providers=groq,openai")
+              assert preflight.status_code == 200, preflight.text
+              assert all(item["status"] == "healthy" and item["model"] for item in preflight.json()["providers"]), preflight.json()
+
               mcp = client.post("/mcp", json={
                   "jsonrpc": "2.0", "id": 1, "method": "tools/call",
                   "params": {"name": "tomato_platform_summary", "arguments": {}}
