@@ -1098,7 +1098,7 @@ function startNewPrompt(event){
  $('template').value='';$('prompts').innerHTML='<p class="empty-state">Write a template and save it to create the first version.</p>';
  $('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';
  $('newPromptForm').classList.add('hidden');setFormSnapshot('prompt');
- setMessage('promptStatus',`New prompt “${name}” selected. Write a template and save its first version.`,'ok')
+ setMessage('promptStatus',`New prompt “${name}” selected. Write a template and save its first version.`,'ok');setPromptStep(1,true)
 }
 async function promote(version){
  try{await responseData(await api(`/api/prompts/${encodeURIComponent($('promptSelector').value.trim())}/${version}/promote`,{method:'POST'}));setMessage('promptStatus',`Promoted version ${version}.`,'ok');await loadPrompts()}
@@ -1700,7 +1700,9 @@ document.querySelector('.prompt-stepper')?.addEventListener('keydown',event=>{
  if(target){event.preventDefault();target.focus();setPromptStep(Number(target.dataset.promptStep))}
 });
 setPromptStep(1);
-if(!$('evalCaseRows').children.length){addEvalCase();setFormSnapshot('dataset')}
+if(!$('evalDatasetName').value.trim())$('evalDatasetName').value=generateEvalDatasetName();
+if(!$('evalCaseRows').children.length)addEvalCase();
+setFormSnapshot('dataset')
 
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
