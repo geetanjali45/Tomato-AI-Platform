@@ -1057,7 +1057,9 @@ function renderRoute(path,replace=false){
  $('routeTitle').textContent=routeTitles[route];
  $('appMain').scrollTop=0;closeNavigation();
  if(route==='/traces')loadTraces();
- if(route==='/prompts')loadPrompts()
+ if(route==='/prompts')loadPrompts();
+ if(route==='/providers'&&configuredProviders.length)checkProviderHealth();
+ if(route==='/audit'&&adminToken)loadAudit(0)
 }
 function navigateTo(path){
  renderRoute(path);
@@ -1066,7 +1068,7 @@ function jumpToSection(id){
  const routeById={
   'overview':'/','overview-view':'/','teams-section':'/teams',
   'prompts-section':'/prompts','traces-section':'/traces',
-  'agent-section':'/sandbox','providers-section':'/providers','mcp-section':'/mcp',
+  'agent-section':'/sandbox','providers-section':'/providers','mcp-section':'/mcp','audit-section':'/audit',
  };
  navigateTo(routeById[id]||'/')
 }
@@ -1080,6 +1082,7 @@ function getCommandCatalog(){
   {label:'Refund sandbox',detail:'Conversational reference agent',action:()=>navigateTo('/sandbox')},
   {label:'Providers and routing',detail:'Configured routes and shadow report',action:()=>navigateTo('/providers')},
   {label:'MCP platform tools',detail:'Ask platform questions',action:()=>navigateTo('/mcp')},
+  ...(adminToken?[{label:'Administrative audit log',detail:'Review administrative changes',action:()=>navigateTo('/audit')},{label:'Export sanitized diagnostics',detail:'Download a safe operational report',action:exportDiagnostics}]:[]),
  ];
  teamsData.forEach(team=>commands.push({
    label:`Manage keys and quotas · ${team.name}`,
