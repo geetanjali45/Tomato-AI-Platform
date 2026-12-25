@@ -1099,3 +1099,9 @@ body.sidebar-collapsed .nav-guide-button{min-height:38px}
  body.sidebar-collapsed .primary-nav a,body.sidebar-collapsed .nav-guide-button{justify-content:flex-start;padding:10px 12px;font-size:13px;gap:12px}
  body.sidebar-collapsed .sidebar .brand{justify-content:flex-start;margin:0 8px 26px}
 }
+
+.provider-model-list{display:grid;gap:7px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle)}
+.provider-model-list>span{color:var(--text-muted);font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.provider-model-list>div{display:flex;gap:5px;flex-wrap:wrap}
+.provider-model-list code{max-width:100%;padding:4px 6px;border:1px solid var(--border-subtle);border-radius:5px;background:var(--bg-raised);color:var(--text-primary);font-size:10px;overflow-wrap:anywhere}
+.provider-model-list small{align-self:center;color:var(--text-muted);font-size:10px}
