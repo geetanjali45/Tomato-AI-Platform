@@ -121,12 +121,13 @@ function applyCustomTimeRange(){
 }
 function renderEvalProviderOptions(){
  const container=$('evalProviderChoices');if(!container)return;
+ const initialized=container.dataset.initialized==='true';
  const selected=new Set(($('evalModels').value||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean));
  container.replaceChildren();
- if(!configuredProviders.length){container.innerHTML='<p class="empty-state">No providers are configured. Add provider credentials in Providers &amp; routing before running an evaluation.</p>';$('evalModels').value='';return}
+ if(!configuredProviders.length){container.innerHTML='<p class="empty-state">No providers are configured. Add provider credentials in Providers &amp; routing before running an evaluation.</p>';$('evalModels').value='';container.dataset.initialized='true';return}
  configuredProviders.forEach(provider=>{
   const label=document.createElement('label');label.className='eval-provider-option';
-  const input=document.createElement('input');input.type='checkbox';input.value=provider;input.checked=selected.size?selected.has(provider):true;
+  const input=document.createElement('input');input.type='checkbox';input.value=provider;input.checked=initialized?selected.has(provider):(selected.size?selected.has(provider):true);
   const copy=document.createElement('span');copy.className='eval-provider-copy';
   const name=document.createElement('strong');name.textContent=provider;
   const meta=document.createElement('small');meta.textContent='Configured';
@@ -137,6 +138,7 @@ function renderEvalProviderOptions(){
    const count=$('evalProviderCount');if(count)count.textContent=chosen.length+' selected';
   });
  });
+ container.dataset.initialized='true';
  const chosen=Array.from(container.querySelectorAll('input:checked')).map(item=>item.value);
  $('evalModels').value=chosen.join(',');
  const count=$('evalProviderCount');if(count)count.textContent=chosen.length+' selected';
@@ -1060,11 +1062,11 @@ async function loadPrompts(){
    selector.value=values.includes(previousName)?previousName:values[0]
   }
   const name=selector.value.trim();
-  if(!name){promptVersions=[];loadedPromptName='';promptComparisonChosen=false;renderEvalVersionSelectors([],false);$('prompts').innerHTML='<p class="empty-state">Create a prompt to begin the registry.</p>';$('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
+  if(!name){promptVersions=[];loadedPromptName='';promptComparisonChosen=false;$('template').value='';setFormSnapshot('prompt');renderEvalVersionSelectors([],false);$('prompts').innerHTML='<p class="empty-state">Create a prompt to begin the registry.</p>';$('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';setPromptStep(1);return}
   const preserveVersionChoices=name===loadedPromptName;
   if(!preserveVersionChoices){loadedPromptName=name;promptComparisonChosen=false}
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name)));
-  if(!data.length){promptVersions=[];renderEvalVersionSelectors([],false);$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Write a template and save it to create the first version.</p>';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';return}
+  if(!data.length){promptVersions=[];if(!dirtyForms.has('prompt')){$('template').value='';setFormSnapshot('prompt')}renderEvalVersionSelectors([],false);$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Write a template and save it to create the first version.</p>';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';setPromptStep(1);return}
   promptVersions=data;
   const active=data.find(prompt=>Number(prompt.active)===1);
   const promotedAt=active?.last_promoted_at||active?.created_at;
@@ -1077,7 +1079,10 @@ async function loadPrompts(){
    return `<div class="prompt-version-row"><span><strong>Version ${version}</strong> · ${state}</span>${action}</div>`
   }).join('');
   $('prompts').innerHTML=`<div class="prompt-version-list">${rows}</div>`;
-  renderPromptComparison(data);renderEvalVersionSelectors(data,preserveVersionChoices)
+  renderPromptComparison(data);renderEvalVersionSelectors(data,preserveVersionChoices);
+  if(!preserveVersionChoices&&!dirtyForms.has('prompt')){$('template').value=(data.find(item=>Number(item.active)===1)||data[0]).template||'';setFormSnapshot('prompt')}
+  const allowedStep=promptVersions.length===0?1:(promptVersions.length===1&&activePromptStep>2?2:activePromptStep);
+  setPromptStep(allowedStep)
  }catch(error){promptVersions=[];renderEvalVersionSelectors([],false);$('prompts').textContent=error.message;$('promptComparison').textContent=error.message}
 }
 function startNewPrompt(event){
@@ -1594,7 +1599,10 @@ setTheme(savedTheme|| (matchMedia('(prefers-color-scheme: light)').matches?'ligh
 $('themeToggle').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
 setFormSnapshot('prompt');
 $('commandPaletteOpen').addEventListener('click',openCommandPalette);
-$('promptSelector').addEventListener('change',loadPrompts);
+$('promptSelector').addEventListener('change',()=>{
+ if(dirtyForms.has('prompt')){$('promptSelector').value=loadedPromptName;setMessage('promptStatus','Save this version or discard your edits before switching prompts.','error');return}
+ loadPrompts();
+});
 $('createAbProvider').addEventListener('change',()=>syncAbTrafficControl('createAbProvider','createAbPercent','createAbPercentHelp'));
 $('editAbProvider').addEventListener('change',()=>syncAbTrafficControl('editAbProvider','editAbPercent','editAbPercentHelp'));
 $('rangePresetGroup').querySelectorAll('[data-range-preset]').forEach(button=>button.addEventListener('click',()=>applyPresetTimeRange(button.dataset.rangePreset)));
