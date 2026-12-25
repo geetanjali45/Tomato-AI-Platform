@@ -33,6 +33,8 @@ jobs:
       TOMATO_EVAL_HOOKS_ENABLED: "true"
       TOMATO_GROQ_API_KEY: ops-smoke-provider-key
       TOMATO_GROQ_BASE_URL: http://127.0.0.1:8765/v1
+      TOMATO_OPENAI_API_KEY: ops-smoke-openai-key
+      TOMATO_OPENAI_BASE_URL: http://127.0.0.1:8765/v1
     steps:
       - name: Download source archive
         env:
@@ -69,12 +71,27 @@ jobs:
           from fastapi.testclient import TestClient
 
           provider_response_status = 200
+          provider_calls = []
           class ProviderHandler(BaseHTTPRequestHandler):
               def do_GET(self):
                   self.send_response(provider_response_status)
                   self.send_header("Content-Type", "application/json")
                   self.end_headers()
                   self.wfile.write(b'{"data": []}')
+              def do_POST(self):
+                  self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                  token = self.headers.get("Authorization", "")
+                  provider_calls.append(token)
+                  if token == "Bearer ops-smoke-provider-key":
+                      self.send_response(503)
+                      body = b'{"error":{"message":"temporary provider outage"}}'
+                  else:
+                      self.send_response(200)
+                      body = b'{"choices":[{"message":{"role":"assistant","content":"gateway fallback succeeded"}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}'
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
               def log_message(self, *_args):
                   pass
 
@@ -146,13 +163,26 @@ jobs:
               assert created.json()["api_key"] not in serialized
               assert "prompts" in report["redactions"]
               assert "database_backend" not in report["service"], report
-              assert report["service"]["configured_providers"] == ["groq"], report
+              assert report["service"]["configured_providers"] == ["groq", "openai"], report
               assert "inventory" not in report and "trace_id" not in serialized, report
               assert "generated_at" not in report and "database_schema" not in serialized, report
               assert "mock failure" not in serialized
               assert client.get("/api/audit", headers={"Authorization": "Bearer invalid-token"}).status_code == 401
               assert client.get("/api/diagnostics/export", headers={"Authorization": "Bearer invalid-token"}).status_code == 401
-              print("Operational API smoke checks passed.")
+
+              team_key = created.json()["api_key"]
+              explicit = client.post("/v1/chat/completions", headers={"Authorization": "Bearer " + team_key}, json={
+                  "model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": "test explicit provider pin"}]
+              })
+              assert explicit.status_code == 503, explicit.text
+              assert "Bearer ops-smoke-openai-key" not in provider_calls, provider_calls
+              auto = client.post("/v1/chat/completions", headers={"Authorization": "Bearer " + team_key}, json={
+                  "model": "auto", "messages": [{"role": "user", "content": "test automatic fallback"}]
+              })
+              assert auto.status_code == 200, auto.text
+              assert auto.headers.get("x-tomato-provider") == "openai", auto.headers
+              assert "Bearer ops-smoke-openai-key" in provider_calls, provider_calls
+              print("Operational APIs and provider routing smoke checks passed.")
           provider_server.shutdown()
           PY
 

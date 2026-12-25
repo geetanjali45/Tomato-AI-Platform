@@ -671,7 +671,7 @@ function renderTraces(traces){
  $('traceRows').innerHTML=pageRows.map(trace=>{
   const outcome=traceOutcome(trace);
   const result=`<span class="trace-result-badge ${trace.error?'failed':'succeeded'}" title="${escapeHtml(outcome.description)}">${escapeHtml(outcome.label)}</span>`;
-  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td>${escapeHtml(trace.provider||'—')}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>₹${Number(trace.cost_inr).toFixed(5)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
+  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td title="${trace.provider?'Selected provider':trace.error?'Request stopped before a provider was selected':'Provider not recorded'}">${escapeHtml(trace.provider||(trace.error?'Not selected':'Not recorded'))}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>₹${Number(trace.cost_inr).toFixed(5)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
  }).join('')
  document.querySelectorAll('.trace-open').forEach(button=>button.addEventListener('click',()=>openTraceDetails(traceRecords.get(button.dataset.traceId))))
  renderPagination('tracePagination',filtered.length,tracePage,tracePageSize,value=>{tracePage=value;renderTraces(allTraces)},traces.length>=500)
@@ -681,7 +681,7 @@ function openTraceDetails(trace){
  const outcome=traceOutcome(trace);
  const fields=[
   ['Trace ID',trace.id],['Time',new Date(trace.created_at).toLocaleString()],['Team',`#${Number(trace.team_id)}`],
-  ['Route',trace.route||'—'],['Provider path',trace.provider||'—'],
+  ['Route',trace.route||'—'],['Provider path',trace.provider||(trace.error?'Not selected before provider routing':'Not recorded')],
   ['Input tokens',Number(trace.input_tokens).toLocaleString()],['Output tokens',Number(trace.output_tokens).toLocaleString()],
   ['Cost',`₹${Number(trace.cost_inr).toFixed(5)}`],['Total latency',formatLatency(trace.latency_ms)],
   ['Cache',trace.cache_hit?'Hit':'Miss'],['Fallback',trace.fallback?'Yes':'No'],['A/B arm',trace.ab_arm||'—'],
@@ -1299,7 +1299,7 @@ function renderAgentInspector(data){
  traces.forEach(trace=>{
   items.push(['Route',trace.route||'Auto'],['Provider',trace.provider||'—'],['Tokens',`${Number(trace.input_tokens).toLocaleString()} in · ${Number(trace.output_tokens).toLocaleString()} out`],['Cost',`₹${Number(trace.cost_inr).toFixed(5)}`],['Latency',formatLatency(trace.latency_ms)]);
  });
- if(!items.length)items.push(['Routing','Completed through configured team policy'],['Tools',(data.tool_calls||[]).join(', ')||'No order lookup required'],['Trace','Trace saved asynchronously; use the trace link above']);
+ if(!items.length)items.push(['Routing','Completed through configured team policy'],['Provider',data.provider||'Provider metadata unavailable'],['Tools',(data.tool_calls||[]).join(', ')||'No order lookup required'],['Trace','Trace saved asynchronously; use the trace link above']);
  $('agentInspector').innerHTML=items.map(([label,value])=>`<div class="inspector-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')
 }
 async function openAgentTrace(traceId){
