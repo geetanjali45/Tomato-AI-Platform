@@ -14,7 +14,7 @@ PROVIDER_SPECS = {
     "together": ("TOGETHER_API_KEY", "https://api.together.xyz/v1", "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo", 0.88, 0.88, 900),
     "deepseek": ("DEEPSEEK_API_KEY", "https://api.deepseek.com/v1", "deepseek-chat", 0.27, 1.10, 800),
     "cerebras": ("CEREBRAS_API_KEY", "https://api.cerebras.ai/v1", "llama-3.3-70b", 0.60, 0.60, 850),
-    "gemini": ("GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-helium", 1.50, 7.50, 850),
+    "gemini": ("GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite", 1.50, 7.50, 850),
 }
 
 PROVIDERS = {}
