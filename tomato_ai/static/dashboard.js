@@ -526,7 +526,7 @@ function renderMcpResult(name,data){
  let answer='';
  if(name==='tomato_top_spending_team'){
   const team=data.team;
-  const spend=`₹${mcpNumber(data.spend_inr,5)}`;
+  const spend=`₹${mcpNumber(data.spend_inr,8)}`;
   answer=team?`${team.name} had the highest recorded provider spend in this period: ${spend}.`:`No team spend was recorded in this period.`;
   $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p><div class="mcp-highlight"><div><strong>${team?escapeHtml(team.name):'No team spend recorded'}</strong>${team?`<span>Team #${Number(team.id)}</span>`:'<span>There are no matching spend records in this range.</span>'}</div><strong class="mcp-spend-value">${escapeHtml(spend)}</strong></div>`
  }else if(name==='tomato_cache_activity'){
@@ -537,8 +537,10 @@ function renderMcpResult(name,data){
   $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p><div class="mcp-summary-grid">${cards.map(([label,value])=>`<div class="mcp-summary-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div><div class="mcp-rate-meter" role="progressbar" aria-label="Semantic cache hit rate" aria-valuenow="${boundedRate.toFixed(1)}" aria-valuemin="0" aria-valuemax="100"><span>Cache hit rate</span><i style="width:${boundedRate}%"></i></div>`
  }else if(name==='tomato_provider_usage'){
   const providers=Array.isArray(data.providers)?data.providers:[];
-  answer=providers.length?`${mcpNumber(providers.length)} provider${providers.length===1?' has':'s have'} recorded usage in this period. ${providers[0].provider} leads provider spend at ₹${mcpNumber(providers[0].spend_inr,5)}.`:'No provider requests were recorded in this period.';
-  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p>${renderMcpTable(['Provider','Requests','Errors','Tokens','Spend','Avg. latency'],providers.map(item=>[item.provider,mcpNumber(item.requests),mcpNumber(item.errors),mcpNumber(item.tokens),`₹${mcpNumber(item.spend_inr,5)}`,`${mcpNumber(item.avg_latency_ms,1)} ms`]))}`
+  const rejected=providers.filter(item=>item.stage==='before_provider_selection').reduce((sum,item)=>sum+Number(item.requests||0),0);
+  const routed=providers.filter(item=>item.stage==='provider_request');
+  answer=(routed.length?`${mcpNumber(routed.length)} provider/model route groups recorded activity.`:'No provider calls were recorded.')+(rejected?` ${mcpNumber(rejected)} requests were rejected before provider selection.`:'');
+  $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p>${renderMcpTable(['Provider','Stage','Model / requested route','Requests','Errors','Tokens','Spend','Avg. latency'],providers.map(item=>[item.provider,item.stage==='before_provider_selection'?'Rejected before provider selection':'Provider request',item.model||item.requested_route||'—',mcpNumber(item.requests),mcpNumber(item.errors),mcpNumber(item.tokens),`₹${mcpNumber(item.spend_inr,8)}`,`${mcpNumber(item.avg_latency_ms,1)} ms`]))}`
  }else if(name==='tomato_error_summary'){
   const providers=Array.isArray(data.providers)?data.providers:[];
   const errors=Number(data.errors)||0,requests=Number(data.requests)||0,rate=(Number(data.error_rate)||0)*100;
@@ -547,8 +549,8 @@ function renderMcpResult(name,data){
  }else{
   const requests=Number(data.requests)||0,errors=Number(data.errors)||0,rate=(Number(data.error_rate)||0)*100;
   const cacheHits=Number(data.cache_hits)||0;
-  answer=`The platform recorded ${mcpNumber(requests)} requests, ${mcpNumber(errors)} ${errors===1?'error':'errors'} (${mcpNumber(rate,1)}%), ${mcpNumber(cacheHits)} cache ${cacheHits===1?'hit':'hits'}, and ₹${mcpNumber(data.spend_inr,5)} in provider spend.`;
-  const cards=[['Requests',mcpNumber(requests)],['Errors',`${mcpNumber(errors)} · ${mcpNumber(rate,1)}%`],['Provider spend',`₹${mcpNumber(data.spend_inr,5)}`],['Cache hits',mcpNumber(cacheHits)]];
+  answer=`The platform recorded ${mcpNumber(requests)} requests, ${mcpNumber(errors)} ${errors===1?'error':'errors'} (${mcpNumber(rate,1)}%), ${mcpNumber(cacheHits)} cache ${cacheHits===1?'hit':'hits'}, and ₹${mcpNumber(data.spend_inr,8)} in provider spend.`;
+  const cards=[['Requests',mcpNumber(requests)],['Errors',`${mcpNumber(errors)} · ${mcpNumber(rate,1)}%`],['Provider spend',`₹${mcpNumber(data.spend_inr,8)}`],['Cache hits',mcpNumber(cacheHits)]];
   $('mcpResult').innerHTML=`<p class="mcp-answer-copy">${escapeHtml(answer)}</p><div class="mcp-summary-grid">${cards.map(([label,value])=>`<div class="mcp-summary-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`
  }
  $('mcpToolStatus').textContent=`${name.replace(/^tomato_/,'').replace(/_/g,' ')} · ${rangeLabel}`;
