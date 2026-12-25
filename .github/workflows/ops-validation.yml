@@ -117,18 +117,6 @@ jobs:
               })
               assert created.status_code == 200, created.text
               team_id = created.json()["team_id"]
-              team_key = created.json()["api_key"]
-              explicit = client.post("/v1/chat/completions", headers={"Authorization": "Bearer " + team_key}, json={
-                  "model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": "test explicit provider pin"}]
-              })
-              assert explicit.status_code == 503, explicit.text
-              assert "Bearer ops-smoke-openai-key" not in provider_calls, provider_calls
-              auto = client.post("/v1/chat/completions", headers={"Authorization": "Bearer " + team_key}, json={
-                  "model": "auto", "messages": [{"role": "user", "content": "test automatic fallback"}]
-              })
-              assert auto.status_code == 200, auto.text
-              assert auto.headers.get("x-tomato-provider") == "openai", auto.headers
-              assert "Bearer ops-smoke-openai-key" in provider_calls, provider_calls
 
               now = datetime.now(timezone.utc).isoformat()
               with db() as connection:
@@ -181,7 +169,20 @@ jobs:
               assert "mock failure" not in serialized
               assert client.get("/api/audit", headers={"Authorization": "Bearer invalid-token"}).status_code == 401
               assert client.get("/api/diagnostics/export", headers={"Authorization": "Bearer invalid-token"}).status_code == 401
-              print("Operational API smoke checks passed.")
+
+              team_key = created.json()["api_key"]
+              explicit = client.post("/v1/chat/completions", headers={"Authorization": "Bearer " + team_key}, json={
+                  "model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": "test explicit provider pin"}]
+              })
+              assert explicit.status_code == 503, explicit.text
+              assert "Bearer ops-smoke-openai-key" not in provider_calls, provider_calls
+              auto = client.post("/v1/chat/completions", headers={"Authorization": "Bearer " + team_key}, json={
+                  "model": "auto", "messages": [{"role": "user", "content": "test automatic fallback"}]
+              })
+              assert auto.status_code == 200, auto.text
+              assert auto.headers.get("x-tomato-provider") == "openai", auto.headers
+              assert "Bearer ops-smoke-openai-key" in provider_calls, provider_calls
+              print("Operational APIs and provider routing smoke checks passed.")
           provider_server.shutdown()
           PY
 
