@@ -209,12 +209,88 @@ jobs:
         run: |
           python - <<'PY'
           from datetime import datetime, timezone
-          from fastapi.testclient import TestClient
-          from app import app
+          import json
+          import threading
+          import subprocess
+          import sys
+          import time
+          import httpx
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
           from tomato_ai.reference_agent import lookup_order, _local_refund_answer
           from tomato_ai.storage import db
 
-          with TestClient(app) as client:
+          provider_calls = []
+          class RefundProviderHandler(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+                  messages = payload.get("messages", [])
+                  provider_calls.append(payload)
+                  has_tool_result = any(item.get("role") == "tool" for item in messages)
+                  if payload.get("stream"):
+                      has_order = any("ORD-REAL-2048" in str(item.get("content", "")) for item in messages)
+                      content = (
+                          "I checked the imported order record: it is marked shipped. "
+                          "I cannot submit a refund; the store must confirm its refund policy."
+                          if has_order else
+                          "I can help with your order or refund. Please share your order ID so I can check the imported record."
+                      )
+                      body = ("data: " + json.dumps({"choices": [{"delta": {"content": content}}]}) + "\n\n"
+                              "data: [DONE]\n\n").encode()
+                      self.send_response(200)
+                      self.send_header("Content-Type", "text/event-stream")
+                      self.send_header("Content-Length", str(len(body)))
+                      self.end_headers()
+                      self.wfile.write(body)
+                      return
+                  if has_tool_result:
+                      message = {"role": "assistant", "content": (
+                          "I checked the imported order record: it is marked shipped for 1,299 INR. "
+                          "I cannot submit a refund; the store must confirm its refund policy."
+                      )}
+                  elif payload.get("tool_choice") == "required":
+                      message = {"role": "assistant", "content": None, "tool_calls": [{
+                          "id": "call_lookup_order", "type": "function",
+                          "function": {"name": "lookup_order", "arguments": json.dumps({"order_id": "ORD-REAL-2048"})}
+                      }]}
+                  else:
+                      message = {"role": "assistant", "content": "I can help with your order or refund. Please share your order ID so I can check the imported record."}
+                  body = json.dumps({"model": "openai/gpt-oss-20b", "choices": [{"message": message}]}).encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+              def log_message(self, *_args):
+                  pass
+
+          provider_server = ThreadingHTTPServer(("127.0.0.1", 8765), RefundProviderHandler)
+          threading.Thread(target=provider_server.serve_forever, daemon=True).start()
+
+          class LiveClient:
+              def __enter__(self):
+                  self.log = open("/tmp/refund-agent-uvicorn.log", "w")
+                  self.process = subprocess.Popen(
+                      [sys.executable, "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", "8128"],
+                      stdout=self.log, stderr=subprocess.STDOUT,
+                  )
+                  self.client = httpx.Client(base_url="http://127.0.0.1:8128", timeout=30)
+                  for _ in range(40):
+                      try:
+                          if self.client.get("/healthz").status_code == 200:
+                              return self.client
+                      except httpx.HTTPError:
+                          pass
+                      time.sleep(0.25)
+                  raise RuntimeError("Application server did not start for refund-agent integration tests.")
+              def __exit__(self, *_args):
+                  self.client.close()
+                  self.process.terminate()
+                  self.process.wait(timeout=10)
+                  self.log.close()
+                  with open("/tmp/refund-agent-uvicorn.log") as log_file:
+                      print("Refund agent ASGI test server log:\\n" + log_file.read()[-8000:])
+
+          with LiveClient() as client:
               first = client.post('/api/teams', json={
                   'name': 'orders-team-one', 'rpm': 30, 'budget_inr': 10,
                   'budget_tokens': 100000, 'routing': 'cheapest',
@@ -256,7 +332,16 @@ jobs:
                   json={'message': 'I need help checking my order status'},
               )
               assert agent_status.status_code == 200, agent_status.text
-              assert 'Please share your order ID' in agent_status.json()['answer']
+              assert 'Please share your order ID' in agent_status.json()['answer'], agent_status.json()
+              assert agent_status.json()['provider'] == 'groq', agent_status.json()
+              agent_order = client.post(
+                  '/api/refund-agent',
+                  headers=auth,
+                  json={'message': 'Can I get a refund for order ORD-REAL-2048?'},
+              )
+              assert agent_order.status_code == 200, agent_order.text
+              assert 'shipped' in agent_order.json()['answer'] and '1,299 INR' in agent_order.json()['answer'], agent_order.json()
+              assert agent_order.json()['tool_calls'] == ['lookup_order'], agent_order.json()
               agent_stream = client.post(
                   '/api/refund-agent/stream',
                   headers=auth,
@@ -264,6 +349,15 @@ jobs:
               )
               assert agent_stream.status_code == 200, agent_stream.text
               assert 'Please share your order ID' in agent_stream.text, agent_stream.text
+              assert 'team-orders-db' not in agent_stream.text, agent_stream.text
+              agent_stream_order = client.post(
+                  '/api/refund-agent/stream',
+                  headers=auth,
+                  json={'message': 'Can I get a refund for order ORD-REAL-2048?'},
+              )
+              assert agent_stream_order.status_code == 200, agent_stream_order.text
+              assert 'shipped' in agent_stream_order.text and 'type' in agent_stream_order.text, agent_stream_order.text
+              assert provider_calls, 'Refund assistant did not call a configured AI provider.'
               second = client.post('/api/teams', json={
                   'name': 'orders-team-two', 'rpm': 30, 'budget_inr': 10,
                   'budget_tokens': 100000, 'routing': 'cheapest',
@@ -316,7 +410,8 @@ jobs:
           control_plane._restore_model_catalog()
           assert any(item['id'] == 'persisted-live-model' for item in control_plane._model_catalog_cache['models'])
           assert 'persisted-live-model' in control_plane.PROVIDERS['groq']['models']
-          print('Team-scoped order import, PII rejection, no-seed, and model catalogue persistence checks passed.')
+          print('Team-scoped order import, AI-backed refund chat/tool lookup, streaming, PII rejection, and model catalogue persistence checks passed.')
+          provider_server.shutdown()
           PY
       - name: Walk through dashboard routes in Chromium
         run: |
