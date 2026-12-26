@@ -61,7 +61,7 @@ async function renderPage(component: Type<unknown>, authOverride?: Partial<AuthS
 describe('Angular workspace page smoke tests', () => {
   it('renders the Overview workspace', async () => {
     const page = await renderPage(OverviewComponent);
-    expect(page.querySelector('h1')?.textContent).toContain('Overview');
+    expect(page.querySelector('#rangePresetGroup')).not.toBeNull();
   });
   it('renders the Trace Explorer workspace', async () => {
     const page = await renderPage(TracesComponent);
@@ -73,23 +73,23 @@ describe('Angular workspace page smoke tests', () => {
   });
   it('renders the Refund Assistant workspace', async () => {
     const page = await renderPage(SandboxComponent);
-    expect(page.querySelector('h1')?.textContent).toContain('Refund assistant');
+    expect(page.querySelector('.agent-chat-heading h3')?.textContent).toContain('Refund assistant');
   });
   it('renders the Teams workspace', async () => {
     const page = await renderPage(TeamsComponent);
-    expect(page.querySelector('h1')?.textContent).toContain('Teams');
+    expect(page.querySelector('.team-directory h2')?.textContent).toContain('Team directory');
   });
   it('renders the Providers workspace', async () => {
     const page = await renderPage(ProvidersComponent);
-    expect(page.querySelector('h1')?.textContent).toContain('Providers');
+    expect(page.querySelector('#checkProviderHealth')?.textContent).toContain('Check health');
   });
   it('renders the MCP workspace', async () => {
     const page = await renderPage(McpComponent);
-    expect(page.querySelector('h1')?.textContent).toContain('MCP');
+    expect(page.querySelector('.mcp-tools h3')?.textContent).toContain('Platform conversation');
   });
   it('renders the Audit workspace', async () => {
     const page = await renderPage(AuditComponent);
-    expect(page.querySelector('h1')?.textContent).toContain('Activity');
+    expect(page.querySelector('#refreshAudit')?.textContent).toContain('Refresh log');
   });
   it('renders the legacy request/error and spend line charts with their labels and empty-state behavior', async () => {
     dashboardStub.metrics.mockReturnValueOnce(of<DashboardMetrics>({
