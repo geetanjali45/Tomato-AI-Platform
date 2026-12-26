@@ -163,7 +163,7 @@ async function main() {
     }, null, 2) + '\n');
 
     for (const blockName of selected) {
-      const add = spawn('npx', ['--yes', '@ngm-dev/cli@latest', 'add', blockName, '--yes'], {
+      const add = spawn('npx', ['--yes', '@ngm-dev/cli@latest', 'add', blockName, '--skip-asking-for-dependencies'], {
         cwd,
         env: { ...process.env, CI: '1' },
         stdio: 'inherit',
@@ -192,7 +192,7 @@ async function main() {
       const styleBlockName = segments.length
         ? `styles/${[...segments, fileName].join('/')}`
         : `styles/_${fileName}`;
-      const addStyle = spawn('npx', ['--yes', '@ngm-dev/cli@latest', 'add', styleBlockName, '--yes'], {
+      const addStyle = spawn('npx', ['--yes', '@ngm-dev/cli@latest', 'add', styleBlockName, '--skip-asking-for-dependencies'], {
         cwd,
         env: { ...process.env, CI: '1' },
         stdio: 'inherit',
