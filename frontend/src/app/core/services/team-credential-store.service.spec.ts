@@ -15,9 +15,11 @@ describe('TeamCredentialStore', () => {
     store.remove(10, 1);
     expect(store.entries().map(item => item.id)).toContain(second);
     expect(store.get(10)).toBe('team-ten-second');
+    const third = store.set(10, 'team-ten-third', 4, 'third key');
+    store.setActiveCredential(second);
     store.removeRecord(second);
-    expect(store.activeCredentialId()).toBe(first);
-    expect(store.get(10)).toBe('team-ten-first');
+    expect(store.activeCredentialId()).toBe(third);
+    expect(store.get(10)).toBe('team-ten-third');
     store.clearAll();
     expect(store.preferredTeamId()).toBeNull();
     expect(store.entries()).toEqual([]);
