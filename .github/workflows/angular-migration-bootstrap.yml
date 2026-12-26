@@ -58,7 +58,7 @@ jobs:
         timeout-minutes: 8
         env:
           CI: "true"
-        run: npx --yes @ngm-dev/cli@latest init --yes --no-project --skip-asking-for-dependencies --verbose
+        run: npx --yes @ngm-dev/cli@latest init --yes --project=false --skip-asking-for-dependencies --verbose
 
       - name: Build Angular application
         working-directory: frontend
