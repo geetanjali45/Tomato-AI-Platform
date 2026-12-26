@@ -1,0 +1,47 @@
+{
+  "tools": [
+    "ai_tutor",
+    "get_best_practices",
+    "search_documentation",
+    "list_projects",
+    "onpush_zoneless_migration",
+    "run_target",
+    "devserver_start",
+    "devserver_stop",
+    "devserver_wait_for_build"
+  ],
+  "projectInspectionTool": "list_projects",
+  "projectInspection": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Found 1 workspace(s).\n{\"workspaces\":[{\"path\":\"/home/runner/work/Tomato-AI-Platform/Tomato-AI-Platform/frontend/angular.json\",\"projects\":[{\"name\":\"tomato-dashboard\",\"type\":\"application\",\"builder\":\"@angular/build:application\",\"root\":\"\",\"sourceRoot\":\"src\",\"styleLanguage\":\"scss\",\"targets\":[\"build\",\"serve\",\"test\"]}],\"frameworkVersion\":\"22\"}]}"
+      }
+    ],
+    "structuredContent": {
+      "workspaces": [
+        {
+          "path": "/home/runner/work/Tomato-AI-Platform/Tomato-AI-Platform/frontend/angular.json",
+          "projects": [
+            {
+              "name": "tomato-dashboard",
+              "type": "application",
+              "builder": "@angular/build:application",
+              "root": "",
+              "sourceRoot": "src",
+              "styleLanguage": "scss",
+              "targets": [
+                "build",
+                "serve",
+                "test"
+              ]
+            }
+          ],
+          "frameworkVersion": "22"
+        }
+      ],
+      "parsingErrors": [],
+      "versioningErrors": []
+    }
+  }
+}

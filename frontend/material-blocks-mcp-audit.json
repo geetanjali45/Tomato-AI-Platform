@@ -1,0 +1,52 @@
+{
+  "server": {
+    "name": "angular-block-generating-service",
+    "version": "2.0.2"
+  },
+  "tools": [
+    "setup-angular-material-blocks",
+    "generate-angular-material-block",
+    "get-all-block-names"
+  ],
+  "selectedBlocks": [
+    "free-area-charts/area-chart-1",
+    "free-bar-charts/bar-chart-1",
+    "free-donut-charts/donut-chart-1",
+    "free-line-charts/line-chart-1",
+    "free-page-shells/page-shell-1",
+    "free-stacked-layouts/nav-with-page-header",
+    "free-tables/simple-table"
+  ],
+  "generation": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Run `npx @ngm-dev/cli add free-area-charts/area-chart-1 --skip-asking-for-dependencies` to add the block to the project"
+      },
+      {
+        "type": "text",
+        "text": "Run `npx @ngm-dev/cli add free-bar-charts/bar-chart-1 --skip-asking-for-dependencies` to add the block to the project"
+      },
+      {
+        "type": "text",
+        "text": "Run `npx @ngm-dev/cli add free-donut-charts/donut-chart-1 --skip-asking-for-dependencies` to add the block to the project"
+      },
+      {
+        "type": "text",
+        "text": "Run `npx @ngm-dev/cli add free-line-charts/line-chart-1 --skip-asking-for-dependencies` to add the block to the project"
+      },
+      {
+        "type": "text",
+        "text": "Run `npx @ngm-dev/cli add free-page-shells/page-shell-1 --skip-asking-for-dependencies` to add the block to the project"
+      },
+      {
+        "type": "text",
+        "text": "Run `npx @ngm-dev/cli add free-stacked-layouts/nav-with-page-header --skip-asking-for-dependencies` to add the block to the project"
+      },
+      {
+        "type": "text",
+        "text": "Run `npx @ngm-dev/cli add free-tables/simple-table --skip-asking-for-dependencies` to add the block to the project"
+      }
+    ]
+  }
+}
