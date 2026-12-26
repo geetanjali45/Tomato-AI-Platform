@@ -911,6 +911,8 @@ async function refresh(){
  }else if(route==='/traces'){
   await loadTraces();
  }
+ }else if(route==='/audit'){
+  await loadAudit(0);
 }
 function parseTopics(value){return value.split(',').map(topic=>topic.trim()).filter(Boolean)}
 function openTeamProvision(){
