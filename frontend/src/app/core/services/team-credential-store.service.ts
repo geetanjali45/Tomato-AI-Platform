@@ -33,6 +33,11 @@ export class TeamCredentialStore {
     return [...this.records.values()].reverse().find(item=>item.teamId===teamId)?.key;
   }
   getCredential(id:string):string|undefined{return this.records.get(id)?.key}
+  getRecordForTeam(teamId:number):TeamCredentialRecord|undefined {
+    const active=this.activeCredentialId()?this.records.get(this.activeCredentialId()!):undefined;
+    const record=active?.teamId===teamId?active:[...this.records.values()].reverse().find(item=>item.teamId===teamId);
+    return record?{id:record.id,teamId:record.teamId,keyId:record.keyId,label:record.label}:undefined;
+  }
   getKeyId(teamId:number):number|undefined {
     const active=this.activeCredentialId()?this.records.get(this.activeCredentialId()!):undefined;
     if(active?.teamId===teamId)return active.keyId;
