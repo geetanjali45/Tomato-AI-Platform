@@ -308,12 +308,12 @@ Shared services:
 
 ## Latest automated verification evidence
 
-At feature-branch commit `b8b3c99eab7c4b57864322a6b0cf9070340697d77d456d09c672e006875b2d53`, GitHub Actions run #74 completed:
+At feature-branch commit `d9360afd719e362ee3a0a8c2cb46e87412762d0c8f29293127d92ae6d5a5ea99`, GitHub Actions run #82 completed:
 - `npm ci`
 - Angular production build
-- Vitest: 6 test files passed, 21 tests passed.
+- Vitest: 7 test files passed, 24 tests passed.
 - Page smoke coverage for all eight Angular workspaces.
-- Route registration/lazy-loading, shared time-range serialization, team credential isolation, and admin/team API authorization tests.
+- Route registration/lazy-loading, shared time-range serialization, team credential isolation, admin/team API authorization, team-key-authenticated SSE streaming, and structured MCP table tests.
 
 This verifies compilation and smoke-level rendering, not full behavior parity. No browser-based visual comparison or full API-backed end-to-end session has been recorded yet.
 
