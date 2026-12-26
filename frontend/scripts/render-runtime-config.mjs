@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-const output = resolve('dist/tomato-dashboard/index.html');
+const output = resolve('dist/tomato-dashboard/browser/index.html');
 const environment = (process.env.TOMATO_ENVIRONMENT || (process.env.RENDER?.toLowerCase() === 'true' ? 'production' : 'development')).trim().toLowerCase();
 if (!['production', 'staging', 'development'].includes(environment)) {
   throw new Error('TOMATO_ENVIRONMENT must be production, staging, or development.');
