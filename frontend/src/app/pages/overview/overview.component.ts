@@ -8,13 +8,14 @@ import { TimeRangeService, TimePreset } from '../../core/services/time-range.ser
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
+import { TeamCredentialStore } from '../../core/services/team-credential-store.service';
 
 type RangePreset = TimePreset;
 const EMPTY_METRICS:DashboardMetrics={requests:0,p50_ms:null,p95_ms:null,spend_inr:0,error_rate:0,cache_hit_rate:0,trace_queue_drops:0,series:[],spend_by_team_chart:[]};
 type SystemAction = 'pause'|'resume'|'disable_keys'|'enable_issuance'|'pause_issuance';
 @Component({selector:'tomato-overview',standalone:true,imports:[DecimalPipe,PercentPipe,MatButtonModule,MatProgressSpinnerModule],templateUrl:'./overview.component.html',styleUrl:'./overview.component.scss',changeDetection:ChangeDetectionStrategy.OnPush})
 export class OverviewComponent{
-private readonly dashboard=inject(DashboardApiService);private readonly timeRange=inject(TimeRangeService);private readonly api=inject(ApiService);readonly auth=inject(AuthService);private readonly toast=inject(ToastService);
+private readonly dashboard=inject(DashboardApiService);private readonly timeRange=inject(TimeRangeService);private readonly api=inject(ApiService);readonly auth=inject(AuthService);private readonly toast=inject(ToastService);private readonly teamCredentials=inject(TeamCredentialStore);
 readonly loading=signal(false);readonly error=signal('');readonly metrics=signal<DashboardMetrics|null>(null);readonly displayMetrics=computed<DashboardMetrics>(()=>this.metrics()??EMPTY_METRICS);readonly providers=signal<ProviderHealth[]>([]);readonly providerError=signal('');readonly providerLoading=signal(false);readonly healthCheckedAt=signal<number|null>(null);
 readonly selectedRange=computed<RangePreset>(()=>(this.timeRange.range().preset||'24h') as RangePreset);readonly rangeLabel=computed(()=>this.timeRange.range().label);
 readonly customOpen=signal(false);readonly customStart=signal(this.toLocalInput(new Date(Date.now()-86400000)));readonly customEnd=signal(this.toLocalInput(new Date()));
@@ -50,5 +51,5 @@ formatInr(v:number){return new Intl.NumberFormat('en-IN',{style:'currency',curre
 async loadSystemStatus(){this.systemLoading.set(true);this.systemError.set('');try{this.system.set(await this.dashboard.systemStatus())}catch(e){this.systemError.set(e instanceof Error?e.message:'System status could not be loaded.')}finally{this.systemLoading.set(false)}}
 requestAction(action:SystemAction){this.systemControlStatus.set('');this.pendingAction.set(action);this.confirmation.set('')}
 cancelAction(){if(this.systemActionDialog?.open)this.systemActionDialog.close();this.pendingAction.set(null);this.confirmation.set('')}
-async confirmAction(){const action=this.pendingAction();if(!action)return;const config=this.actionConfig[action];if(this.confirmation()!==config.phrase)return;this.systemLoading.set(true);this.systemError.set('');try{await this.api.post(config.endpoint,config.body);this.toast.success(config.title+' completed.');this.systemControlStatus.set(config.title+' completed.');this.cancelAction();await this.loadSystemStatus()}catch(e){this.systemError.set(e instanceof Error?e.message:'System action failed.')}finally{this.systemLoading.set(false)}}
+async confirmAction(){const action=this.pendingAction();if(!action)return;const config=this.actionConfig[action];if(this.confirmation()!==config.phrase)return;this.systemLoading.set(true);this.systemError.set('');try{const result=await this.api.post<Record<string,unknown>>(config.endpoint,config.body);if(action==='disable_keys'){this.teamCredentials.clearAll();this.systemControlStatus.set(Number(result['disabled_count']||0)+' API keys disabled and new key issuance paused.')}else if(action==='enable_issuance'){this.systemControlStatus.set('New key issuance enabled. Previously disabled keys remain inactive.')}else{this.systemControlStatus.set(action==='pause'?'Gateway paused.':'Gateway resumed.')}this.toast.success(config.title+' completed.');this.cancelAction();await this.loadSystemStatus()}catch(e){this.systemError.set(e instanceof Error?e.message:'System action failed.')}finally{this.systemLoading.set(false)}}
 }
