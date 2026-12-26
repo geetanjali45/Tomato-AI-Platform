@@ -2,6 +2,7 @@ import { Routes } from '@angular/router';
 import { OverviewComponent } from './pages/overview/overview.component';
 import { FeaturePageComponent } from './pages/feature-page/feature-page.component';
 import { TracesComponent } from './pages/traces/traces.component';
+import { TracesComponent } from './pages/traces/traces.component';
 export const routes: Routes = [
 {path:'',component:OverviewComponent,data:{title:'Overview'}},
 {path:'traces',component:TracesComponent,data:{title:'Trace explorer'}},

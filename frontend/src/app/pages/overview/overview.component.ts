@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { DecimalPipe, PercentPipe } from '@angular/common';
 import { finalize } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { DashboardApiService, DashboardMetrics, ProviderHealth } from '../../core/dashboard-api.service';
+import { TimeRangeService } from '../../core/services/time-range.service';
 
 type RangePreset = '1h' | '24h' | '7d' | '30d';
 @Component({
@@ -15,23 +16,20 @@ type RangePreset = '1h' | '24h' | '7d' | '30d';
 })
 export class OverviewComponent {
  private readonly api = inject(DashboardApiService);
+ private readonly timeRange = inject(TimeRangeService);
  readonly loading = signal(false); readonly error = signal('');
  readonly metrics = signal<DashboardMetrics | null>(null);
  readonly providers = signal<ProviderHealth[]>([]); readonly providerError = signal('');
- readonly selectedRange = signal<RangePreset>('24h');
- readonly rangeLabel = signal('Last 24 hours');
- constructor() { this.refresh(); }
+ readonly selectedRange = computed<RangePreset>(() => (this.timeRange.range().preset || '24h') as RangePreset);
+ readonly rangeLabel = computed(() => this.timeRange.range().label);
+ constructor() { effect(() => { this.timeRange.range(); this.refresh(); }); }
  setRange(range: RangePreset): void {
-  this.selectedRange.set(range);
-  this.rangeLabel.set(({ '1h':'Last hour', '24h':'Last 24 hours', '7d':'Last 7 days', '30d':'Last 30 days' })[range]);
-  this.refresh();
+  this.timeRange.setPreset(range);
  }
  refresh(): void {
-  const end = new Date(), durations: Record<RangePreset, number> = {
-   '1h':3600000, '24h':86400000, '7d':604800000, '30d':2592000000
-  };
+  const range = this.timeRange.range();
   this.loading.set(true); this.error.set('');
-  this.api.metrics(new Date(end.getTime()-durations[this.selectedRange()]), end)
+  this.api.metrics(range.start, range.end)
    .pipe(finalize(() => this.loading.set(false)))
    .subscribe({ next: value => this.metrics.set(value), error: e => this.error.set(e?.error?.detail || e?.message || 'Metrics could not be loaded.') });
  }

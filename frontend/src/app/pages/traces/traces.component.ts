@@ -1,25 +1,261 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { Component, ElementRef, ViewChild, computed, effect, inject, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { MatButtonModule } from '@angular/material/button';
 import { ApiService } from '../../core/services/api.service';
-interface TraceRecord {id:string|number;created_at:string;team_id:number;route?:string;provider?:string;input_tokens?:number;output_tokens?:number;cost_inr?:number;latency_ms?:number;cache_hit?:boolean;fallback?:boolean;ab_arm?:string;error?:string;}
-@Component({selector:'tomato-traces',standalone:true,imports:[DatePipe,DecimalPipe],template:`
-<section class="traces-page">
-<header class="page-heading"><div><h1>Trace explorer</h1><p>Operational request metadata only. Request and response payloads are not stored.</p></div><button type="button" (click)="load()" [disabled]="loading()">Refresh traces</button></header>
-<div class="toolbar"><label>Search traces<input type="search" placeholder="Trace ID, team, route, provider or error" [value]="query()" (input)="query.set($any($event.target).value);page.set(1)"></label><label>Rows per page<select [value]="pageSize()" (change)="pageSize.set(+$any($event.target).value);page.set(1)"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label></div>
-@if(error()){<p class="error" role="alert">{{error()}}</p>} @if(loading()){<p role="status">Loading trace metadata…</p>}
-<div class="table-wrap"><table><thead><tr><th>Team / time</th><th>Route</th><th>Provider</th><th>Tokens</th><th>Cost (INR)</th><th>Latency</th><th>Result</th></tr></thead><tbody>
-@for(t of visible();track t.id){<tr tabindex="0" [class.active]="selected()?.id===t.id" (click)="selected.set(t)" (keydown.enter)="selected.set(t)" (keydown.space)="selected.set(t);$event.preventDefault()"><td>#{{t.team_id}}<small>{{t.created_at|date:'short'}}</small></td><td>{{t.route||'—'}}</td><td>{{t.provider||(t.error?'Not selected':'Not recorded')}}</td><td>{{t.input_tokens||0|number}} / {{t.output_tokens||0|number}}</td><td>{{t.cost_inr==null?'—':(t.cost_inr|number:'1.2-6')}}</td><td>{{latency(t.latency_ms)}}</td><td><span [class.failed]="!!t.error">{{t.error?'Failed':'Succeeded'}}</span></td></tr>}
-@empty{@if(!loading()){<tr><td colspan="7" class="empty">{{records().length?'No traces match this search.':'No traces in the available window.'}}</td></tr>}}
-</tbody></table></div>
-<footer class="pagination"><span>Showing {{filtered().length?((page()-1)*pageSize()+1):0}}–{{page()*pageSize()<filtered().length?page()*pageSize():filtered().length}} of {{filtered().length}} · API returns at most 500 recent traces</span><div><button type="button" (click)="page.set(page()-1)" [disabled]="page()===1">Previous</button><button type="button" (click)="page.set(page()+1)" [disabled]="page()*pageSize()>=filtered().length">Next</button></div></footer>
-@if(selected();as t){<aside class="detail" aria-label="Trace details"><header><div><h2>Request details</h2><p>Trace {{t.id}}</p></div><button type="button" (click)="selected.set(null)">Close</button></header><dl>@for(field of details(t);track field[0]){<div><dt>{{field[0]}}</dt><dd>{{field[1]}}</dd></div>}</dl>@if(t.error){<details><summary>Raw diagnostic</summary><pre>{{t.error}}</pre></details>}<p class="privacy">Privacy: request and response payloads are not stored. This view contains operational metadata only.</p></aside>}
-</section>`,styles:[`.traces-page{display:grid;gap:16px}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}.page-heading h1,.detail h2{margin:0;text-align:left}.page-heading p,.detail header p{color:var(--text-secondary);margin:6px 0;text-align:left}.toolbar{display:flex;gap:14px;align-items:end;flex-wrap:wrap}.toolbar label{display:grid;gap:6px;color:var(--text-secondary);font-size:12px}.toolbar input{min-width:min(440px,80vw)}input,select{padding:10px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);color:var(--text-primary)}.table-wrap{overflow:auto;border:1px solid var(--border-subtle);border-radius:12px}table{width:100%;border-collapse:collapse;min-width:760px}th,td{text-align:left;padding:12px;border-bottom:1px solid var(--border-subtle);font-size:13px}th{color:var(--text-secondary);font-weight:600}tbody tr{cursor:pointer}tbody tr:hover,tbody tr.active{background:var(--accent-soft)}td small{display:block;color:var(--text-secondary);margin-top:3px}.failed,.error{color:var(--md-sys-color-error)}.empty{color:var(--text-secondary);text-align:center;padding:28px}.pagination{display:flex;justify-content:space-between;gap:12px;align-items:center;color:var(--text-secondary);font-size:12px}.pagination div{display:flex;gap:8px}.detail{border:1px solid var(--border-subtle);border-radius:12px;background:var(--bg-surface);padding:18px}.detail header{display:flex;justify-content:space-between;align-items:start}.detail dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.detail dl div{padding:10px;background:var(--bg-elevated);border-radius:8px}.detail dt{font-size:11px;color:var(--text-secondary)}.detail dd{margin:4px 0 0;overflow-wrap:anywhere}.privacy{color:var(--text-secondary);font-size:12px}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:600px){.page-heading,.pagination{align-items:flex-start;flex-direction:column}}` ]})
-export class TracesComponent{
-private readonly api=inject(ApiService);readonly records=signal<TraceRecord[]>([]);readonly loading=signal(false);readonly error=signal('');readonly query=signal('');readonly page=signal(1);readonly pageSize=signal(25);readonly selected=signal<TraceRecord|null>(null);
-readonly filtered=computed(()=>{const q=this.query().trim().toLowerCase();return this.records().filter(t=>!q||[t.id,t.team_id,t.route,t.provider,t.error].some(v=>String(v??'').toLowerCase().includes(q)))});
-readonly visible=computed(()=>this.filtered().slice((this.page()-1)*this.pageSize(),this.page()*this.pageSize()));
-constructor(){this.load()}
-async load(){this.loading.set(true);this.error.set('');try{const d=await this.api.get<TraceRecord[]>('/api/traces?limit=500');this.records.set(Array.isArray(d)?d:[]);this.page.set(1);this.selected.set(null)}catch(e){this.error.set(e instanceof Error?e.message:'Unable to load traces.')}finally{this.loading.set(false)}}
-latency(v?:number){return v==null?'—':v<1000?v.toFixed(0)+' ms':(v/1000).toFixed(2)+' s'}
-details(t:TraceRecord):[string,string][]{return [['Trace ID',String(t.id)],['Time',new Date(t.created_at).toLocaleString()],['Team','#'+t.team_id],['Route',t.route||'—'],['Provider path',t.provider||(t.error?'Not selected before provider routing':'Not recorded')],['Input tokens',String(t.input_tokens??0)],['Output tokens',String(t.output_tokens??0)],['Cost INR',t.cost_inr==null?'—':String(t.cost_inr)],['Total latency',this.latency(t.latency_ms)],['Cache',t.cache_hit?'Hit':'Miss'],['Fallback',t.fallback?'Yes':'No'],['A/B arm',t.ab_arm||'—'],['Result',t.error?'Failed':'Succeeded']]}
+import { AuthService } from '../../core/services/auth.service';
+import { TimeRangeService } from '../../core/services/time-range.service';
+
+interface Trace {
+  id: string | number;
+  team_id: number;
+  created_at: string;
+  route?: string | null;
+  provider?: string | null;
+  input_tokens?: number;
+  output_tokens?: number;
+  cost_inr?: number;
+  latency_ms?: number;
+  error?: string | null;
+  cache_hit?: boolean;
+  fallback?: boolean;
+  ab_arm?: string | null;
+  route_log?: unknown;
+}
+interface TraceAttempt { provider: string; reason: string; summary: string; description: string; }
+interface TraceOutcome { label: string; description: string; attempts: TraceAttempt[]; }
+type SortField = 'created_at' | 'route' | 'provider' | 'cost_inr' | 'latency_ms';
+type SortDirection = 'asc' | 'desc';
+
+@Component({
+  selector: 'app-traces',
+  standalone: true,
+  imports: [CommonModule, MatButtonModule],
+  templateUrl: './traces.component.html',
+})
+export class TracesComponent {
+  @ViewChild('traceDrawer') traceDrawer?: ElementRef<HTMLDialogElement>;
+
+  private readonly api = inject(ApiService);
+  private readonly auth = inject(AuthService);
+  readonly timeRange = inject(TimeRangeService);
+
+  readonly loading = signal(false);
+  readonly error = signal('');
+  readonly allTraces = signal<Trace[]>([]);
+  readonly search = signal('');
+  readonly pageSize = signal(25);
+  readonly page = signal(1);
+  readonly sortField = signal<SortField>('created_at');
+  readonly sortDirection = signal<SortDirection>('desc');
+  readonly activeTraceId = signal<string | number | null>(null);
+  private requestSequence = 0;
+
+  readonly filteredTraces = computed(() => {
+    const query = this.search().trim().toLowerCase();
+    const rows = this.allTraces().filter(trace =>
+      (String(trace.id) + ' ' + trace.team_id + ' ' + (trace.route || '') + ' ' + (trace.provider || '') + ' ' + (trace.error || '')).toLowerCase().includes(query),
+    );
+    const field = this.sortField();
+    const direction = this.sortDirection() === 'asc' ? 1 : -1;
+    rows.sort((left, right) => {
+      const a = left[field];
+      const b = right[field];
+      const comparison = typeof a === 'number' && typeof b === 'number'
+        ? a - b
+        : String(a ?? '').localeCompare(String(b ?? ''));
+      return comparison * direction;
+    });
+    return rows;
+  });
+
+  readonly pageCount = computed(() => Math.max(1, Math.ceil(this.filteredTraces().length / this.pageSize())));
+  readonly pageRows = computed(() => {
+    const page = Math.min(this.page(), this.pageCount());
+    const start = (page - 1) * this.pageSize();
+    return this.filteredTraces().slice(start, start + this.pageSize());
+  });
+  readonly pageSummary = computed(() => {
+    const total = this.filteredTraces().length;
+    if (!total) return '0 traces';
+    const start = (Math.min(this.page(), this.pageCount()) - 1) * this.pageSize() + 1;
+    const end = Math.min(total, start + this.pageSize() - 1);
+    return 'Showing ' + start.toLocaleString() + '–' + end.toLocaleString() + ' of ' +
+      (this.allTraces().length >= 500 ? '500+' : total.toLocaleString());
+  });
+  readonly selectedTrace = computed(() => {
+    const id = this.activeTraceId();
+    return id === null ? null : this.allTraces().find(trace => String(trace.id) === String(id)) || null;
+  });
+  readonly selectedOutcome = computed(() => {
+    const trace = this.selectedTrace();
+    return trace ? this.traceOutcome(trace) : null;
+  });
+  readonly detailFields = computed(() => {
+    const trace = this.selectedTrace();
+    if (!trace) return [];
+    return [
+      { label: 'Trace ID', value: String(trace.id) },
+      { label: 'Time', value: new Date(trace.created_at).toLocaleString() },
+      { label: 'Team', value: '#' + Number(trace.team_id) },
+      { label: 'Route', value: trace.route || '—' },
+      { label: 'Provider path', value: trace.provider || (trace.error ? 'Not selected before provider routing' : 'Not recorded') },
+      { label: 'Input tokens', value: Number(trace.input_tokens || 0).toLocaleString() },
+      { label: 'Output tokens', value: Number(trace.output_tokens || 0).toLocaleString() },
+      { label: 'Cost', value: this.formatTraceCost(trace.provider, trace.cost_inr) },
+      { label: 'Total latency', value: this.formatLatency(trace.latency_ms) },
+      { label: 'Cache', value: trace.cache_hit ? 'Hit' : 'Miss' },
+      { label: 'Fallback', value: trace.fallback ? 'Yes' : 'No' },
+      { label: 'A/B arm', value: trace.ab_arm || '—' },
+      { label: 'Result', value: this.traceOutcome(trace).label },
+    ];
+  });
+
+  constructor() {
+    effect(() => {
+      if (this.auth.canRead()) {
+        this.timeRange.range();
+        void this.loadTraces();
+      }
+    });
+  }
+
+  async loadTraces(): Promise<void> {
+    if (!this.auth.canRead()) return;
+    const sequence = ++this.requestSequence;
+    this.loading.set(true);
+    this.error.set('');
+    try {
+      const response = await this.api.get<Trace[] | { traces?: Trace[] }>(this.timeRange.urlFor('/api/traces?limit=500'));
+      if (sequence !== this.requestSequence) return;
+      const traces = Array.isArray(response) ? response : (Array.isArray(response.traces) ? response.traces : []);
+      this.allTraces.set(traces);
+      this.page.set(1);
+      if (this.activeTraceId() !== null && !traces.some(trace => String(trace.id) === String(this.activeTraceId()))) {
+        this.activeTraceId.set(null);
+        this.traceDrawer?.nativeElement.close();
+      }
+    } catch (error) {
+      if (sequence === this.requestSequence) this.error.set(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (sequence === this.requestSequence) this.loading.set(false);
+    }
+  }
+
+  setSearch(value: string): void { this.search.set(value); this.page.set(1); }
+  setPageSize(value: string): void {
+    const size = Number(value);
+    if ([10, 25, 50, 100].includes(size)) { this.pageSize.set(size); this.page.set(1); }
+  }
+  goToPage(value: number): void { this.page.set(Math.max(1, Math.min(this.pageCount(), value))); }
+
+  sortBy(field: SortField): void {
+    if (this.sortField() === field) this.sortDirection.update(direction => direction === 'asc' ? 'desc' : 'asc');
+    else { this.sortField.set(field); this.sortDirection.set(field === 'created_at' ? 'desc' : 'asc'); }
+    this.page.set(1);
+  }
+
+  isActive(trace: Trace): boolean { return String(trace.id) === String(this.activeTraceId()); }
+  sortIndicator(field: SortField): string {
+    return this.sortField() === field ? (this.sortDirection() === 'asc' ? '↑' : '↓') : '↕';
+  }
+
+  openTraceDetails(trace: Trace): void {
+    this.activeTraceId.set(trace.id);
+    this.traceDrawer?.nativeElement.showModal();
+  }
+  closeTraceDetails(): void {
+    this.traceDrawer?.nativeElement.close();
+    this.activeTraceId.set(null);
+  }
+  onRowKeydown(event: KeyboardEvent, trace: Trace): void {
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.openTraceDetails(trace); }
+  }
+
+  traceTime(trace: Trace): string {
+    return new Date(trace.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  traceTimestamp(trace: Trace): string { return new Date(trace.created_at).toLocaleString(); }
+  formatNumber(value: unknown): string {
+    const number = Number(value);
+    return Number.isFinite(number) ? number.toLocaleString() : '0';
+  }
+  formatLatency(value: unknown): string {
+    if (value === null || value === undefined || value === '') return '—';
+    const latency = Number(value);
+    if (!Number.isFinite(latency)) return '—';
+    return latency >= 1000 ? (latency / 1000).toFixed(2) + ' s' : Math.round(latency) + ' ms';
+  }
+  formatTraceCost(provider: string | null | undefined, value: unknown): string {
+    const formatted = this.formatInr(value);
+    const amount = Number(value);
+    return !Number.isFinite(amount) || amount === 0 || provider === 'openrouter' ? formatted : '≈' + formatted;
+  }
+  providerPath(trace: Trace): string {
+    return trace.provider ? trace.provider.split(',').join(' → ') : trace.error ? 'No provider call was made for this trace.' : 'Provider: not recorded';
+  }
+
+  traceOutcome(trace: Trace): TraceOutcome {
+    if (!trace.error) {
+      const skipped = trace.fallback ? this.parseRouteAttempts(trace.route_log) : [];
+      return {
+        label: trace.cache_hit ? 'Cached' : trace.fallback ? 'Fallback OK' : 'Success',
+        description: trace.cache_hit ? 'A team-scoped cached response was returned.' :
+          trace.fallback ? (skipped.length ? 'Earlier providers were skipped; ' + (trace.provider || 'a fallback provider') + ' completed the request.' : 'The selected provider failed; a fallback provider completed the request.') :
+          'The request completed successfully.',
+        attempts: skipped,
+      };
+    }
+
+    const error = String(trace.error);
+    const attempts = this.parseRouteAttempts(error);
+    if (attempts.length && attempts.length === error.split(/\s*;\s*/).length) {
+      return {
+        label: 'Providers failed',
+        description: 'Every provider attempted for this request failed or was unavailable. The attempt breakdown below shows why each route was skipped or rejected.',
+        attempts,
+      };
+    }
+
+    const known: Record<string, [string, string]> = {
+      blocked_topic: ['Policy blocked', 'The team’s blocked-topic policy rejected this request before provider routing.'],
+      rate_limit_exceeded: ['Request rate limited', 'The API key exceeded its per-minute request limit. No provider request was made.'],
+      budget_exceeded: ['Budget exceeded', 'The team’s token or INR budget could not reserve capacity for this request. No provider request was made.'],
+      token_budget_exceeded: ['Token budget exceeded', 'The team’s token budget was exhausted before provider routing.'],
+      provider_unavailable: ['No provider available', 'No configured provider was available to handle this request.'],
+      schema_validation_failed: ['Schema validation failed', 'The model response did not satisfy the requested JSON Schema after the single repair attempt.'],
+      stream_interrupted: ['Stream interrupted', 'The provider stream ended before the gateway could complete the response.'],
+      invalid_provider_response: ['Invalid provider response', 'The provider response could not be parsed as a valid chat completion.'],
+    };
+    const fallback = known[error] || [error.replace(/_/g, ' ').replace(/^\w/, value => value.toUpperCase()), 'The request failed with diagnostic code "' + error + '".'];
+    return { label: fallback[0], description: fallback[1], attempts: [] };
+  }
+
+  private parseRouteAttempts(summary: unknown): TraceAttempt[] {
+    return String(summary || '').split(/\s*;\s*/).map(part => {
+      const match = part.match(/^([^:;]+):\s*(.+)$/);
+      if (!match) return null;
+      const reason = match[2];
+      let label = reason;
+      let description = 'The provider did not complete this request.';
+      if (/circuit open/i.test(reason)) { label = 'Circuit breaker open'; description = 'The provider was skipped while its circuit breaker is open after repeated failures.'; }
+      else if (/HTTP 429/i.test(reason)) { label = 'Rate limited · HTTP 429'; description = 'The provider rejected the request because its rate limit was reached.'; }
+      else if (/HTTP 5\d\d/i.test(reason)) { label = 'Provider error · ' + reason; description = 'The provider returned a server error; the gateway continued through its configured route.'; }
+      else if (/HTTP \d+/i.test(reason)) { label = 'Provider rejected · ' + reason; description = 'The provider rejected the request and no successful response was received.'; }
+      else if (/timeout/i.test(reason)) { label = 'Provider timed out'; description = 'The provider did not respond before the gateway timeout.'; }
+      else if (/networkerror|remoteprotocolerror/i.test(reason)) { label = 'Connection failed'; description = 'The gateway could not complete its connection to this provider.'; }
+      else if (/chaos injection/i.test(reason)) { label = 'Request-scoped failure injection'; description = 'The provider was intentionally failed by the request chaos-test header.'; }
+      else if (/unavailable/i.test(reason)) { label = 'Provider unavailable'; description = 'The provider could not accept this request.'; }
+      return { provider: match[1].trim(), reason, summary: label, description };
+    }).filter((item): item is TraceAttempt => item !== null);
+  }
+
+  private formatInr(value: unknown): string {
+    const amount = Number(value);
+    if (!Number.isFinite(amount)) return '—';
+    if (amount === 0) return '₹0.00';
+    if (Math.abs(amount) < 0.0000005) return '<₹0.000001';
+    if (Math.abs(amount) < 0.01) return '₹' + amount.toFixed(6);
+    if (Math.abs(amount) < 1) return '₹' + amount.toFixed(4);
+    return '₹' + amount.toFixed(2);
+  }
 }

@@ -1,0 +1,87 @@
+<section id="traces-section" class="spa-view traces-view" aria-label="Trace explorer">
+  <div class="page-toolbar">
+    <button mat-button class="secondary" type="button" [disabled]="loading()" (click)="loadTraces()">{{ loading() ? 'Refreshing…' : 'Refresh traces' }}</button>
+    <span class="table-note">{{ pageSummary() }} · up to 500 recent traces · {{ timeRange.range().label }}</span>
+  </div>
+  <div class="table-toolbar">
+    <label class="table-search">Search traces
+      <input type="search" placeholder="Provider, team, route or status" [value]="search()" (input)="setSearch($any($event.target).value)">
+    </label>
+    <label>Rows
+      <select [value]="pageSize()" (change)="setPageSize($any($event.target).value)">
+        <option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option>
+      </select>
+    </label>
+  </div>
+  @if (error()) { <p class="inline-status status-error" role="alert">{{ error() }}</p> }
+  <div class="table-wrap">
+    <table class="trace-table">
+      <thead><tr>
+        <th><button class="sort-button" type="button" (click)="sortBy('created_at')">Team / Time {{ sortIndicator('created_at') }}</button></th>
+        <th><button class="sort-button" type="button" (click)="sortBy('route')">Route {{ sortIndicator('route') }}</button></th>
+        <th><button class="sort-button" type="button" (click)="sortBy('provider')">Provider {{ sortIndicator('provider') }}</button></th>
+        <th>Tokens</th>
+        <th><button class="sort-button" type="button" (click)="sortBy('cost_inr')">Cost {{ sortIndicator('cost_inr') }}</button></th>
+        <th><button class="sort-button" type="button" (click)="sortBy('latency_ms')">Latency {{ sortIndicator('latency_ms') }}</button></th>
+        <th>Result</th><th aria-label="Open trace details"></th>
+      </tr></thead>
+      <tbody id="traceRows">
+        @for (trace of pageRows(); track trace.id) {
+          <tr class="trace-row" [class.is-active]="isActive(trace)" [attr.data-trace-id]="trace.id"
+            tabindex="0" [attr.aria-label]="'Open trace details for team ' + trace.team_id"
+            (click)="openTraceDetails(trace)" (keydown)="onRowKeydown($event, trace)">
+            <td><span class="trace-team-number">#{{ formatNumber(trace.team_id) }}</span><span class="trace-time" [title]="traceTimestamp(trace)">{{ traceTime(trace) }}</span></td>
+            <td>{{ trace.route || '—' }}</td>
+            <td [title]="trace.provider ? 'Selected provider' : trace.error ? 'Request stopped before a provider was selected' : 'Provider not recorded'">{{ trace.provider || (trace.error ? 'Not selected' : 'Not recorded') }}</td>
+            <td [title]="formatNumber(trace.input_tokens) + ' input / ' + formatNumber(trace.output_tokens) + ' output'">{{ formatNumber(trace.input_tokens) }} / {{ formatNumber(trace.output_tokens) }}</td>
+            <td>{{ formatTraceCost(trace.provider, trace.cost_inr) }}</td>
+            <td>{{ formatLatency(trace.latency_ms) }}</td>
+            <td><span class="trace-result-badge" [class.failed]="!!trace.error" [class.succeeded]="!trace.error" [title]="traceOutcome(trace).description">{{ traceOutcome(trace).label }}</span></td>
+            <td class="trace-chevron-cell"><span class="trace-chevron" aria-hidden="true">›</span></td>
+          </tr>
+        } @empty {
+          <tr><td colspan="8" class="muted">{{ loading() ? 'Loading traces…' : allTraces().length ? 'No traces match these filters.' : 'No traces in this time range.' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <div id="tracePagination" class="table-pagination">
+    <span>{{ pageSummary() }}</span>
+    <div class="button-row">
+      <button mat-button class="secondary" type="button" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Previous</button>
+      <span class="page-count">Page {{ page() }} of {{ pageCount() }}</span>
+      <button mat-button class="secondary" type="button" [disabled]="page() >= pageCount()" (click)="goToPage(page() + 1)">Next</button>
+    </div>
+  </div>
+</section>
+
+<dialog #traceDrawer class="trace-drawer" aria-labelledby="traceDrawerTitle">
+  @if (selectedTrace(); as trace) {
+    <div class="drawer-header">
+      <div><span class="section-kicker">OBSERVABILITY / TRACE</span><h2 id="traceDrawerTitle">Request details</h2></div>
+      <button mat-button class="secondary" type="button" (click)="closeTraceDetails()">Close</button>
+    </div>
+    <dl class="trace-details">
+      @for (field of detailFields(); track field.label) {
+        <div class="trace-detail"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div>
+      }
+    </dl>
+    @if (selectedOutcome(); as outcome) {
+      <div class="trace-attempts">
+        <h3>{{ trace.error ? 'Failure details' : 'Request outcome' }}</h3>
+        <p>{{ outcome.description }}</p>
+        @if (outcome.attempts.length) {
+          <ol class="trace-attempt-list">
+            @for (attempt of outcome.attempts; track $index) {
+              <li><strong>{{ attempt.provider }}</strong><span>{{ attempt.summary }}</span><p>{{ attempt.description }}</p></li>
+            }
+          </ol>
+        } @else { <p>{{ providerPath(trace) }}</p> }
+        @if (trace.error) {
+          <details class="trace-raw-error"><summary>Raw diagnostic</summary><pre>{{ trace.error }}</pre></details>
+        }
+      </div>
+    }
+    <p class="privacy-badge">Privacy: request and response payloads are not stored. This view contains operational metadata only.</p>
+  }
+</dialog>
