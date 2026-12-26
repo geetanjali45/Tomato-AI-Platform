@@ -170,7 +170,7 @@ export class TracesComponent {
     const id=String(trace.id);
     this.activeTraceId.set(id);
     if(this.route.snapshot.queryParamMap.get('trace')!==id)void this.router.navigate([], {relativeTo:this.route,queryParams:{trace:id},queryParamsHandling:'merge',replaceUrl:true});
-    this.traceDrawer?.nativeElement.showModal();
+    if(this.traceDrawer&&!this.traceDrawer.nativeElement.open)this.traceDrawer.nativeElement.showModal();
   }
   closeTraceDetails(): void {
     this.traceDrawer?.nativeElement.close();
