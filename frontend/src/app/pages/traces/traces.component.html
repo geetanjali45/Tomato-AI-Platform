@@ -50,7 +50,7 @@
     <span>{{ pageSummary() }}</span>
     <div class="button-row">
       <button mat-button class="secondary" type="button" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Previous</button>
-      <span class="page-count">Page {{ page() }} of {{ pageCount() }}</span>
+      <span class="page-count">Page {{ page() }} of {{ pageCountLabel() }}</span>
       <button mat-button class="secondary" type="button" [disabled]="page() >= pageCount()" (click)="goToPage(page() + 1)">Next</button>
     </div>
   </div>

@@ -72,6 +72,7 @@ export class TracesComponent {
   });
 
   readonly pageCount = computed(() => Math.max(1, Math.ceil(this.filteredTraces().length / this.pageSize())));
+  pageCountLabel(): string { return this.allTraces().length >= 500 && this.filteredTraces().length >= 500 ? '…' : String(this.pageCount()); }
   readonly pageRows = computed(() => {
     const page = Math.min(this.page(), this.pageCount());
     const start = (page - 1) * this.pageSize();
