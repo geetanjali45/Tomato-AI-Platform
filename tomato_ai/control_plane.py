@@ -523,12 +523,15 @@ def list_audit_events(
     offset: int = 0,
     q: str = "",
     action: str = "",
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
     _: bool = Depends(require_public_read),
 ):
+    start, end = _validated_time_range(start_time, end_time)
     limit = max(1, min(limit, 100))
     offset = max(0, offset)
-    clauses = []
-    params = []
+    clauses = ["created_at >= ?", "created_at < ?"]
+    params = [start.isoformat(), end.isoformat()]
     if action:
         clauses.append("action LIKE ?")
         params.append(action[:80] + "%")
@@ -595,9 +598,14 @@ def _diagnostic_error_breakdown(rows: List[Any]) -> Dict[str, int]:
 
 
 @router.get("/api/diagnostics/export")
-def export_diagnostics(_: bool = Depends(require_public_read)):
+def export_diagnostics(
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    _: bool = Depends(require_public_read),
+):
     now = datetime.now(timezone.utc)
-    start = (now - timedelta(hours=24)).isoformat()
+    start, end = _validated_time_range(start_time, end_time)
+    start_value, end_value = start.isoformat(), end.isoformat()
     with db() as c:
         metrics_row = c.execute(
             """SELECT COUNT(*) AS requests,
@@ -605,20 +613,22 @@ def export_diagnostics(_: bool = Depends(require_public_read)):
                       AVG(latency_ms) AS avg_latency_ms,
                       SUM(cost_inr) AS spend_inr,
                       SUM(CASE WHEN fallback=1 THEN 1 ELSE 0 END) AS fallbacks
-               FROM traces WHERE created_at>=?""",
-            (start,),
+               FROM traces WHERE created_at>=? AND created_at<?""",
+            (start_value, end_value),
         ).fetchone()
         recent_errors = c.execute(
             """SELECT provider,latency_ms,error FROM traces
-               WHERE error IS NOT NULL AND error<>'' AND created_at>=?
+               WHERE error IS NOT NULL AND error<>'' AND created_at>=? AND created_at<?
                ORDER BY created_at DESC LIMIT 20""",
-            (start,),
+            (start_value, end_value),
         ).fetchall()
     requests = int(metrics_row["requests"] or 0)
     errors = int(metrics_row["errors"] or 0)
     return {
         "generated_date": now.date().isoformat(),
-        "window": "24h",
+        "window": "selected_range",
+        "window_start": start_value,
+        "window_end": end_value,
         "service": {
             "name": "Tomato AI Gateway",
             "gateway": gateway_status(),
