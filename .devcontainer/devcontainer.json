@@ -1,0 +1,22 @@
+{
+  "name": "Tomato AI Angular UI Migration",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    }
+  },
+  "postCreateCommand": "python -m pip install -r requirements.txt",
+  "forwardPorts": [
+    8000,
+    4200
+  ],
+  "portsAttributes": {
+    "4200": {
+      "label": "Angular UI"
+    },
+    "8000": {
+      "label": "Tomato AI API"
+    }
+  }
+}
