@@ -280,3 +280,49 @@ The HTML contains inline handlers for navigation, team provision/manager dialogs
 - `mouseenter`: contextual hover information.
 
 The exact old/new state transitions must be recorded before replacing these handlers with Angular bindings, router navigation, forms, or dialog components.
+
+
+## Angular implementation inventory (feature branch)
+
+The Angular frontend now lives in `frontend/`; the original Python/FastAPI backend and legacy dashboard files remain unchanged. All eight routes are lazy-loaded from `frontend/src/app/app.routes.ts` and use dedicated page components:
+
+| Route | Angular page | Implemented behavior |
+|---|---|---|
+| `/` | `pages/overview` | KPI metrics, shared time presets/custom range, request/spend/team charts, provider health, admin emergency controls with typed confirmations |
+| `/traces` | `pages/traces` | Shared time range, search/sort/page size/pagination, keyboard row selection, trace detail drawer and metadata |
+| `/prompts` | `pages/prompts` | Four-stage prompt workflow, version creation/history/comparison/promotion, datasets, provider preflight, evaluation polling/cancellation/results, unsaved-change guard |
+| `/sandbox` | `pages/sandbox` | Session-scoped team keys, order status/import, model selection, SSE chat, tool and trace inspector, team-switch conversation isolation |
+| `/teams` | `pages/teams` | Search/sort/pagination, creation/settings, A/B policy and metrics, cache/blocked topics, team access verification, API key reveal/copy/revoke, unsaved-change guard |
+| `/providers` | `pages/providers` | Model catalogue, provider health probes, structured shadow-comparison report |
+| `/mcp` | `pages/mcp` | Multi-turn analytics assistant, supported tool routing, structured result tables, JSON-RPC inspector |
+| `/audit` | `pages/audit` | Search/action filters, paginated event list and structured event details |
+
+Shared services:
+- `core/services/api.service.ts`: authenticated same-origin API calls, admin-token precedence, team-scoped bearer keys, and SSE request streaming.
+- `core/services/auth.service.ts`: admin session and public-access state.
+- `core/services/team-credential-store.service.ts`: in-memory per-team keys; no browser persistence.
+- `core/services/time-range.service.ts`: shared UTC time-range state and query serialization.
+- `core/services/theme.service.ts`: theme and density state.
+- `core/services/toast.service.ts`: application notifications.
+- `core/dashboard-api.service.ts`: overview metrics, provider health and system status.
+
+## Latest automated verification evidence
+
+At feature-branch commit `59fc5ab414331bc80ba4e8c53c82c6a49002fd462c2028e5a31c9fbc947616b2`, GitHub Actions completed:
+- `npm ci`
+- Angular production build
+- Vitest: 6 test files passed, 21 tests passed.
+- Page smoke coverage for all eight Angular workspaces.
+- Route registration/lazy-loading, shared time-range serialization, team credential isolation, and admin/team API authorization tests.
+
+This verifies compilation and smoke-level rendering, not full behavior parity. No browser-based visual comparison or full API-backed end-to-end session has been recorded yet.
+
+## Remaining parity work
+
+- Finish the detailed per-control/event/API/auth mapping above and attach implementation references for every old control.
+- Verify every mutation and read path against the actual backend response shape, permission boundary, validation and failure states.
+- Verify prompt evaluation progress, cancellation and result parity with real configured providers.
+- Verify the refund SSE protocol and team isolation against a running backend with real test-team credentials and real imported order fixtures.
+- Verify all destructive controls and team-key revocation/one-time reveal behavior end-to-end.
+- Perform browser-based visual comparisons at desktop and mobile breakpoints, keyboard/focus/accessibility review, and browser history/unsaved-change regression checks.
+- Keep the production entry point on the existing dashboard until the evidence ledger is complete and the owner approves cutover.
