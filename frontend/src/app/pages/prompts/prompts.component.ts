@@ -99,7 +99,7 @@ interface PreflightProvider { provider: string; model?: string; status: string; 
         <div class="eval-setup-grid">
           <div class="eval-field-block"><label for="evalVersionA">Baseline version<select id="evalVersionA" [value]="evalVersionA()" (change)="evalVersionA.set(+$any($event.target).value);evalCompleted.set(false)">@for(v of sortedVersions();track v.version){<option [value]="v.version">Version {{v.version}}{{v.active===1?' · Active':''}}</option>}</select></label><small>Usually the currently active version.</small></div>
           <div class="eval-field-block"><label for="evalVersionB">Candidate version<select id="evalVersionB" [value]="evalVersionB()" (change)="evalVersionB.set(+$any($event.target).value);evalCompleted.set(false)">@for(v of sortedVersions();track v.version){<option [value]="v.version">Version {{v.version}}{{v.active===1?' · Active':''}}</option>}</select></label><small>The version you want to test against the baseline.</small></div>
-          <div class="eval-field-block eval-provider-block"><div class="eval-field-label">Providers <span id="evalProviderCount">{{selectedProviders().length?selectedProviders().length+' selected':'Choose at least two'}}</span></div>
+          <div id="evalModels" class="eval-field-block eval-provider-block"><div class="eval-field-label">Providers <span id="evalProviderCount">{{selectedProviders().length?selectedProviders().length+' selected':'Choose at least two'}}</span></div>
             @if(providersLoading()){<p class="table-note">Loading configured providers…</p>}
             @if(providersError()){<p class="inline-status status-error" role="alert">{{providersError()}}</p>}
             <div id="evalProviderChoices" class="eval-provider-choices">
