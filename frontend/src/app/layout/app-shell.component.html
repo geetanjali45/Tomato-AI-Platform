@@ -44,7 +44,7 @@
 
   <div class="main-column">
     <mat-toolbar class="top">
-      <button id="mobileNavToggle" mat-icon-button class="nav-toggle" type="button" (click)="toggleSidebar()" aria-label="Open navigation" [attr.aria-expanded]="mobileNavOpen()" aria-controls="sidebar">
+      <button id="mobileNavToggle" mat-icon-button class="nav-toggle" type="button" (click)="toggleSidebar()" [attr.aria-label]="mobileNavOpen() ? 'Close navigation' : 'Open navigation'" [attr.aria-expanded]="mobileNavOpen()" aria-controls="sidebar">
         <mat-icon>menu</mat-icon>
       </button>
       <div class="top-title">
