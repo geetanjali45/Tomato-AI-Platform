@@ -79,7 +79,8 @@ function setTimeRange(start,end,label){
  document.querySelectorAll('[data-range-preset]').forEach(button=>{
   button.setAttribute('aria-pressed',String(button.dataset.rangePreset===rangePresetForDuration(start,end)))
  });
- refresh()
+ refresh();
+ if(['/','/providers'].includes(location.pathname))checkProviderHealth()
 }
 function rangePresetForDuration(start,end){
  const hours=(end-start)/3600000;
@@ -343,7 +344,7 @@ function renderProviders(data){
  configuredProviders=Array.isArray(data.providers)?data.providers:[];
  if(!$('evalModels').value.trim()||$('evalModels').value.trim()==='groq,openai')$('evalModels').value=configuredProviders.slice(0,2).join(',');
  evalProviderChoicesLoaded=true;renderEvalProviderOptions();
- $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<article class="provider-intel-card"><div class="provider-intel-heading"><strong>${escapeHtml(name)}</strong><span class="provider-state" data-provider-state="${escapeHtml(name)}">Not checked</span></div><p class="subline" data-provider-health="${escapeHtml(name)}">Run a health check to inspect availability.</p><div class="provider-intel-stats" data-provider-stats="${escapeHtml(name)}"><span>24h requests <strong>—</strong></span><span>Fallbacks <strong>—</strong></span><span>Errors <strong>—</strong></span><span>Avg latency <strong>—</strong></span></div></article>`).join(''):'<p class="empty-state">No provider secrets are configured.</p>';
+ $('providers').innerHTML=configuredProviders.length?configuredProviders.map(name=>`<article class="provider-intel-card"><div class="provider-intel-heading"><strong>${escapeHtml(name)}</strong><span class="provider-state" data-provider-state="${escapeHtml(name)}">Not checked</span></div><p class="subline" data-provider-health="${escapeHtml(name)}">Run a health check to inspect availability.</p><div class="provider-intel-stats" data-provider-stats="${escapeHtml(name)}"><span>${escapeHtml(selectedTimeRange.label)} requests <strong>—</strong></span><span>Fallbacks <strong>—</strong></span><span>Errors <strong>—</strong></span><span>Avg latency <strong>—</strong></span></div></article>`).join(''):'<p class="empty-state">No provider secrets are configured.</p>';
  ['createAbProvider','editAbProvider'].forEach(id=>{
   const select=$(id),selected=select.value;
   select.innerHTML='<option value="">Disabled</option>'+configuredProviders.map(name=>`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
@@ -445,16 +446,16 @@ async function confirmSystemAction(){
 function restoreProviderHealth(){
  try{
   const saved=JSON.parse(localStorage.getItem('tomato-provider-health')||'null');
-  if(!saved||!Array.isArray(saved.providers)||Date.now()-Number(saved.checked_at)>86400000)return;
+  if(!saved||!Array.isArray(saved.providers)||Date.now()-Number(saved.checked_at)>86400000||saved.window_start!==selectedTimeRange.start.toISOString()||saved.window_end!==selectedTimeRange.end.toISOString())return;
   saved.providers.forEach(provider=>{
    const status=document.querySelector(`[data-provider-health="${CSS.escape(provider.provider)}"]`);
    const state=document.querySelector(`[data-provider-state="${CSS.escape(provider.provider)}"]`);
    const stats=document.querySelector(`[data-provider-stats="${CSS.escape(provider.provider)}"]`);
    if(status){status.textContent=`${provider.detail} · ${provider.latency_ms} ms probe · circuit ${provider.circuit} · last checked ${new Date(saved.checked_at).toLocaleString()}`;status.className=`subline provider-health ${provider.status}`}
    if(state){state.textContent=provider.status;state.className=`provider-state ${provider.status}`}
-   if(stats){const a=provider.activity_24h||{};stats.innerHTML=`<span>24h requests <strong>${Number(a.requests||0).toLocaleString()}</strong></span><span>Fallbacks <strong>${Number(a.fallbacks||0).toLocaleString()}</strong></span><span>Errors <strong>${(Number(a.error_rate||0)*100).toFixed(1)}%</strong></span><span>Avg latency <strong>${a.avg_latency_ms==null?'—':formatLatency(a.avg_latency_ms)}</strong></span>`}
+   if(stats){const a=provider.activity||{};stats.innerHTML=`<span>${escapeHtml(selectedTimeRange.label)} requests <strong>${Number(a.requests||0).toLocaleString()}</strong></span><span>Fallbacks <strong>${Number(a.fallbacks||0).toLocaleString()}</strong></span><span>Errors <strong>${(Number(a.error_rate||0)*100).toFixed(1)}%</strong></span><span>Avg latency <strong>${a.avg_latency_ms==null?'—':formatLatency(a.avg_latency_ms)}</strong></span>`}
   });
-  $('overviewProviderHealth').innerHTML=saved.providers.map(p=>{const a=p.activity_24h||{};return `<div class="provider-overview-row"><span><strong>${escapeHtml(p.provider)}</strong><small>${Number(a.requests||0).toLocaleString()} requests · ${Number(a.fallbacks||0).toLocaleString()} fallbacks · ${a.avg_latency_ms==null?'—':formatLatency(a.avg_latency_ms)} avg</small></span><span class="provider-state ${p.status}">${escapeHtml(p.status)}</span></div>`}).join('')
+  $('overviewProviderHealth').innerHTML=saved.providers.map(p=>{const a=p.activity||{};return `<div class="provider-overview-row"><span><strong>${escapeHtml(p.provider)}</strong><small>${escapeHtml(selectedTimeRange.label)} · ${Number(a.requests||0).toLocaleString()} requests · ${Number(a.fallbacks||0).toLocaleString()} fallbacks · ${a.avg_latency_ms==null?'—':formatLatency(a.avg_latency_ms)} avg</small></span><span class="provider-state ${p.status}">${escapeHtml(p.status)}</span></div>`}).join('')
  }catch(error){}
 }
 async function checkProviderHealth(){
@@ -466,7 +467,7 @@ async function checkProviderHealth(){
   if(status){status.textContent='Checking provider API…';status.className='subline provider-health checking'}
  });
  try{
-  const result=await responseData(await api('/api/providers/health'));
+  const result=await responseData(await api(timeRangeUrl('/api/providers/health')));
   try{localStorage.setItem('tomato-provider-health',JSON.stringify({...result,checked_at:Date.now()}))}catch(error){}
   result.providers.forEach(provider=>{
    const status=document.querySelector(`[data-provider-health="${CSS.escape(provider.provider)}"]`);
@@ -475,12 +476,12 @@ async function checkProviderHealth(){
    if(status){status.textContent=`${provider.detail} · ${provider.latency_ms} ms probe · circuit ${provider.circuit}`;status.className=`subline provider-health ${provider.status}`}
    if(state){state.textContent=provider.status;state.className=`provider-state ${provider.status}`}
    if(stats){
-    const activity=provider.activity_24h||{};
-    stats.innerHTML=`<span>24h requests <strong>${Number(activity.requests||0).toLocaleString()}</strong></span><span>Fallbacks <strong>${Number(activity.fallbacks||0).toLocaleString()}</strong></span><span>Errors <strong>${(Number(activity.error_rate||0)*100).toFixed(1)}%</strong></span><span>Avg latency <strong>${activity.avg_latency_ms==null?'—':formatLatency(activity.avg_latency_ms)}</strong></span>`
+    const activity=provider.activity||{};
+    stats.innerHTML=`<span>${escapeHtml(selectedTimeRange.label)} requests <strong>${Number(activity.requests||0).toLocaleString()}</strong></span><span>Fallbacks <strong>${Number(activity.fallbacks||0).toLocaleString()}</strong></span><span>Errors <strong>${(Number(activity.error_rate||0)*100).toFixed(1)}%</strong></span><span>Avg latency <strong>${activity.avg_latency_ms==null?'—':formatLatency(activity.avg_latency_ms)}</strong></span>`
    }
   });
-  $('overviewProviderHealth').innerHTML=result.providers.length?result.providers.map(provider=>{const activity=provider.activity_24h||{};return `<div class="provider-overview-row"><span><strong>${escapeHtml(provider.provider)}</strong><small>${Number(activity.requests||0).toLocaleString()} requests · ${Number(activity.fallbacks||0).toLocaleString()} fallbacks · ${activity.avg_latency_ms==null?'—':formatLatency(activity.avg_latency_ms)} avg</small></span><span class="provider-state ${provider.status}">${escapeHtml(provider.status)}</span></div>`}).join(''):'<p class="empty-state">No configured providers.</p>';
-  showToast('Provider health and 24-hour routing activity refreshed.','ok')
+  $('overviewProviderHealth').innerHTML=result.providers.length?result.providers.map(provider=>{const activity=provider.activity||{};return `<div class="provider-overview-row"><span><strong>${escapeHtml(provider.provider)}</strong><small>${escapeHtml(selectedTimeRange.label)} · ${Number(activity.requests||0).toLocaleString()} requests · ${Number(activity.fallbacks||0).toLocaleString()} fallbacks · ${activity.avg_latency_ms==null?'—':formatLatency(activity.avg_latency_ms)} avg</small></span><span class="provider-state ${provider.status}">${escapeHtml(provider.status)}</span></div>`}).join(''):'<p class="empty-state">No configured providers.</p>';
+  showToast('Provider health and selected-range activity refreshed.','ok')
  }catch(error){
   configuredProviders.forEach(name=>{
    const status=document.querySelector(`[data-provider-health="${CSS.escape(name)}"]`);
