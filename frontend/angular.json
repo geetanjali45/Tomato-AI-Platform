@@ -55,7 +55,6 @@
               }
             ],
             "styles": [
-              "src/app/ngm-dev-blocks/styles/ngm-dev-blocks-styles.scss",
               "src/styles/tomato-dashboard.css",
               "src/styles.scss"
             ]
