@@ -1128,7 +1128,7 @@ async function loadPrompts(){
   const name=selector.value.trim();
   if(!name){promptVersions=[];loadedPromptName='';promptComparisonChosen=false;$('template').value='';setFormSnapshot('prompt');renderEvalVersionSelectors([],false);$('prompts').innerHTML='<p class="empty-state">Create a prompt to begin the registry.</p>';$('lastPromoted').textContent='No active prompt promotion recorded.';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';setPromptStep(1);return}
   const preserveVersionChoices=name===loadedPromptName;
-  if(!preserveVersionChoices){loadedPromptName=name;promptComparisonChosen=false}
+  if(!preserveVersionChoices){loadedPromptName=name;promptComparisonChosen=false;evalCompleted=false}
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name)));
   if(!data.length){promptVersions=[];if(!dirtyForms.has('prompt')){$('template').value='';setFormSnapshot('prompt')}renderEvalVersionSelectors([],false);$('lastPromoted').textContent='No active prompt promotion recorded.';$('prompts').innerHTML='<p class="empty-state">No versions yet. Write a template and save it to create the first version.</p>';$('promptComparison').innerHTML='<p class="table-note">Save at least two versions to compare prompt text.</p>';setPromptStep(1);return}
   promptVersions=data;
@@ -1188,9 +1188,9 @@ function addEvalCase(prompt='',expected=''){
  const expectedLabel=document.createElement('label');expectedLabel.textContent='Expected answer';
  const expectedInput=document.createElement('input');expectedInput.value=expected;expectedInput.placeholder='What should the model include?';expectedInput.setAttribute('aria-label','Expected answer');expectedInput.required=true;
  const removeButton=document.createElement('button');removeButton.type='button';removeButton.className='secondary remove-case';removeButton.textContent='Remove';removeButton.setAttribute('aria-label','Remove this test case');
- removeButton.addEventListener('click',()=>{row.remove();updateFormDirtyState('dataset');refreshPromptWorkflow()});
- [promptInput,expectedInput].forEach(field=>field.addEventListener('input',()=>{updateFormDirtyState('dataset');refreshPromptWorkflow()}));
- row.append(promptLabel,expectedLabel,removeButton);$('evalCaseRows').append(row);refreshPromptWorkflow()
+ removeButton.addEventListener('click',()=>{evalCompleted=false;row.remove();updateFormDirtyState('dataset');refreshPromptWorkflow()});
+ [promptInput,expectedInput].forEach(field=>field.addEventListener('input',()=>{evalCompleted=false;updateFormDirtyState('dataset');refreshPromptWorkflow()}));
+ row.append(promptLabel,expectedLabel,removeButton);$('evalCaseRows').append(row);evalCompleted=false;refreshPromptWorkflow()
 }
 function readEvalCases(){
  return Array.from($('evalCaseRows').querySelectorAll('.eval-case-row')).map(row=>({
@@ -1762,6 +1762,7 @@ function promptEvaluationReadiness(){
  const models=[...new Set(($('evalModels')?.value||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean))];
  const cases=readEvalCases();
  if(promptVersions.length<2)return {ready:false,reason:'Save at least two prompt versions before evaluating.'};
+ if(!promptComparisonReadiness())return {ready:false,reason:'Choose two distinct saved versions in the comparison stage first.'};
  if(!versions[0]||!versions[1]||versions[0]===versions[1])return {ready:false,reason:'Choose two different saved prompt versions.'};
  if(models.length<2)return {ready:false,reason:'Choose at least two configured providers.'};
  if(cases.length<1)return {ready:false,reason:'Add at least one complete test case.'};
@@ -1780,7 +1781,7 @@ function refreshPromptWorkflow(){
  if(!$('promptStepTab1'))return;
  const comparisonReady=promptComparisonReadiness();
  const evaluation=promptEvaluationReadiness();
- const completion=[false,promptVersions.length>=1,promptVersions.length>=2&&comparisonReady,evalCompleted];
+ const completion=[false,promptVersions.length>=1,promptVersions.length>=2,comparisonReady,evalCompleted];
  document.querySelectorAll('[data-prompt-step]').forEach(tab=>{
   const step=Number(tab.dataset.promptStep);
   tab.classList.toggle('is-complete',completion[step]);
@@ -1792,7 +1793,8 @@ function refreshPromptWorkflow(){
  if(step2)step2.textContent=promptVersions.length>=2?'Two or more versions are saved. You can continue to compare.':promptVersions.length===1?'Save one more version to unlock comparison.':'Save the first version to unlock version management.';
  if(step3)step3.textContent=comparisonReady?'Two distinct saved versions are selected and displayed.':'Save at least two versions, then choose two different versions to compare.';
  if(step4)step4.textContent=evaluation.ready?'Required evaluation inputs are complete.':'To run: choose two versions, select at least two providers, and complete every test case.';
- const controls=[['compareVersionA',!comparisonReady],['compareVersionB',!comparisonReady],['evalVersionA',!evaluation.ready],['evalVersionB',!evaluation.ready]];
+ const evalVersions=[$('evalVersionA')?.value||'',$('evalVersionB')?.value||''];
+ const controls=[['compareVersionA',!comparisonReady],['compareVersionB',!comparisonReady],['evalVersionA',!evalVersions[0]||!evalVersions[1]||evalVersions[0]===evalVersions[1]],['evalVersionB',!evalVersions[0]||!evalVersions[1]||evalVersions[0]===evalVersions[1]]];
  controls.forEach(([id,invalid])=>{const field=$(id);if(field){field.setAttribute('aria-invalid',String(invalid));field.classList.toggle('is-incomplete',invalid)}});
  const providerBlock=$('evalProviderChoices')?.closest('.eval-provider-block');
  if(providerBlock){providerBlock.classList.toggle('is-incomplete',($('evalModels')?.value||'').split(',').filter(value=>value.trim()).length<2)}
