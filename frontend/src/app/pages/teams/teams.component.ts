@@ -4,7 +4,7 @@ interface TeamKey{id:number;label:string;active:boolean;rpm:number;created_at:st
 @Component({selector:'app-teams',standalone:true,imports:[DecimalPipe,DatePipe],template:`
 <section id="teams-section" class="teams-page"><div class="page-toolbar"><button type="button" (click)="toggleCreate()">+ New team</button></div>
 @if(error()){<p class="error" role="alert">{{error()}}</p>}
-@if(showCreate()){<dialog id="teamProvisionDialog" #provisionDialog class="modal" aria-labelledby="provisionTitle" (cancel)="showCreate.set(false)"><div id="teamProvision" class="modal-card team-provision"><header class="section-heading"><div><span class="section-kicker">NEW TEAM</span><h2 id="teamProvisionTitle">Provision a team</h2><p>Set the team’s routing and usage guardrails.</p></div><button class="secondary" type="button" (click)="closeCreate()">Close</button></header><div class="form-grid">
+@if(showCreate()){<dialog id="teamProvisionDialog" #provisionDialog class="modal" aria-labelledby="teamProvisionTitle" (cancel)="showCreate.set(false)"><div id="teamProvision" class="modal-card team-provision"><header class="section-heading"><div><span class="section-kicker">NEW TEAM</span><h2 id="teamProvisionTitle">Provision a team</h2><p>Set the team’s routing and usage guardrails.</p></div><button class="secondary" type="button" (click)="closeCreate()">Close</button></header><div class="form-grid">
 <label>Team name<input id="teamName" [value]="draft().name" (input)="patchDraft('name',$any($event.target).value)" maxlength="100"></label>
 <label>Requests / minute<input id="rpm" type="number" min="1" [value]="draft().rpm" (input)="patchDraft('rpm',+$any($event.target).value)"></label>
 <label>Budget (INR)<input id="budget" type="number" min=".01" step=".01" [value]="draft().budget_inr" (input)="patchDraft('budget_inr',+$any($event.target).value)"></label>
@@ -26,7 +26,7 @@ interface TeamKey{id:number;label:string;active:boolean;rpm:number;created_at:st
 @for(arm of abArms();track arm.name){<tr><td>{{arm.name}}</td><td>{{arm.requests|number}}</td><td>{{arm.error_rate*100|number:'1.1-1'}}%</td><td>₹{{arm.spend_inr|number:'1.2-6'}}</td><td>{{arm.p50_ms??'—'}} / {{arm.p95_ms??'—'}} ms</td></tr>}
 @empty{<tr><td colspan="5" class="empty">No A/B-routed requests in {{timeRange.range().label.toLowerCase()}}.</td></tr>}
 </tbody></table></div></section>
-@if(selected();as t){<dialog id="teamManager" #teamDrawer class="team-drawer" aria-labelledby="teamDrawerTitle" (cancel)="$event.preventDefault();closeTeam()"><div class="drawer-header"><div><span class="section-kicker">TEAM / SETTINGS &amp; KEYS</span><h3 id="teamManagerTitle">{{t.name}} · #{{t.id}}</h3></div><button class="secondary" type="button" (click)="closeTeam()">Close</button></div><div class="team-drawer-content">
+@if(selected();as t){<dialog id="teamManager" #teamDrawer class="team-drawer" aria-labelledby="teamManagerTitle" (cancel)="$event.preventDefault();closeTeam()"><div class="drawer-header"><div><span class="section-kicker">TEAM / SETTINGS &amp; KEYS</span><h3 id="teamManagerTitle">{{t.name}} · #{{t.id}}</h3></div><button class="secondary" type="button" (click)="closeTeam()">Close</button></div><div class="team-drawer-content">
 <div id="teamSettingsFields" class="form-grid">
 <label class="wide">Name<input id="editTeamName" [value]="edit().name" (input)="patchEdit('name',$any($event.target).value)"></label>
 <label>Requests / minute<input id="editRpm" type="number" min="1" [value]="edit().rpm" (input)="patchEdit('rpm',+$any($event.target).value)"></label>
