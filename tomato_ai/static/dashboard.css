@@ -1568,7 +1568,9 @@ main#appMain{scroll-behavior:auto}
 @media(max-width:900px){
  .top{align-items:flex-start;flex-wrap:wrap;gap:8px 14px;padding-top:12px;padding-bottom:12px}
  .top-title{flex:1 1 100%;order:1}
- .top-actions{order:2;flex:1 1 100%;width:100%;min-width:0;justify-content:flex-start;flex-wrap:wrap;gap:10px 16px}
+ .global-time-range{order:2;flex:1 1 100%;width:100%;max-width:none;justify-content:flex-start;flex-wrap:wrap}
+ .global-time-range .custom-range-fields{left:0;right:auto}
+ .top-actions{order:3;flex:1 1 100%;width:100%;min-width:0;justify-content:flex-start;flex-wrap:wrap;gap:10px 16px}
  .mobile-nav-toggle{order:0}
  .top-description{max-width:100%}
 }
