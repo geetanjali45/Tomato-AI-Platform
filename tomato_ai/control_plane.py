@@ -521,17 +521,32 @@ def _audit_event_summary(action: str, metadata: Dict[str, Any]) -> str:
 def list_audit_events(
     limit: int = 50,
     offset: int = 0,
+    q: str = "",
+    action: str = "",
     _: bool = Depends(require_public_read),
 ):
     limit = max(1, min(limit, 100))
     offset = max(0, offset)
+    clauses = []
+    params = []
+    if action:
+        clauses.append("action LIKE ?")
+        params.append(action[:80] + "%")
+    if q.strip():
+        pattern = "%" + q.strip()[:200] + "%"
+        clauses.append(
+            "(action LIKE ? OR actor LIKE ? OR resource_type LIKE ? "
+            "OR resource_id LIKE ? OR CAST(metadata AS TEXT) LIKE ?)"
+        )
+        params.extend([pattern] * 5)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
     with db() as c:
         rows = c.execute(
             "SELECT id,actor,action,resource_type,resource_id,metadata,created_at "
-            "FROM audit_events ORDER BY id DESC LIMIT ? OFFSET ?",
-            (limit, offset),
+            "FROM audit_events" + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
+            (*params, limit, offset),
         ).fetchall()
-        total = c.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
+        total = c.execute("SELECT COUNT(*) FROM audit_events" + where, params).fetchone()[0]
     events = []
     for row in rows:
         item = dict(row)
