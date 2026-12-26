@@ -362,10 +362,13 @@ async def probe_provider(name: str) -> Dict[str, Any]:
 
 
 @router.get("/api/providers/health", include_in_schema=False)
-async def provider_health(_: bool = Depends(require_public_read)):
+async def provider_health(
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+    _: bool = Depends(require_public_read),
+):
+    start, end = _validated_time_range(start_time, end_time)
     results = await asyncio.gather(*(probe_provider(name) for name in PROVIDERS))
-    since = datetime.now(timezone.utc).timestamp() - 24 * 60 * 60
-    since_value = datetime.fromtimestamp(since, timezone.utc).isoformat()
     with db() as c:
         for item in results:
             stats = c.execute(
@@ -373,18 +376,18 @@ async def provider_health(_: bool = Depends(require_public_read)):
                           SUM(CASE WHEN error IS NOT NULL AND error<>'' THEN 1 ELSE 0 END) AS errors,
                           SUM(CASE WHEN fallback=1 THEN 1 ELSE 0 END) AS fallbacks,
                           AVG(latency_ms) AS avg_latency_ms
-                   FROM traces WHERE provider=? AND created_at>=?""",
-                (item["provider"], since_value),
+                   FROM traces WHERE provider=? AND created_at>=? AND created_at<?""",
+                (item["provider"], start.isoformat(), end.isoformat()),
             ).fetchone()
             requests = int(stats["requests"] or 0)
-            item["activity_24h"] = {
+            item["activity"] = {
                 "requests": requests,
                 "errors": int(stats["errors"] or 0),
                 "fallbacks": int(stats["fallbacks"] or 0),
                 "error_rate": round(int(stats["errors"] or 0) / requests, 4) if requests else 0,
                 "avg_latency_ms": round(float(stats["avg_latency_ms"]), 1) if stats["avg_latency_ms"] is not None else None,
             }
-    return {"window": "24h", "providers": results}
+    return {"window": f"{(end - start).total_seconds() / 3600:g}h", "window_start": start.isoformat(), "window_end": end.isoformat(), "providers": results}
 
 
 class EvalTeamRequest(BaseModel):
