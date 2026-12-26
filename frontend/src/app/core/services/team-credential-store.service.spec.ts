@@ -6,7 +6,7 @@ describe('TeamCredentialStore', () => {
     store.set(2, 'team-two-key', 22);
     expect(store.get(1)).toBe('team-one-key');
     expect(store.get(2)).toBe('team-two-key');
-    expect(store.has(1)).toBeTrue();
+    expect(store.has(1)).toBe(true);
   });
   it('does not remove a different key when a revoked key ID does not match', () => {
     const store = new TeamCredentialStore();
