@@ -1427,30 +1427,51 @@ function closeNavigation(){
 }
 
 let auditOffset=0;
+const AUDIT_PAGE_SIZE=25;
 async function loadAudit(offset=0){
  auditOffset=Math.max(0,offset);
  const body=$('auditRows');
  body.innerHTML='<tr><td colspan="5" class="muted">Loading activity…</td></tr>';
  try{
-  const data=await responseData(await api(`/api/audit?limit=100&offset=${auditOffset}`));
-  const query=$('auditSearch').value.trim().toLowerCase();
+  const query=$('auditSearch').value.trim();
   const action=$('auditActionFilter').value;
-  const filtered=data.events.filter(event=>{
-   const text=[event.summary,event.action,event.actor,event.resource_type,event.resource_id,JSON.stringify(event.metadata||{})].join(' ').toLowerCase();
-   return (!query||text.includes(query))&&(!action||event.action.startsWith(action));
-  });
-  $('auditSummary').textContent=`${Number(data.total).toLocaleString()} events · ${filtered.length} shown`;
-  const labels={team_id:'Team',rpm:'Rate limit',routing:'Routing',changed_fields:'Changed settings',version:'Version',dataset:'Dataset',prompt:'Prompt',providers:'Providers',versions:'Compared versions',outcome:'Outcome',enabled:'Enabled',disabled_count:'Keys disabled',start_time:'Window start',end_time:'Window end'};
-  body.innerHTML=filtered.length?filtered.map(event=>{
-   const details=Object.entries(event.metadata||{}).map(([key,value])=>{
-    const display=Array.isArray(value)?value.join(', '):typeof value==='boolean'?(value?'Yes':'No'):String(value);
-    return `<span class="audit-detail"><strong>${escapeHtml(labels[key]||key.replaceAll('_',' '))}</strong><span>${escapeHtml(display)}</span></span>`;
-   }).join('');
-   return `<tr><td><time datetime="${escapeHtml(event.created_at)}">${escapeHtml(new Date(event.created_at).toLocaleString())}</time></td><td><span class="audit-actor">${escapeHtml(event.actor==='public'?'Public user':'Admin')}</span></td><td><strong>${escapeHtml(event.summary||event.action)}</strong><small class="audit-action-code">${escapeHtml(event.action)}</small></td><td>${escapeHtml(event.resource_type.replaceAll('_',' '))} <span class="muted">#${escapeHtml(event.resource_id||'—')}</span></td><td><div class="audit-details">${details||'<span class="muted">No additional details</span>'}</div></td></tr>`;
+  const params=new URLSearchParams({limit:String(AUDIT_PAGE_SIZE),offset:String(auditOffset)});
+  if(query)params.set('q',query);
+  if(action)params.set('action',action);
+  const data=await responseData(await api(`/api/audit?${params.toString()}`));
+  $('auditSummary').textContent=`${Number(data.total).toLocaleString()} matching events`;
+  body.innerHTML=data.events.length?data.events.map((event,index)=>{
+   return `<tr>
+    <td><time datetime="${escapeHtml(event.created_at)}">${escapeHtml(new Date(event.created_at).toLocaleString())}</time></td>
+    <td><span class="audit-actor">${escapeHtml(event.actor==='public'?'Public user':'Admin')}</span></td>
+    <td><strong>${escapeHtml(event.summary||event.action)}</strong><small class="audit-action-code">${escapeHtml(event.action)}</small></td>
+    <td>${escapeHtml((event.resource_type||'').replaceAll('_',' '))} <span class="muted">#${escapeHtml(event.resource_id||'—')}</span></td>
+    <td><button class="secondary audit-detail-button" type="button" data-audit-detail="${index}">Details</button></td>
+   </tr>`;
   }).join(''):'<tr><td colspan="5" class="muted">No events match these filters.</td></tr>';
-  const previous=auditOffset>0,next=auditOffset+100<Number(data.total);
-  $('auditPagination').innerHTML=`<button class="secondary" type="button" data-audit-page="prev" ${previous?'':'disabled'}>Previous</button><span class="table-note">Showing ${data.total?auditOffset+1:0}–${Math.min(auditOffset+100,Number(data.total))} of ${Number(data.total)}</span><button class="secondary" type="button" data-audit-page="next" ${next?'':'disabled'}>Next</button>`;
-  $('auditPagination').querySelectorAll('[data-audit-page]').forEach(button=>button.addEventListener('click',()=>loadAudit(auditOffset+(button.dataset.auditPage==='next'?100:-100))))
+  const labels={team_id:'Team',rpm:'Rate limit',routing:'Routing',changed_fields:'Changed settings',version:'Version',dataset:'Dataset',prompt:'Prompt',providers:'Providers',versions:'Compared versions',outcome:'Outcome',enabled:'Enabled',disabled_count:'Keys disabled',start_time:'Window start',end_time:'Window end'};
+  body.querySelectorAll('[data-audit-detail]').forEach(button=>button.addEventListener('click',()=>{
+   const event=data.events[Number(button.dataset.auditDetail)];
+   if(!event)return;
+   const fields=Object.entries(event.metadata||{}).map(([key,value])=>{
+    const display=Array.isArray(value)?value.join(', '):typeof value==='boolean'?(value?'Yes':'No'):value===null?'—':typeof value==='object'?JSON.stringify(value):String(value);
+    return `<div class="audit-modal-field"><strong>${escapeHtml(labels[key]||key.replaceAll('_',' '))}</strong><span>${escapeHtml(display)}</span></div>`;
+   }).join('');
+   $('auditDetailContent').innerHTML=`
+    <dl class="audit-detail-list">
+     <div class="audit-modal-field"><strong>Time</strong><span>${escapeHtml(new Date(event.created_at).toLocaleString())}</span></div>
+     <div class="audit-modal-field"><strong>Actor</strong><span>${escapeHtml(event.actor==='public'?'Public user':'Admin')}</span></div>
+     <div class="audit-modal-field"><strong>Action</strong><span>${escapeHtml(event.action)}</span></div>
+     <div class="audit-modal-field"><strong>Event</strong><span>${escapeHtml(event.summary||event.action)}</span></div>
+     <div class="audit-modal-field"><strong>Resource</strong><span>${escapeHtml((event.resource_type||'').replaceAll('_',' '))} · ${escapeHtml(event.resource_id||'—')}</span></div>
+     ${fields||'<div class="muted">No additional metadata for this event.</div>'}
+    </dl>`;
+   $('auditDetailDialog').showModal();
+  }));
+  const previous=auditOffset>0,next=auditOffset+AUDIT_PAGE_SIZE<Number(data.total);
+  const start=Number(data.total)?auditOffset+1:0,end=Math.min(auditOffset+data.events.length,Number(data.total));
+  $('auditPagination').innerHTML=`<button class="secondary" type="button" data-audit-page="prev" ${previous?'':'disabled'}>Previous</button><span class="table-note">Showing ${start}–${end} of ${Number(data.total)}</span><button class="secondary" type="button" data-audit-page="next" ${next?'':'disabled'}>Next</button>`;
+  $('auditPagination').querySelectorAll('[data-audit-page]').forEach(button=>button.addEventListener('click',()=>loadAudit(auditOffset+(button.dataset.auditPage==='next'?AUDIT_PAGE_SIZE:-AUDIT_PAGE_SIZE))))
  }catch(error){
   $('auditSummary').textContent='Unable to load the audit log. Check your connection and try again.';
   body.innerHTML=`<tr><td colspan="5" class="trace-error">${escapeHtml(error.message)}</td></tr>`;
@@ -1775,6 +1796,7 @@ setFormSnapshot('dataset')
 
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
+$('auditDetailClose').addEventListener('click',()=>$('auditDetailDialog').close());
 $('auditSearch').addEventListener('input',()=>loadAudit(0));
 $('auditActionFilter').addEventListener('change',()=>loadAudit(0));
 $('diagnosticsExport').addEventListener('click',exportDiagnostics);
