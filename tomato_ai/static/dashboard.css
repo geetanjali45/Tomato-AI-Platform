@@ -1627,3 +1627,15 @@ main#appMain{scroll-behavior:auto}
 #prompts-section .eval-case-row.has-incomplete{border-color:var(--m3-error)}
 #prompts-section .eval-case-row [aria-invalid="true"]{border-color:var(--m3-error)!important;outline-color:var(--m3-error)!important}
 #prompts-section .prompt-stage-card [aria-invalid="true"]:focus,#prompts-section .prompt-stage-card .is-incomplete:focus{outline:2px solid var(--m3-error);outline-offset:2px}
+
+/* Trace explorer: compact, full-row navigation. */
+.trace-table .trace-row{cursor:pointer}
+.trace-table .trace-row td:first-child{border-left:3px solid transparent}
+.trace-table .trace-row.is-active{background:var(--md-sys-color-primary-container)}
+.trace-table .trace-row.is-active td:first-child{border-left-color:var(--md-sys-color-primary)}
+.trace-table .trace-row:focus-visible{outline:2px solid var(--md-sys-color-primary);outline-offset:-2px}
+.trace-table .trace-team-number{display:block;color:var(--text-primary);font-weight:600;font-variant-numeric:tabular-nums}
+.trace-table .trace-time{display:block;margin-top:3px;color:var(--text-muted);font-size:11px;white-space:nowrap}
+.trace-table .trace-chevron-cell{width:28px;padding-left:4px;padding-right:14px;text-align:right}
+.trace-table .trace-chevron{display:inline-block;color:var(--text-muted);font-size:22px;line-height:1;transition:color .15s ease,transform .15s ease}
+.trace-table .trace-row:hover .trace-chevron,.trace-table .trace-row.is-active .trace-chevron{color:var(--md-sys-color-primary);transform:translateX(2px)}
