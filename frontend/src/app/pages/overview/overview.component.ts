@@ -4,7 +4,7 @@ import { finalize } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { DashboardApiService, DashboardMetrics, ProviderHealth } from '../../core/dashboard-api.service';
+import { DashboardApiService, DashboardMetrics, MetricSeriesPoint, ProviderHealth, TeamSpendPoint } from '../../core/dashboard-api.service';
 import { TimeRangeService, TimePreset } from '../../core/services/time-range.service';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
