@@ -11,6 +11,7 @@ export class ApiService {
   private readonly teamCredentials = inject(TeamCredentialStore);
 
   get<T>(url: string): Promise<T> { return this.request<T>('GET', url); }
+  getWithBearer<T>(url: string, token: string): Promise<T> { return this.request<T>('GET', url, undefined, undefined, token); }
   post<T>(url: string, body: unknown): Promise<T> { return this.request<T>('POST', url, body); }
   put<T>(url: string, body: unknown): Promise<T> { return this.request<T>('PUT', url, body); }
   patch<T>(url: string, body: unknown): Promise<T> { return this.request<T>('PATCH', url, body); }
@@ -94,10 +95,13 @@ export class ApiService {
     return payload as T;
   }
 
-  private async request<T>(method: string, url: string, body?: unknown, teamId?: number): Promise<T> {
+  private async request<T>(method: string, url: string, body?: unknown, teamId?: number, authorizationOverride?: string): Promise<T> {
     try {
+      const headers = authorizationOverride
+        ? new HttpHeaders({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + authorizationOverride })
+        : this.buildHeaders(teamId);
       return await firstValueFrom(this.http.request<T>(method, url, {
-        body, headers: this.buildHeaders(teamId), withCredentials: true,
+        body, headers, withCredentials: true,
       }));
     } catch (error) {
       if (error instanceof HttpErrorResponse) {
