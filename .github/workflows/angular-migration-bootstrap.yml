@@ -61,10 +61,6 @@ jobs:
           CI: "true"
         run: npx --yes @ngm-dev/cli@latest init --yes --verbose
 
-      - name: Align Angular Material and CDK with the Blocks registry
-        working-directory: frontend
-        run: npm install --save-exact @angular/material@22.1.1 @angular/cdk@22.1.1 --force
-
       - name: Run Angular CLI and Material Blocks MCP tools
         if: ${{ !hashFiles('frontend/material-blocks-mcp-audit.json') }}
         working-directory: frontend
@@ -74,8 +70,9 @@ jobs:
       - name: Build Angular application
         working-directory: frontend
         run: |
-          npm install
+          npm ci
           npm run build
+          npm test -- --watch=false
 
       - name: Commit generated workspace
         run: |
