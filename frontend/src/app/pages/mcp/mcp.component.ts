@@ -12,7 +12,45 @@ const TOOLS=['tomato_top_spending_team','tomato_cache_activity','tomato_provider
 export class McpComponent{private api=inject(ApiService);readonly auth=inject(AuthService);readonly range=inject(TimeRangeService);readonly tools=TOOLS;readonly messages=signal<Message[]>([{role:'assistant',text:'Ask about team spend, cache activity, provider usage, request errors, or overall platform activity. Use phrases such as “last 1 hr” or “yesterday” to set the time window.'}]);readonly question=signal('');readonly busy=signal(false);readonly status=signal('Ready · waiting for a question');readonly answer=signal('Your answer and supporting live metrics will appear here.');readonly rawRequest=signal('Request details appear after a query.');readonly rawResponse=signal('Response details appear after a query.');readonly tableHeaders=signal<string[]>([]);readonly tableRows=signal<string[][]>([]);
 label(t:string){return t.replace('tomato_','').replaceAll('_',' ').replace(/^./,x=>x.toUpperCase())}
 submit(e:Event){e.preventDefault();const q=this.question().trim();if(!q)return;this.question.set('');this.messages.update(m=>[...m,{role:'user',text:q}]);const tool=this.chooseTool(q);if(!tool){const hint='I can answer questions about team spend, semantic-cache activity, provider usage, request errors, and overall platform activity. Try “cache hit rate last 7 days” or choose a tool below.';this.answer.set(hint);this.messages.update(m=>[...m,{role:'assistant',text:hint}]);this.status.set('No matching platform tool');return}void this.callTool(tool)}
-chooseTool(q:string){const n=q.toLowerCase();const match=n.match(/\b(?:last|past)\s+(\d+(?:\.\d+)?)?\s*(seconds?|minutes?|hours?|days?|weeks?)\b/);let start=new Date(this.range.range().start),end=new Date(this.range.range().end),label=this.range.range().label;if(n.includes('yesterday')){end=new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth(),end.getUTCDate()));start=new Date(end.getTime()-86400000);label='Yesterday (UTC)'}else if(n.includes('today')){start=new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth(),end.getUTCDate()));label='Today (UTC)'}else if(match){const units:{[k:string]:number}={second:1000,seconds:1000,minute:60000,minutes:60000,hour:3600000,hours:3600000,day:86400000,days:86400000,week:604800000,weeks:604800000};const u=match[2];const key=u.endsWith('s')?u.slice(0,-1):u;const ms=Math.min(Number(match[1]||1)*units[key],315360000000);end=new Date();start=new Date(end.getTime()-ms);label='Last '+match[0].replace(/\b(last|past)\s*/,'')}if(start.getTime()!==this.range.range().start.getTime()||end.getTime()!==this.range.range().end.getTime())this.range.setRange(start,end,label,'');if(/\b(cache|cached|semantic cache|hit rate)\b/.test(n))return'tomato_cache_activity';if(/\b(recent failures|recent failed requests|latest failures)\b/.test(n))return'tomato_recent_failures';if(/\b(error|errors|failure|failures|failed|429|outage)\b/.test(n))return'tomato_error_summary';if(/\b(provider|providers|model|models|token|tokens|latency)\b/.test(n))return'tomato_provider_usage';if(/\b(spend|spent|spending|cost|costs|bill|billing)\b/.test(n)&&/\b(top|most|highest|team|who|which)\b/.test(n))return'tomato_top_spending_team';if(/\b(spend|spent|spending|cost|costs|bill|billing)\b/.test(n))return'tomato_platform_summary';if(/\b(platform|traffic|request|requests|summary|overall|activity|usage)\b/.test(n))return'tomato_platform_summary';return null}
+chooseTool(q:string){
+ const n=q.toLowerCase();
+ const now=new Date();
+ let start=new Date(this.range.range().start),end=new Date(this.range.range().end),label=this.range.range().label;
+ const relativeMatch=n.match(/\\b(?:last|past)\\s+(?:(\\d+(?:\\.\\d+)?)\\s*)?(seconds?|secs?|s|minutes?|mins?|hours?|hrs?|h|days?|d|weeks?|w)\\b/);
+ if(n.includes('yesterday')){
+  end=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()));
+  start=new Date(end.getTime()-24*60*60*1000);label='Yesterday (UTC)';
+ }else if(n.includes('today')){
+  start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()));
+  end=now;label='Today (UTC)';
+ }else if(relativeMatch){
+  const amount=Number(relativeMatch[1]||1);
+  const unit=relativeMatch[2];
+  const unitMs=/^(?:s|sec|second)/.test(unit)?1000:/^(?:m|min|minute)/.test(unit)?60*1000:/^(?:h|hr|hour)/.test(unit)?60*60*1000:/^(?:d|day)/.test(unit)?24*60*60*1000:7*24*60*60*1000;
+  const maxRangeMs=3650*24*60*60*1000;
+  const durationMs=Math.min(amount*unitMs,maxRangeMs);
+  if(Number.isFinite(amount)&&amount>0&&Number.isFinite(durationMs)){
+   const boundedAmount=durationMs/unitMs;
+   const unitLabel=unitMs===1000?'second':unitMs===60*1000?'minute':unitMs===60*60*1000?'hour':unitMs===24*60*60*1000?'day':'week';
+   end=now;start=new Date(now.getTime()-durationMs);
+   label='Last '+Number(boundedAmount.toFixed(2))+' '+unitLabel+(boundedAmount===1?'':'s');
+  }
+ }else if(n.includes('this month')){
+  start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1));
+  end=now;label='This month (UTC)';
+ }
+ if(start.getTime()!==this.range.range().start.getTime()||end.getTime()!==this.range.range().end.getTime()){
+  this.range.setRange(start,end,label,'');
+ }
+ if(/\\b(cache|cached|semantic cache|hit rate)\\b/.test(n))return'tomato_cache_activity';
+ if(/\\b(recent failures|recent failed requests|latest failures)\\b/.test(n))return'tomato_recent_failures';
+ if(/\\b(error|errors|failure|failures|failed|429|outage)\\b/.test(n))return'tomato_error_summary';
+ if(/\\b(provider|providers|model|models|token|tokens|latency)\\b/.test(n))return'tomato_provider_usage';
+ if(/\\b(spend|spent|spending|cost|costs|bill|billing)\\b/.test(n)&&/\\b(top|most|highest|team|who|which)\\b/.test(n))return'tomato_top_spending_team';
+ if(/\\b(spend|spent|spending|cost|costs|bill|billing)\\b/.test(n))return'tomato_platform_summary';
+ if(/\\b(platform|traffic|request|requests|summary|overall|activity|usage)\\b/.test(n))return'tomato_platform_summary';
+ return null;
+}
 async callTool(name:string){if(!this.auth.canRead())return;this.busy.set(true);this.status.set('Calling platform tool…');const r=this.range.range();const request={jsonrpc:'2.0',id:Date.now(),method:'tools/call',params:{name,arguments:{start_time:r.start.toISOString(),end_time:r.end.toISOString()}}};this.rawRequest.set(JSON.stringify(request,null,2));this.tableHeaders.set([]);this.tableRows.set([]);try{const data=await this.api.post<any>('/mcp',request);this.rawResponse.set(JSON.stringify(data,null,2));if(data.error)throw new Error(data.error.message||'MCP request failed.');if(data.result?.isError)throw new Error(data.result.content?.map((x:any)=>x.text).join(' ')||'Platform tool returned an error.');const text=data.result?.content?.find((x:any)=>x.type==='text')?.text;if(!text)throw new Error('The MCP tool returned no result.');const parsed=JSON.parse(text);this.buildTable(name,parsed);const summary=this.summarize(name,parsed);this.answer.set(summary);this.status.set(this.label(name)+' · '+r.label);this.messages.update(m=>[...m,{role:'assistant',text:summary}])}catch(e){const msg=e instanceof Error?e.message:'MCP query failed.';this.answer.set('I couldn’t retrieve that data: '+msg);this.status.set('Query failed');this.rawResponse.set(JSON.stringify({error:msg},null,2));this.messages.update(m=>[...m,{role:'assistant',text:'I couldn’t retrieve that data: '+msg}])}finally{this.busy.set(false)}}
 buildTable(name:string,d:any):void{
  let headers:string[]=[],rows:string[][]=[];
