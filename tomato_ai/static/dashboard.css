@@ -1679,3 +1679,31 @@ main#appMain{scroll-behavior:auto}
  .top>.global-time-range .range-pills button{min-width:29px;padding:5px 6px}
  .top>.global-time-range .range-label{font-size:9px}
 }
+
+
+/* The date range is a page-level control, not part of the global navigation header. */
+.top>.global-time-range{display:none}
+#appMain>.global-time-range{
+ position:relative;
+ display:flex;
+ width:max-content;
+ max-width:100%;
+ margin:0 0 14px auto;
+ padding:2px 4px;
+ gap:5px;
+ align-items:center;
+ justify-content:flex-end;
+ border:1px solid var(--border-subtle);
+ border-radius:7px;
+ background:var(--bg-surface);
+}
+#appMain>.global-time-range[hidden]{display:none!important}
+#appMain>.global-time-range .range-pills{padding:2px}
+#appMain>.global-time-range .range-pills button{min-width:31px;padding:4px 6px;font-size:9px}
+#appMain>.global-time-range .custom-range-toggle{padding:4px 7px;font-size:10px}
+#appMain>.global-time-range .range-label{font-size:9px;padding-left:2px}
+#appMain>.global-time-range .custom-range-fields{top:calc(100% + 6px);right:0}
+@media(max-width:600px){
+ #appMain>.global-time-range{margin:0 0 12px auto;gap:3px;padding:2px 3px}
+ #appMain>.global-time-range .range-pills button{min-width:28px;padding:4px 5px}
+}
