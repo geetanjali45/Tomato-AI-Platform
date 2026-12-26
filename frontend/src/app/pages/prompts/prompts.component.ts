@@ -19,7 +19,7 @@ interface PreflightProvider { provider: string; model?: string; status: string; 
   standalone: true,
   imports: [CommonModule, MatButtonModule, MatProgressBarModule],
   template: `
-<section class="spa-view prompt-studio" aria-label="Prompt Studio">
+<section id="prompts-section" class="spa-view prompt-studio" aria-label="Prompt Studio">
   <div class="prompt-studio-header page-toolbar"><div class="prompt-studio-meta"><span class="m3-status-dot"></span><span>Changes are saved as immutable versions</span></div></div>
   @if(loading()){<p class="table-note">Loading prompt registry…</p>}
   @if(loadError()){<p class="inline-status status-error" role="alert">{{loadError()}}</p>}
@@ -42,20 +42,20 @@ interface PreflightProvider { provider: string; model?: string; status: string; 
         <select id="promptSelector" [value]="selectedPrompt()" (change)="selectPrompt($any($event.target).value)">
           @for(name of promptNames();track name){<option [value]="name">{{name}}</option>}
           @if(!promptNames().length){<option value="">No prompts yet</option>}
-        </select></label><button mat-button class="secondary" type="button" (click)="showNewPrompt.set(!showNewPrompt())">＋ New prompt</button></div>
+        </select></label><button id="newPromptButton" mat-button class="secondary" type="button" (click)="showNewPrompt.set(!showNewPrompt())">＋ New prompt</button></div>
       @if(showNewPrompt()){
-        <form class="prompt-new-form" (submit)="createPrompt($event)"><label for="newPromptName">Prompt name
+        <form id="newPromptForm" class="prompt-new-form" (submit)="createPrompt($event)"><label for="newPromptName">Prompt name
           <input id="newPromptName" maxlength="100" autocomplete="off" placeholder="e.g. refund-resolution" [value]="newPromptName()" (input)="newPromptName.set($any($event.target).value)" required>
           <small>Use a short, descriptive name. You can’t rename a prompt after creating versions.</small></label>
-          <div class="button-row"><button mat-flat-button color="primary" type="submit">Create prompt</button><button mat-button class="secondary" type="button" (click)="showNewPrompt.set(false)">Cancel</button></div>
+          <div class="button-row"><button mat-flat-button color="primary" type="submit">Create prompt</button><button id="cancelNewPrompt" mat-button class="secondary" type="button" (click)="showNewPrompt.set(false)">Cancel</button></div>
         </form>
       }
       <div id="promptEditor" class="prompt-stage-card workflow-anchor">
-        <div class="stage-card-heading"><div><span class="section-kicker">PROMPT EDITOR</span><h4>{{versions().length?'Create a new version':'Create the first version'}}</h4><p>Write the instruction your model should follow. Use placeholders for values supplied at request time.</p></div><span class="m3-chip">Versioned</span></div>
+        <div class="stage-card-heading"><div><span class="section-kicker">PROMPT EDITOR</span><h4 id="promptEditorTitle">{{versions().length?'Create a new version':'Create the first version'}}</h4><p>Write the instruction your model should follow. Use placeholders for values supplied at request time.</p></div><span class="m3-chip">Versioned</span></div>
         <label for="template">Prompt template<textarea id="template" rows="12" spellcheck="false" [value]="template()" (input)="setTemplate($any($event.target).value)"></textarea></label>
         <div class="prompt-editor-hints"><span><strong>Tip</strong> Use <code>&#123;input&#125;</code> for the user or task input.</span><span>Saving creates a new immutable version.</span></div>
         @if(promptDirty()){<div class="unsaved-bar" role="region" aria-live="polite"><span><strong>Unsaved changes</strong><span>Prompt template has edits that are not saved as a version.</span></span><div class="button-row"><button mat-button class="secondary" type="button" (click)="discardPromptChanges()">Discard</button><button mat-button type="button" (click)="savePromptVersion()" [disabled]="savingPrompt()">Save version</button></div></div>}
-        <div class="prompt-stage-actions"><p class="inline-status" role="status" aria-live="polite">{{promptStatus()}}</p><button mat-flat-button color="primary" id="savePromptVersionButton" type="button" (click)="savePromptVersion()" [disabled]="savingPrompt()||!selectedPrompt().trim()||!template().trim()">{{savingPrompt()?'Saving…':'Save version and continue →'}}</button></div>
+        <div class="prompt-stage-actions"><p id="promptStatus" class="inline-status" role="status" aria-live="polite">{{promptStatus()}}</p><button mat-flat-button color="primary" id="savePromptVersionButton" type="button" (click)="savePromptVersion()" [disabled]="savingPrompt()||!selectedPrompt().trim()||!template().trim()">{{savingPrompt()?'Saving…':'Save version and continue →'}}</button></div>
       </div>
     </section>
   }
@@ -63,7 +63,7 @@ interface PreflightProvider { provider: string; model?: string; status: string; 
   @if(activeStep()===2){
     <section id="promptStep2" class="prompt-step-panel" role="tabpanel" aria-labelledby="promptStepTab2">
       <div class="prompt-step-intro"><div><span class="step-eyebrow">STEP 2 OF 4</span><h3>Manage prompt versions</h3><p>Every save creates a new version. Promote one version to make it the live prompt used by gateway requests.</p></div><span id="lastPromoted" class="step-help">{{lastPromoted()}}</span></div>
-      <div class="prompt-stage-card"><div class="stage-card-heading"><div><span class="section-kicker">VERSION HISTORY</span><h4>Saved versions</h4><p>Review each version and see which one is currently active.</p></div><button mat-button class="secondary" type="button" (click)="setStep(1)">＋ Add version</button></div>
+      <div class="prompt-stage-card"><div class="stage-card-heading"><div><span class="section-kicker">VERSION HISTORY</span><h4 id="promptVersionsTitle">Saved versions</h4><p>Review each version and see which one is currently active.</p></div><button mat-button class="secondary" type="button" (click)="setStep(1)">＋ Add version</button></div>
         <div id="prompts" class="prompt-version-list">
           @for(v of sortedVersions();track v.version){<div class="prompt-version-row"><span><strong>Version {{v.version}}</strong> · @if(v.active===1){<span class="trace-ok">Active</span>}@else{<span class="muted">Inactive</span>}</span>
             @if(v.active===1){<button mat-button class="secondary" type="button" disabled>Active</button>}@else{<button mat-button class="secondary" type="button" (click)="promoteVersion(v.version)" [disabled]="promoting()">Promote</button>}

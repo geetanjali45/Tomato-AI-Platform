@@ -5,10 +5,10 @@
   </div>
   <div class="table-toolbar">
     <label class="table-search">Search traces
-      <input type="search" placeholder="Provider, team, route or status" [value]="search()" (input)="setSearch($any($event.target).value)">
+      <input id="traceSearch" type="search" placeholder="Provider, team, route or status" [value]="search()" (input)="setSearch($any($event.target).value)">
     </label>
     <label>Rows
-      <select [value]="pageSize()" (change)="setPageSize($any($event.target).value)">
+      <select id="tracePageSize" [value]="pageSize()" (change)="setPageSize($any($event.target).value)">
         <option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option>
       </select>
     </label>
@@ -57,13 +57,13 @@
 }
 </section>
 
-<dialog #traceDrawer class="trace-drawer" aria-labelledby="traceDrawerTitle" (cancel)="$event.preventDefault();closeTraceDetails()">
+<dialog id="traceDrawer" #traceDrawer class="trace-drawer" aria-labelledby="traceDrawerTitle" (cancel)="$event.preventDefault();closeTraceDetails()">
   @if (selectedTrace(); as trace) {
     <div class="drawer-header">
       <div><span class="section-kicker">OBSERVABILITY / TRACE</span><h2 id="traceDrawerTitle">Request details</h2></div>
-      <button mat-button class="secondary" type="button" (click)="closeTraceDetails()">Close</button>
+      <button id="closeTraceDrawer" mat-button class="secondary" type="button" (click)="closeTraceDetails()">Close</button>
     </div>
-    <dl class="trace-details">
+    <dl id="traceDrawerContent" class="trace-details">
       @for (field of detailFields(); track field.label) {
         <div class="trace-detail"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div>
       }
