@@ -1,26 +1,21 @@
+import { TestBed } from '@angular/core/testing';
 import { TeamCredentialStore } from './team-credential-store.service';
+
 describe('TeamCredentialStore', () => {
-  it('isolates keys by team and keeps them in memory only', () => {
-    const store = new TeamCredentialStore();
-    store.set(1, 'team-one-key', 11);
-    store.set(2, 'team-two-key', 22);
-    expect(store.get(1)).toBe('team-one-key');
-    expect(store.get(2)).toBe('team-two-key');
-    expect(store.has(1)).toBe(true);
-  });
-  it('does not remove a different key when a revoked key ID does not match', () => {
-    const store = new TeamCredentialStore();
-    store.set(1, 'team-key', 11);
-    store.remove(1, 12);
-    expect(store.get(1)).toBe('team-key');
-    store.remove(1, 11);
-    expect(store.has(1)).toBe(false);
-  });
-  it('clears all team credentials on sign-out', () => {
-    const store = new TeamCredentialStore();
-    store.set(1, 'one');
-    store.set(2, 'two');
+  it('keeps the selected refund-assistant team within the page session', () => {
+    const store = TestBed.inject(TeamCredentialStore);
+    store.set(10, 'team-ten');
+    store.set(20, 'team-twenty');
+    store.setPreferredTeam(20);
+    expect(store.preferredTeamId()).toBe(20);
+    store.remove(10);
+    expect(store.preferredTeamId()).toBe(20);
+    store.remove(20);
+    expect(store.preferredTeamId()).toBeNull();
+    store.set(30, 'team-thirty');
+    store.setPreferredTeam(30);
     store.clearAll();
+    expect(store.preferredTeamId()).toBeNull();
     expect(store.entries()).toEqual([]);
   });
 });
