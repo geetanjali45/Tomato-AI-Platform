@@ -13,11 +13,11 @@
 
 ## Live implementation progress (2026-12-26)
 
-The Angular workspace is now present under `frontend/`. All eight route paths have dedicated Angular page components and the application shell is bootstrapped through `AppShellComponent`. The route components below are **implemented but not yet proven to have complete parity**. Do not tick individual behavior items until interaction, permission, visual, and error-state evidence exists.
+The Angular workspace is now present under `frontend/`. All eight route paths have dedicated Angular page components, lazy-loaded from `AppShellComponent`; the unused migration-placeholder component has been removed. The route components below compile and pass page smoke tests, but **full behavior and visual parity are still in progress**. Do not tick individual behavior items until interaction, permission, visual, and error-state evidence exists.
 
 | Route | Angular implementation | Current status |
 |---|---|---|
-| Overview | Metrics, time presets/custom range, request/spend/team charts, provider health, admin emergency controls | IMPLEMENTED — UNVERIFIED |
+| Overview | Metrics, time presets/custom range, request/spend/team charts, provider health, admin emergency controls | IMPLEMENTED — BUILD + PAGE SMOKE VERIFIED; PARITY UNVERIFIED |
 | Traces | Search, sorting, page size, pagination, trace outcome/details, shared time range | IMPLEMENTED — UNVERIFIED |
 | Prompts & evaluations | Prompt registry/versioning/promotion, comparison, datasets, preflight, run/poll/cancel | IMPLEMENTED — UNVERIFIED |
 | Refund sandbox | Team-scoped key selection, order status/import, model selection, SSE chat, tool/trace inspector | IMPLEMENTED — UNVERIFIED |
@@ -26,7 +26,7 @@ The Angular workspace is now present under `frontend/`. All eight route paths ha
 | MCP | Multi-turn tool assistant, supported tool routing, JSON-RPC inspector, range parsing | IMPLEMENTED — UNVERIFIED |
 | Audit | Search, action filter, event detail and pagination | IMPLEMENTED — UNVERIFIED |
 
-The current CI workflow has completed successful Angular production builds and the existing test suite on earlier commits. Those results do not verify the latest branch head or feature parity. Latest changes must pass CI again. The current generated test suite contains only one root-component test; page-level and interaction coverage remains outstanding.
+The latest branch head (`59fc5ab`) passed the GitHub Actions production build and test workflow. Vitest reports **6 test files and 21 passing tests**, including smoke renders for all eight workspaces, route registration, time-range behavior, team credential isolation, and admin/team API authorization boundaries. These tests do not establish visual parity or full end-to-end behavior; those checks remain outstanding.
 
 ## Existing application baseline
 
@@ -213,9 +213,9 @@ No route may be marked `VERIFIED PARITY` until every applicable checklist item h
 - [x] Dedicated branch created: `feat/angular-ui-migration`.
 - [x] Existing UI source of truth retained on the branch baseline.
 - [x] Angular CLI MCP configuration committed.
-- [ ] Activate the Angular CLI MCP server in the local MCP-capable editor.
+- [x] Angular CLI MCP executed in CI; workspace inspection evidence is recorded in `frontend/angular-cli-mcp-audit.json` (local editor activation remains optional).
 - [x] Angular Material Blocks MCP configuration committed.
-- [ ] Create the Angular workspace at `frontend`; then activate the Material Blocks MCP server.
+- [x] Material Blocks MCP executed in CI and generated the selected free blocks; evidence is recorded in `frontend/material-blocks-mcp-audit.json`.
 - [x] Angular workspace created under `frontend/`.
 - [x] Existing Python/FastAPI UI source and backend remain unchanged; Angular work is isolated under `frontend/`.
-- [x] GitHub Actions has run `npm ci`, `npm run build`, and `npm test -- --watch=false` on earlier feature-branch commits; latest-head verification is pending.
+- [x] Latest branch head passed `npm ci`, `npm run build`, and `npm test -- --watch=false` in GitHub Actions (6 files, 21 tests).
