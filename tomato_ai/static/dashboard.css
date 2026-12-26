@@ -1262,7 +1262,7 @@ td button{white-space:nowrap}
 }
 
 /* Material 3 semantic button variants and navigation states */
-button:not(.secondary):not(.danger):not(.nav-toggle):not(.sort-button):not(.toast-dismiss):not(.icon-button):not(.nav-guide-button):not(.sidebar-close):not(.palette-trigger):not(.range-pills button):not(.remove-case){
+button:not(.secondary):not(.danger):not(.nav-toggle):not(.sort-button):not(.toast-dismiss):not(.icon-button):not(.nav-guide-button):not(.sidebar-close):not(.palette-trigger):not(.command-option):not(.range-pills button):not(.remove-case){
  background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary);border-color:transparent
 }
 button:not(.secondary):not(.danger):not(.nav-toggle):not(.sort-button):not(.toast-dismiss):not(.icon-button):not(.nav-guide-button):not(.sidebar-close):not(.palette-trigger):not(.range-pills button):not(.remove-case):hover:not(:disabled){
