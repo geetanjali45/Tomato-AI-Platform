@@ -18,6 +18,6 @@ fi
 python -m pip install --no-cache-dir -r requirements.txt
 (
   cd frontend
-  npm ci --no-audit --no-fund
+  npm ci --include=dev --no-audit --no-fund
   npm run build
 )
