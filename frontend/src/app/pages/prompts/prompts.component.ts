@@ -17,7 +17,7 @@ interface PreflightProvider { provider: string; model?: string; status: string; 
   selector: 'app-prompts',
   standalone: true,
   imports: [CommonModule, MatButtonModule, MatProgressBarModule],
-  template: \`
+  template: `
 <section class="spa-view prompt-studio" aria-label="Prompt Studio">
   <div class="prompt-studio-header page-toolbar"><div class="prompt-studio-meta"><span class="m3-status-dot"></span><span>Changes are saved as immutable versions</span></div></div>
   @if(loading()){<p class="table-note">Loading prompt registry…</p>}
@@ -130,7 +130,7 @@ interface PreflightProvider { provider: string; model?: string; status: string; 
       <div class="prompt-stage-footer"><button mat-button class="secondary" type="button" (click)="setStep(3)">← Back to comparison</button><div><span id="promptStep4Hint" class="step-footer-hint">{{readinessHint()}}</span><button mat-button class="secondary" type="button" (click)="startAnotherPrompt()">Start another prompt</button></div></div>
     </section>
   }
-</section>\`,
+</section>`,
 })
 export class PromptsComponent {
   private readonly api=inject(ApiService);
