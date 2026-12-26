@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
-import { DecimalPipe, PercentPipe } from '@angular/common';
+import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
 import { finalize } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -12,7 +12,7 @@ import { ToastService } from '../../core/services/toast.service';
 
 type RangePreset = TimePreset;
 type SystemAction = 'pause'|'resume'|'disable_keys'|'enable_issuance';
-@Component({selector:'tomato-overview',standalone:true,imports:[DecimalPipe,PercentPipe,MatButtonModule,MatCardModule,MatProgressSpinnerModule],templateUrl:'./overview.component.html',styleUrl:'./overview.component.scss',changeDetection:ChangeDetectionStrategy.OnPush})
+@Component({selector:'tomato-overview',standalone:true,imports:[DatePipe,DecimalPipe,PercentPipe,MatButtonModule,MatCardModule,MatProgressSpinnerModule],templateUrl:'./overview.component.html',styleUrl:'./overview.component.scss',changeDetection:ChangeDetectionStrategy.OnPush})
 export class OverviewComponent{
 private readonly dashboard=inject(DashboardApiService);private readonly timeRange=inject(TimeRangeService);private readonly api=inject(ApiService);readonly auth=inject(AuthService);private readonly toast=inject(ToastService);
 readonly loading=signal(false);readonly error=signal('');readonly metrics=signal<DashboardMetrics|null>(null);readonly providers=signal<ProviderHealth[]>([]);readonly providerError=signal('');
