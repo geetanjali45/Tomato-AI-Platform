@@ -1707,3 +1707,19 @@ main#appMain{scroll-behavior:auto}
  #appMain>.global-time-range{margin:0 0 12px auto;gap:3px;padding:2px 3px}
  #appMain>.global-time-range .range-pills button{min-width:28px;padding:4px 5px}
 }
+
+
+/* Compact route refresh action shares the analytics filter row. */
+#appMain>.global-time-range .range-refresh{
+ display:inline-grid;place-items:center;flex:0 0 26px;width:26px;height:26px;
+ padding:0;border:0;border-radius:6px;background:transparent;
+ color:var(--text-muted);cursor:pointer;
+}
+#appMain>.global-time-range .range-refresh:hover:not(:disabled){
+ background:var(--bg-hover);color:var(--text-primary);
+}
+#appMain>.global-time-range .range-refresh svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#appMain>.global-time-range .range-refresh:disabled{opacity:.55;cursor:wait}
+#appMain>.global-time-range .range-refresh.is-refreshing svg{animation:analytics-refresh-spin .8s linear infinite}
+@keyframes analytics-refresh-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#appMain>.global-time-range .range-refresh.is-refreshing svg{animation:none}}
