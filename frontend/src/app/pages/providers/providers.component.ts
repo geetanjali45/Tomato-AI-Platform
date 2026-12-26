@@ -1,7 +1,7 @@
-import{Component,inject,signal}from'@angular/core';import{DatePipe,DecimalPipe}from'@angular/common';import{ApiService}from'../../core/services/api.service';import{AuthService}from'../../core/services/auth.service';
+import{Component,inject,signal}from'@angular/core';import{ApiService}from'../../core/services/api.service';import{AuthService}from'../../core/services/auth.service';
 interface ModelRecord{id:string;provider:string;default?:boolean}
 interface ProviderHealth{provider:string;status:string;detail:string;latency_ms:number|null;circuit:string;activity_24h?:{requests?:number;fallbacks?:number;error_rate?:number;avg_latency_ms?:number|null}}
-@Component({selector:'app-providers',standalone:true,imports:[DatePipe,DecimalPipe],template:`
+@Component({selector:'app-providers',standalone:true,template:`
 <section class="providers-page"><header class="page-heading"><div><h1>Providers &amp; routing</h1><p>Configured providers, account-visible model IDs, health and shadow comparison activity.</p></div><button type="button" (click)="refresh()" [disabled]="loading()">Refresh catalogue</button></header>
 @if(error()){<p class="error" role="alert">{{error()}}</p>}@if(loading()){<p role="status">Loading provider catalogue…</p>}
 <section class="panel"><header><div><h2>Configured providers</h2><p>Provider credentials remain in the deployment secret manager.</p></div><button type="button" (click)="checkHealth()" [disabled]="healthLoading()">Check provider health</button></header>

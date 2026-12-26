@@ -13,5 +13,5 @@ export class DashboardApiService{
  private readonly api=inject(ApiService);
  metrics(start:Date,end:Date):Observable<DashboardMetrics>{const p=new URLSearchParams({start_time:start.toISOString(),end_time:end.toISOString()});return defer(()=>from(this.api.get<DashboardMetrics>('/api/metrics?'+p.toString())))}
  providerHealth():Observable<{providers:ProviderHealth[]}>{return defer(()=>from(this.api.get<{providers:ProviderHealth[]}>('/api/providers/health')))}
- systemStatus():Observable<Record<string,unknown>>{return defer(()=>from(this.api.get<Record<string,unknown>>('/api/system/status')))}
+ systemStatus():Promise<Record<string,unknown>>{return this.api.get<Record<string,unknown>>('/api/system/status')}
 }
