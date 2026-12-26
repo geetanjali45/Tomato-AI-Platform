@@ -19,7 +19,7 @@
           @for (item of group.items; track item.route) {
             <a mat-list-item [routerLink]="item.route" routerLinkActive="active"
               [routerLinkActiveOptions]="{ exact: item.route === '/' }" (click)="closeNavigation()"
-              [matTooltip]="collapsed() ? item.label : ''" matTooltipPosition="right">
+              [matTooltip]="collapsed() ? item.label : ''" matTooltipPosition="right" [attr.aria-label]="collapsed() ? item.label : null">
               <mat-icon matListItemIcon>{{ item.icon }}</mat-icon>
               <span matListItemTitle>{{ item.label }}</span>
             </a>
@@ -29,7 +29,7 @@
     </nav>
     <div class="sidebar-guide">
       <div class="nav-group-label">GETTING STARTED</div>
-      <button id="usageGuideOpen" mat-button type="button" class="nav-guide-button" (click)="openUsageGuide()">
+      <button id="usageGuideOpen" mat-button type="button" class="nav-guide-button" (click)="openUsageGuide()" [attr.aria-label]="collapsed() ? 'Usage guide' : null">
         <mat-icon>menu_book</mat-icon><span>Usage guide</span><span class="nav-guide-tag">START HERE</span>
       </button>
     </div>
