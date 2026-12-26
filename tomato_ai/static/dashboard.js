@@ -1867,7 +1867,7 @@ document.querySelector('.prompt-stepper')?.addEventListener('keydown',event=>{
 // Prompt Studio's route-specific initial state is set after the dashboard's initial data refresh.
 
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
-$('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
+$('refreshAnalytics').addEventListener('click',async()=>{const button=$('refreshAnalytics');button.disabled=true;button.classList.add('is-refreshing');try{const route=routeViews[location.pathname]?location.pathname:'/';if(route==='/mcp'){if(lastMcpTool)await callMcpTool(lastMcpTool)}else await refresh();}finally{button.disabled=false;button.classList.remove('is-refreshing')}});
 $('auditDetailClose').addEventListener('click',()=>$('auditDetailDialog').close());
 $('auditSearch').addEventListener('input',()=>loadAudit(0));
 $('auditActionFilter').addEventListener('change',()=>loadAudit(0));
