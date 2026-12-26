@@ -65,8 +65,10 @@ export class AppShellComponent implements OnInit {
       { label: 'Teams & budgets', route: '/teams', icon: 'groups' },
       { label: 'Providers & routing', route: '/providers', icon: 'hub' },
     ] },
-    { label: 'GOVERNANCE', items: [{ label: 'Audit log', route: '/audit', icon: 'receipt_long' }] },
-    { label: 'INTEGRATIONS', items: [{ label: 'MCP tools', route: '/mcp', icon: 'extension' }] },
+    { label: 'INTEGRATIONS', items: [
+      { label: 'Audit log', route: '/audit', icon: 'receipt_long' },
+      { label: 'MCP tools', route: '/mcp', icon: 'extension' },
+    ] },
   ];
 
   readonly routeCopy: Record<string, RouteMeta> = {
