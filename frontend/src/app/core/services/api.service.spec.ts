@@ -33,6 +33,17 @@ describe('ApiService authentication boundaries', () => {
     await expect(result).resolves.toEqual({ ok: true });
   });
 
+
+  it('uses an explicitly supplied team key even when an admin session exists', async () => {
+    auth.adminToken.set('admin-token');
+    const result = api.getWithBearer<{ team_id: number }>('/api/teams/42/access', 'pasted-team-key');
+    const request = http.expectOne('/api/teams/42/access');
+    expect(request.request.headers.get('Authorization')).toBe('Bearer pasted-team-key');
+    expect(request.request.withCredentials).toBe(true);
+    request.flush({ team_id: 42 });
+    await expect(result).resolves.toEqual({ team_id: 42 });
+  });
+
   it('uses only the selected team key when team-scoped access is requested', async () => {
     credentials.set(42, 'team-42-key', 7);
     const result = api.teamGet<{ team_id: number }>('/api/teams/42/access', 42);
