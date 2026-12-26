@@ -2,7 +2,6 @@ import { ChangeDetectionStrategy, Component, ElementRef, ViewChild, computed, ef
 import { DecimalPipe, PercentPipe } from '@angular/common';
 import { finalize } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { DashboardApiService, DashboardMetrics, MetricSeriesPoint, ProviderHealth, TeamSpendPoint } from '../../core/dashboard-api.service';
 import { TimeRangeService, TimePreset } from '../../core/services/time-range.service';
@@ -11,11 +10,12 @@ import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
 
 type RangePreset = TimePreset;
+const EMPTY_METRICS:DashboardMetrics={requests:0,p50_ms:null,p95_ms:null,spend_inr:0,error_rate:0,cache_hit_rate:0,trace_queue_drops:0,series:[],spend_by_team_chart:[]};
 type SystemAction = 'pause'|'resume'|'disable_keys'|'enable_issuance'|'pause_issuance';
-@Component({selector:'tomato-overview',standalone:true,imports:[DecimalPipe,PercentPipe,MatButtonModule,MatCardModule,MatProgressSpinnerModule],templateUrl:'./overview.component.html',styleUrl:'./overview.component.scss',changeDetection:ChangeDetectionStrategy.OnPush})
+@Component({selector:'tomato-overview',standalone:true,imports:[DecimalPipe,PercentPipe,MatButtonModule,MatProgressSpinnerModule],templateUrl:'./overview.component.html',styleUrl:'./overview.component.scss',changeDetection:ChangeDetectionStrategy.OnPush})
 export class OverviewComponent{
 private readonly dashboard=inject(DashboardApiService);private readonly timeRange=inject(TimeRangeService);private readonly api=inject(ApiService);readonly auth=inject(AuthService);private readonly toast=inject(ToastService);
-readonly loading=signal(false);readonly error=signal('');readonly metrics=signal<DashboardMetrics|null>(null);readonly providers=signal<ProviderHealth[]>([]);readonly providerError=signal('');readonly providerLoading=signal(false);readonly healthCheckedAt=signal<number|null>(null);
+readonly loading=signal(false);readonly error=signal('');readonly metrics=signal<DashboardMetrics|null>(null);readonly displayMetrics=computed<DashboardMetrics>(()=>this.metrics()??EMPTY_METRICS);readonly providers=signal<ProviderHealth[]>([]);readonly providerError=signal('');readonly providerLoading=signal(false);readonly healthCheckedAt=signal<number|null>(null);
 readonly selectedRange=computed<RangePreset>(()=>(this.timeRange.range().preset||'24h') as RangePreset);readonly rangeLabel=computed(()=>this.timeRange.range().label);
 readonly customOpen=signal(false);readonly customStart=signal(this.toLocalInput(new Date(Date.now()-86400000)));readonly customEnd=signal(this.toLocalInput(new Date()));
 readonly system=signal<Record<string,unknown>|null>(null);readonly systemError=signal('');readonly systemLoading=signal(false);readonly pendingAction=signal<SystemAction|null>(null);readonly confirmation=signal('');readonly systemControlStatus=signal('');private systemActionDialog?:HTMLDialogElement;
