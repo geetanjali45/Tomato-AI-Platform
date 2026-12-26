@@ -22,11 +22,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out migration branch
-        uses: actions/checkout@v4
-        with:
-          ref: feat/angular-ui-migration
-          persist-credentials: true
+      - name: Initialize SHA-256 Git checkout
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH" fetch --depth=1 origin "refs/heads/feat/angular-ui-migration:refs/remotes/origin/feat/angular-ui-migration"
+          git checkout -B feat/angular-ui-migration refs/remotes/origin/feat/angular-ui-migration
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config "http.https://github.com/.extraheader" "AUTHORIZATION: basic $AUTH"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -61,8 +69,6 @@ jobs:
             echo "No generated workspace changes to commit."
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add frontend
           git commit -m "chore(frontend): bootstrap Angular and Material Blocks workspace"
-          git push origin HEAD:feat/angular-ui-migration
+          git push origin HEAD:refs/heads/feat/angular-ui-migration
