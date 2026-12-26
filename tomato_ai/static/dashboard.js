@@ -142,7 +142,7 @@ function renderEvalProviderOptions(){
  const initialized=container.dataset.initialized==='true';
  const selected=new Set(($('evalModels').value||'').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean));
  container.replaceChildren();
- if(!configuredProviders.length){container.innerHTML='<p class="empty-state">No providers are configured. Add provider credentials in Providers &amp; routing before running an evaluation.</p>';$('evalModels').value='';container.dataset.initialized='true';return}
+ if(!configuredProviders.length){container.innerHTML='<p class="empty-state">No providers are configured. Add provider credentials in Providers &amp; routing before running an evaluation.</p>';$('evalModels').value='';container.dataset.initialized='true';refreshPromptWorkflow();return}
  configuredProviders.forEach((provider,index)=>{
   const label=document.createElement('label');label.className='eval-provider-option';
   const input=document.createElement('input');input.type='checkbox';input.value=provider;input.checked=initialized?selected.has(provider):(selected.size?selected.has(provider):index<2);
@@ -1801,7 +1801,6 @@ function refreshPromptWorkflow(){
   fields.forEach(field=>{const invalid=!field.value.trim();field.setAttribute('aria-invalid',String(invalid));field.classList.toggle('is-incomplete',invalid)});
   row.classList.toggle('has-incomplete',fields.some(field=>!field.value.trim()));
  });
- if(activePromptStep>1&&!promptStepAvailable(activePromptStep))setPromptStep(1);
 }
 function setPromptStep(step,focus=false){
  const next=Math.min(4,Math.max(1,Number(step)||1));
