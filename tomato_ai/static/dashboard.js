@@ -1843,10 +1843,7 @@ document.querySelector('.prompt-stepper')?.addEventListener('keydown',event=>{
  if(event.key==='End')target=tabs[tabs.length-1];
  if(target){event.preventDefault();target.focus();setPromptStep(Number(target.dataset.promptStep))}
 });
-setPromptStep(1);
-if(!$('evalDatasetName').value.trim())$('evalDatasetName').value=generateEvalDatasetName();
-if(!$('evalCaseRows').children.length)addEvalCase();
-setFormSnapshot('dataset')
+// Prompt Studio's route-specific initial state is set after the dashboard's initial data refresh.
 
 $('refreshOverviewProviderHealth').addEventListener('click',checkProviderHealth);
 $('refreshAudit').addEventListener('click',()=>loadAudit(auditOffset));
@@ -1949,4 +1946,8 @@ if(publicAppAccessConfigured){
  $('adminLoginCancel').classList.add('hidden');
  $('adminLoginDialog').showModal();$('adminTokenInput').focus()
 }
+setPromptStep(1);
+if(!$('evalDatasetName').value.trim())$('evalDatasetName').value=generateEvalDatasetName();
+if(!$('evalCaseRows').children.length)addEvalCase();
+setFormSnapshot('dataset');
 setInterval(()=>{if(publicAppAccessConfigured||adminToken)refresh()},15000);
