@@ -182,8 +182,13 @@ async function main() {
     for (const styleName of forwardedStyles) {
       const segments = styleName.split('/');
       const fileName = segments.pop();
-      const partialPath = join('src/app/ngm-dev-blocks/styles', ...segments, `_${fileName}.scss`);
-      if (existsSync(partialPath)) continue;
+      const stylesRoot = 'src/app/ngm-dev-blocks/styles';
+      const candidatePaths = [
+        join(stylesRoot, ...segments, `_${fileName}.scss`),
+        join(stylesRoot, ...segments, `${fileName}.scss`),
+        join(stylesRoot, ...segments, fileName),
+      ];
+      if (candidatePaths.some(existsSync)) continue;
       const styleBlockName = segments.length
         ? `styles/${[...segments, fileName].join('/')}`
         : `styles/_${fileName}`;
