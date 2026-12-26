@@ -11,7 +11,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
 
 type RangePreset = TimePreset;
-type SystemAction = 'pause'|'resume'|'disable_keys'|'enable_issuance';
+type SystemAction = 'pause'|'resume'|'disable_keys'|'enable_issuance'|'pause_issuance';
 @Component({selector:'tomato-overview',standalone:true,imports:[DatePipe,DecimalPipe,PercentPipe,MatButtonModule,MatCardModule,MatProgressSpinnerModule],templateUrl:'./overview.component.html',styleUrl:'./overview.component.scss',changeDetection:ChangeDetectionStrategy.OnPush})
 export class OverviewComponent{
 private readonly dashboard=inject(DashboardApiService);private readonly timeRange=inject(TimeRangeService);private readonly api=inject(ApiService);readonly auth=inject(AuthService);private readonly toast=inject(ToastService);
@@ -23,7 +23,7 @@ readonly actionConfig:Record<SystemAction,{phrase:string;title:string;descriptio
 pause:{phrase:'PAUSE GATEWAY',title:'Pause all gateway traffic',description:'New chat-completion requests will receive HTTP 503. Existing in-flight requests may finish.',endpoint:'/api/system/gateway',body:{enabled:false,confirmation:'PAUSE GATEWAY'},button:'Pause gateway'},
 resume:{phrase:'RESUME GATEWAY',title:'Resume gateway traffic',description:'New requests will be accepted again, subject to team keys, budgets and policies.',endpoint:'/api/system/gateway',body:{enabled:true,confirmation:'RESUME GATEWAY'},button:'Resume gateway'},
 disable_keys:{phrase:'DISABLE ALL API KEYS',title:'Disable every API key',description:'Every currently active key will stop authenticating immediately. This cannot be undone in bulk.',endpoint:'/api/system/keys/disable-all',body:{confirmation:'DISABLE ALL API KEYS'},button:'Disable all keys'},
-enable_issuance:{phrase:'ENABLE KEY ISSUANCE',title:'Allow new API keys',description:'New keys can be created again. Previously disabled keys stay disabled.',endpoint:'/api/system/keys/issuance',body:{enabled:true,confirmation:'ENABLE KEY ISSUANCE'},button:'Resume key issuance'}};
+enable_issuance:{phrase:'ENABLE KEY ISSUANCE',title:'Allow new API keys',description:'New keys can be created again. Previously disabled keys stay disabled.',endpoint:'/api/system/keys/issuance',body:{enabled:true,confirmation:'ENABLE KEY ISSUANCE'},button:'Resume key issuance'},pause_issuance:{phrase:'PAUSE KEY ISSUANCE',title:'Pause new API key issuance',description:'New API keys and team provisioning will be blocked. Existing active keys continue to work.',endpoint:'/api/system/keys/issuance',body:{enabled:false,confirmation:'PAUSE KEY ISSUANCE'},button:'Pause key issuance'}};
 constructor(){effect(()=>{this.timeRange.range();this.refresh()});effect(()=>{if(this.auth.isAdminAuthenticated())void this.loadSystemStatus();else this.system.set(null)})}
 setRange(range:RangePreset){this.timeRange.setPreset(range)}
 refresh(){const r=this.timeRange.range();this.loading.set(true);this.error.set('');this.dashboard.metrics(r.start,r.end).pipe(finalize(()=>this.loading.set(false))).subscribe({next:v=>this.metrics.set(v),error:e=>this.error.set(e?.error?.detail||e?.message||'Metrics could not be loaded.')})}
