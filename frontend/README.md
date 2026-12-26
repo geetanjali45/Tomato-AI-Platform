@@ -23,7 +23,7 @@ npm run build
 npm test -- --watch=false
 ```
 
-The production build is emitted under `dist/tomato-dashboard`. The frontend is not a replacement backend; deploy it behind the existing same-origin API or a same-origin reverse proxy so `/api/*` and `/mcp` continue to reach FastAPI.
+The production build is emitted under `dist/tomato-dashboard`. The build renders the same runtime flags used by FastAPI into `index.html`: set `TOMATO_ENVIRONMENT` and `TOMATO_PUBLIC_APP_ACCESS` in the frontend build environment (or `TOMATO_PUBLIC_DEMO_READ_ONLY` as the legacy public-access fallback). These must match the backend service's environment values; the defaults are `development` and `false`. The frontend is not a replacement backend; deploy it behind the existing same-origin API or a same-origin reverse proxy so `/api/*` and `/mcp` continue to reach FastAPI.
 
 ## Design constraints
 
