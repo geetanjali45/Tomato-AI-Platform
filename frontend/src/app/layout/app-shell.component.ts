@@ -18,6 +18,7 @@ import { UnsavedChangesService } from '../core/services/unsaved-changes.service'
 interface NavItem { label: string; route: string; icon: string; }
 interface NavGroup { label: string; items: NavItem[]; }
 interface RouteMeta { title: string; description: string; }
+interface CommandItem { label:string; detail:string; icon:string; route?:string; action?:'exportDiagnostics'; }
 
 @Component({
   selector: 'app-shell',
@@ -90,10 +91,14 @@ export class AppShellComponent implements OnInit {
     { title: 'MCP assistant', route: '/mcp', description: 'Ask about spend, cache activity, provider usage, errors, or platform traffic. “Unknown” provider activity means a request was rejected before a provider was selected, not that a provider failed.' },
   ];
 
-  readonly filteredCommands = computed(() => {
+  readonly dynamicCommands = signal<CommandItem[]>([]);
+  readonly filteredCommands = computed<CommandItem[]>(() => {
     const query = this.commandQuery.trim().toLowerCase();
-    const all = this.navGroups.flatMap(group => group.items);
-    return query ? all.filter(item => (item.label + ' ' + (this.routeCopy[item.route]?.description || '')).toLowerCase().includes(query)) : all;
+    const navigation = this.navGroups.flatMap(group => group.items.map(item => ({
+      label:item.label,detail:this.routeCopy[item.route]?.description||'',icon:item.icon,route:item.route,
+    })));
+    const all = [...navigation, ...this.dynamicCommands()];
+    return query ? all.filter(item => (item.label + ' ' + item.detail).toLowerCase().includes(query)) : all;
   });
 
   constructor() {
@@ -175,14 +180,30 @@ export class AppShellComponent implements OnInit {
     this.commandQuery = '';
     this.commandIndex = 0;
     this.commandDialog?.nativeElement.showModal();
+    if(this.auth.canRead())void this.loadCommandCatalog();
     queueMicrotask(() => this.commandSearch?.nativeElement.focus());
   }
 
   closeCommandPalette(): void { this.commandDialog?.nativeElement.close(); }
 
-  navigateFromCommand(route: string): void {
+  navigateFromCommand(item: CommandItem): void {
     this.closeCommandPalette();
-    void this.router.navigateByUrl(route);
+    if(item.action==='exportDiagnostics'){void this.exportDiagnostics();return}
+    if(item.route)void this.router.navigateByUrl(item.route);
+  }
+
+  private async loadCommandCatalog(): Promise<void> {
+    const [teamsResult,providersResult,tracesResult]=await Promise.allSettled([
+      this.api.get<Array<{id:number;name:string;routing:string}>>('/api/teams'),
+      this.api.get<{providers?:string[]}>('/api/eval/providers'),
+      this.api.get<Array<{id:string|number;provider?:string;route?:string}>|{traces?:Array<{id:string|number;provider?:string;route?:string}>}>('/api/traces?limit=500'),
+    ]);
+    const items:CommandItem[]=[{label:'Evaluation datasets',detail:'Create or edit evaluation datasets',icon:'dataset',route:'/prompts'}];
+    if(teamsResult.status==='fulfilled')for(const team of teamsResult.value||[])items.push({label:'Manage keys and quotas · '+team.name,detail:'Team #'+team.id+' · '+team.routing,icon:'key',route:'/teams?manage='+team.id});
+    if(providersResult.status==='fulfilled')for(const provider of providersResult.value.providers||[])items.push({label:'Provider · '+provider,detail:'Configured route',icon:'hub',route:'/providers'});
+    if(tracesResult.status==='fulfilled'){const response=tracesResult.value;const traces=Array.isArray(response)?response:(response.traces||[]);for(const trace of traces.slice(0,40))items.push({label:'Trace · '+trace.id,detail:(trace.provider||'unknown provider')+' · '+(trace.route||'auto'),icon:'timeline',route:'/traces?trace='+encodeURIComponent(String(trace.id))});}
+    if(this.auth.publicAppAccess()||this.auth.isAdminAuthenticated())items.push({label:'Export sanitized diagnostics',detail:'Download a safe operational report',icon:'download',action:'exportDiagnostics'});
+    this.dynamicCommands.set(items);
   }
 
   onCommandInput(value: string): void {
@@ -200,7 +221,7 @@ export class AppShellComponent implements OnInit {
       this.commandIndex = (this.commandIndex - 1 + count) % count;
     } else if (event.key === 'Enter' && count) {
       event.preventDefault();
-      this.navigateFromCommand(this.filteredCommands()[this.commandIndex].route);
+      this.navigateFromCommand(this.filteredCommands()[this.commandIndex]);
     } else if (event.key === 'Escape') {
       this.closeCommandPalette();
     }

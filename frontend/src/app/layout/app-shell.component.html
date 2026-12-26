@@ -117,14 +117,14 @@
       <kbd>ESC</kbd>
     </div>
     <div class="command-results" role="listbox" aria-label="Navigation commands">
-      @for (item of filteredCommands(); track item.route; let index = $index) {
+      @for (item of filteredCommands(); track item.label; let index = $index) {
         <button type="button" class="command-item" [class.active]="commandIndex === index"
-          role="option" [attr.aria-selected]="commandIndex === index" (click)="navigateFromCommand(item.route)">
+          role="option" [attr.aria-selected]="commandIndex === index" (click)="navigateFromCommand(item)">
           <span class="material-symbols-outlined">{{ item.icon }}</span>
-          <span><strong>{{ item.label }}</strong><small>{{ routeCopy[item.route].description }}</small></span>
+          <span><strong>{{ item.label }}</strong><small>{{ item.detail }}</small></span>
           <span class="material-symbols-outlined command-arrow">arrow_forward</span>
         </button>
-      } @empty { <p class="empty-state">No matching pages.</p> }
+      } @empty { <p class="empty-state">No matching teams, prompts, traces, or providers.</p> }
     </div>
   </div>
 </dialog>
