@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: angular-migration-bootstrap
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   bootstrap:
@@ -55,7 +55,10 @@ jobs:
 
       - name: Initialize Angular Material Blocks
         working-directory: frontend
-        run: npx --yes @ngm-dev/cli@latest init --yes
+        timeout-minutes: 8
+        env:
+          CI: "true"
+        run: npx --yes @ngm-dev/cli@latest init --yes --no-project --verbose
 
       - name: Build Angular application
         working-directory: frontend
