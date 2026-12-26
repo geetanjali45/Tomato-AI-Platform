@@ -141,7 +141,7 @@ async function main() {
     const allNames = extractBlockNames(catalogResult);
     const wanted = ['page-shell-1', 'nav-with-page-header', 'simple-table', 'area-chart-1', 'bar-chart-1', 'donut-chart-1', 'line-chart-1'];
     const selected = allNames.filter(name =>
-      name.startsWith('free-') && wanted.some(slug => name === slug || name.endsWith('/' + slug))
+      wanted.some(slug => name === slug || name.endsWith('/' + slug))
     );
     if (!selected.some(name => name.endsWith('/page-shell-1'))) {
       throw new Error(`No free page-shell-1 block found in Material Blocks catalog. Catalog names: ${allNames.join(', ')}`);
