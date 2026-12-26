@@ -1606,3 +1606,13 @@ main#appMain{scroll-behavior:auto}
 }
 #usageGuideDialog .usage-guide-routes button:hover strong{color:var(--md-sys-color-on-surface)}
 #usageGuideDialog .usage-guide-routes button:hover span{color:var(--md-sys-color-on-surface-variant)}
+
+/* Audit log: compact rows with event metadata in a focused details dialog. */
+.audit-detail-button{white-space:nowrap;padding:.42rem .75rem}
+.audit-detail-dialog{width:min(680px,calc(100vw - 2rem));max-width:680px}
+.audit-detail-dialog .modal-card{width:100%;max-width:none}
+.audit-detail-list{display:grid;gap:0;margin:1rem 0 0}
+.audit-modal-field{display:grid;grid-template-columns:minmax(115px, .38fr) minmax(0,1fr);gap:1rem;padding:.72rem 0;border-bottom:1px solid var(--border-color);overflow-wrap:anywhere}
+.audit-modal-field strong{color:var(--muted);font-size:.86rem;font-weight:600}
+.audit-modal-field span{font-size:.9rem}
+@media(max-width:520px){.audit-modal-field{grid-template-columns:1fr;gap:.25rem}}
