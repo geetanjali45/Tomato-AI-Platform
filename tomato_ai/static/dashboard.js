@@ -1332,6 +1332,7 @@ function renderRoute(path,replace=false){
  document.title=`${routeTitles[route]} · Tomato`;
  $('routeTitle').textContent=routeTitles[route];
  $('routeDescription').textContent=routeDescriptions[route];
+ $('globalTimeRange').hidden=!['/','/traces','/teams','/providers','/mcp','/audit'].includes(route);
  $('appMain').scrollTop=0;closeNavigation();
  if(route==='/traces')loadTraces();
  if(route==='/prompts')loadPrompts();
@@ -1453,7 +1454,7 @@ async function loadAudit(offset=0){
  try{
   const query=$('auditSearch').value.trim();
   const action=$('auditActionFilter').value;
-  const params=new URLSearchParams({limit:String(AUDIT_PAGE_SIZE),offset:String(auditOffset)});
+  const params=new URLSearchParams({limit:String(AUDIT_PAGE_SIZE),offset:String(auditOffset),start_time:selectedTimeRange.start.toISOString(),end_time:selectedTimeRange.end.toISOString()});
   if(query)params.set('q',query);
   if(action)params.set('action',action);
   const data=await responseData(await api(`/api/audit?${params.toString()}`));
@@ -1499,7 +1500,7 @@ async function loadAudit(offset=0){
 async function exportDiagnostics(){
  const button=$('diagnosticsExport');if(button){button.disabled=true;button.textContent='Preparing…'}
  try{
-  const data=await responseData(await api('/api/diagnostics/export'));
+  const data=await responseData(await api(timeRangeUrl('/api/diagnostics/export')));
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download=`tomato-ai-diagnostics-${new Date().toISOString().replace(/[:.]/g,'-')}.json`;
