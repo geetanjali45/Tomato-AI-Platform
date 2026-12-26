@@ -1616,3 +1616,14 @@ main#appMain{scroll-behavior:auto}
 .audit-modal-field strong{color:var(--muted);font-size:.86rem;font-weight:600}
 .audit-modal-field span{font-size:.9rem}
 @media(max-width:520px){.audit-modal-field{grid-template-columns:1fr;gap:.25rem}}
+
+
+/* Prompt workflow completion and missing-input states (Prompts & Evals only). */
+#prompts-section .prompt-step.is-complete:not(.is-current) .step-index{background:var(--m3-primary-container);border-color:var(--m3-primary);color:var(--m3-on-primary-container)}
+#prompts-section .prompt-step:disabled{opacity:.48}
+#prompts-section .step-footer-hint{max-width:440px;line-height:1.5}
+#prompts-section .prompt-stage-card [aria-invalid="true"],#prompts-section .prompt-stage-card .is-incomplete{border-color:var(--m3-error)!important;outline-color:var(--m3-error)!important}
+#prompts-section .eval-provider-block.is-incomplete{border-color:var(--m3-error)}
+#prompts-section .eval-case-row.has-incomplete{border-color:var(--m3-error)}
+#prompts-section .eval-case-row [aria-invalid="true"]{border-color:var(--m3-error)!important;outline-color:var(--m3-error)!important}
+#prompts-section .prompt-stage-card [aria-invalid="true"]:focus,#prompts-section .prompt-stage-card .is-incomplete:focus{outline:2px solid var(--m3-error);outline-offset:2px}
