@@ -5,46 +5,35 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { DashboardApiService, DashboardMetrics, ProviderHealth } from '../../core/dashboard-api.service';
-import { TimeRangeService } from '../../core/services/time-range.service';
+import { TimeRangeService, TimePreset } from '../../core/services/time-range.service';
+import { ApiService } from '../../core/services/api.service';
+import { AuthService } from '../../core/services/auth.service';
+import { ToastService } from '../../core/services/toast.service';
 
-type RangePreset = '1h' | '24h' | '7d' | '30d';
-@Component({
- selector: 'tomato-overview', standalone: true,
- imports: [DecimalPipe, PercentPipe, MatButtonModule, MatCardModule, MatProgressSpinnerModule],
- templateUrl: './overview.component.html', styleUrl: './overview.component.scss',
- changeDetection: ChangeDetectionStrategy.OnPush,
-})
-export class OverviewComponent {
- private readonly api = inject(DashboardApiService);
- private readonly timeRange = inject(TimeRangeService);
- readonly loading = signal(false); readonly error = signal('');
- readonly metrics = signal<DashboardMetrics | null>(null);
- readonly providers = signal<ProviderHealth[]>([]); readonly providerError = signal('');
- readonly selectedRange = computed<RangePreset>(() => (this.timeRange.range().preset || '24h') as RangePreset);
- readonly rangeLabel = computed(() => this.timeRange.range().label);
- constructor() { effect(() => { this.timeRange.range(); this.refresh(); }); }
- setRange(range: RangePreset): void {
-  this.timeRange.setPreset(range);
- }
- refresh(): void {
-  const range = this.timeRange.range();
-  this.loading.set(true); this.error.set('');
-  this.api.metrics(range.start, range.end)
-   .pipe(finalize(() => this.loading.set(false)))
-   .subscribe({ next: value => this.metrics.set(value), error: e => this.error.set(e?.error?.detail || e?.message || 'Metrics could not be loaded.') });
- }
- checkProviders(): void {
-  this.providerError.set('');
-  this.api.providerHealth().subscribe({
-   next: result => this.providers.set(Array.isArray(result.providers) ? result.providers : []),
-   error: e => this.providerError.set(e?.error?.detail || e?.message || 'Provider health check failed.')
-  });
- }
- formatLatency(value: number | null): string {
-  if (value === null || !Number.isFinite(Number(value))) return '—';
-  return Number(value)<1000 ? `${Number(value).toFixed(0)} ms` : `${(Number(value)/1000).toFixed(2)} s`;
- }
- formatInr(value: number): string {
-  return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(value));
- }
+type RangePreset = TimePreset;
+type SystemAction = 'pause'|'resume'|'disable_keys'|'enable_issuance';
+@Component({selector:'tomato-overview',standalone:true,imports:[DecimalPipe,PercentPipe,MatButtonModule,MatCardModule,MatProgressSpinnerModule],templateUrl:'./overview.component.html',styleUrl:'./overview.component.scss',changeDetection:ChangeDetectionStrategy.OnPush})
+export class OverviewComponent{
+private readonly dashboard=inject(DashboardApiService);private readonly timeRange=inject(TimeRangeService);private readonly api=inject(ApiService);readonly auth=inject(AuthService);private readonly toast=inject(ToastService);
+readonly loading=signal(false);readonly error=signal('');readonly metrics=signal<DashboardMetrics|null>(null);readonly providers=signal<ProviderHealth[]>([]);readonly providerError=signal('');
+readonly selectedRange=computed<RangePreset>(()=>(this.timeRange.range().preset||'24h') as RangePreset);readonly rangeLabel=computed(()=>this.timeRange.range().label);
+readonly customOpen=signal(false);readonly customStart=signal(this.toLocalInput(new Date(Date.now()-86400000)));readonly customEnd=signal(this.toLocalInput(new Date()));
+readonly system=signal<Record<string,unknown>|null>(null);readonly systemError=signal('');readonly systemLoading=signal(false);readonly pendingAction=signal<SystemAction|null>(null);readonly confirmation=signal('');
+readonly actionConfig:Record<SystemAction,{phrase:string;title:string;description:string;endpoint:string;body:Record<string,unknown>;button:string}>={
+pause:{phrase:'PAUSE GATEWAY',title:'Pause all gateway traffic',description:'New chat-completion requests will receive HTTP 503. Existing in-flight requests may finish.',endpoint:'/api/system/gateway',body:{enabled:false,confirmation:'PAUSE GATEWAY'},button:'Pause gateway'},
+resume:{phrase:'RESUME GATEWAY',title:'Resume gateway traffic',description:'New requests will be accepted again, subject to team keys, budgets and policies.',endpoint:'/api/system/gateway',body:{enabled:true,confirmation:'RESUME GATEWAY'},button:'Resume gateway'},
+disable_keys:{phrase:'DISABLE ALL API KEYS',title:'Disable every API key',description:'Every currently active key will stop authenticating immediately. This cannot be undone in bulk.',endpoint:'/api/system/keys/disable-all',body:{confirmation:'DISABLE ALL API KEYS'},button:'Disable all keys'},
+enable_issuance:{phrase:'ENABLE KEY ISSUANCE',title:'Allow new API keys',description:'New keys can be created again. Previously disabled keys stay disabled.',endpoint:'/api/system/keys/issuance',body:{enabled:true,confirmation:'ENABLE KEY ISSUANCE'},button:'Resume key issuance'}};
+constructor(){effect(()=>{this.timeRange.range();this.refresh()});effect(()=>{if(this.auth.isAdminAuthenticated())void this.loadSystemStatus();else this.system.set(null)})}
+setRange(range:RangePreset){this.timeRange.setPreset(range)}
+refresh(){const r=this.timeRange.range();this.loading.set(true);this.error.set('');this.dashboard.metrics(r.start,r.end).pipe(finalize(()=>this.loading.set(false))).subscribe({next:v=>this.metrics.set(v),error:e=>this.error.set(e?.error?.detail||e?.message||'Metrics could not be loaded.')})}
+checkProviders(){this.providerError.set('');this.dashboard.providerHealth().subscribe({next:r=>this.providers.set(Array.isArray(r.providers)?r.providers:[]),error:e=>this.providerError.set(e?.error?.detail||e?.message||'Provider health check failed.')})}
+toLocalInput(d:Date){const offset=d.getTimezoneOffset()*60000;return new Date(d.getTime()-offset).toISOString().slice(0,16)}
+applyCustomRange(){const start=new Date(this.customStart()),end=new Date(this.customEnd());if(!this.customStart()||!this.customEnd()||Number.isNaN(start.getTime())||Number.isNaN(end.getTime())||start>=end){this.error.set('Choose a valid range with a start time before its end time.');return}this.timeRange.setRange(start,end,start.toLocaleString()+' – '+end.toLocaleString(),'');this.customOpen.set(false)}
+formatLatency(v:number|null){if(v===null||!Number.isFinite(Number(v)))return'—';return Number(v)<1000?Math.round(Number(v))+' ms':(Number(v)/1000).toFixed(2)+' s'}
+formatInr(v:number){return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(v))}
+async loadSystemStatus(){this.systemLoading.set(true);this.systemError.set('');try{this.system.set(await this.dashboard.systemStatus())}catch(e){this.systemError.set(e instanceof Error?e.message:'System status could not be loaded.')}finally{this.systemLoading.set(false)}}
+requestAction(action:SystemAction){this.pendingAction.set(action);this.confirmation.set('')}
+cancelAction(){this.pendingAction.set(null);this.confirmation.set('')}
+async confirmAction(){const action=this.pendingAction();if(!action)return;const config=this.actionConfig[action];if(this.confirmation()!==config.phrase)return;this.systemLoading.set(true);this.systemError.set('');try{await this.api.post(config.endpoint,config.body);this.toast.success(config.title+' completed.');this.cancelAction();await this.loadSystemStatus()}catch(e){this.systemError.set(e instanceof Error?e.message:'System action failed.')}finally{this.systemLoading.set(false)}}
 }
