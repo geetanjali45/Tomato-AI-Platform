@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { DecimalPipe, PercentPipe } from '@angular/common';
 import { finalize } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
@@ -45,7 +45,7 @@ linePath(points:MetricSeriesPoint[],key:'requests'|'errors'|'spend_inr',max:numb
 positiveTeamSpend(points:TeamSpendPoint[]){return points.filter(team=>Number(team.spend_inr)>0)}
 maxTeamSpend(points:{spend_inr:number}[]){return Math.max(0,...points.map(p=>Number(p.spend_inr)||0))}
 barWidth(value:number,max:number){return max>0?Math.max(value>0?1:0,Math.min(100,value/max*100)):0}
-formatLatency(v:number|null){if(v===null||!Number.isFinite(Number(v)))return'—';return Number(v)<1000?Math.round(Number(v))+' ms':(Number(v)/1000).toFixed(2)+' s'}
+formatLatency(v:number|null|undefined){if(v===null||!Number.isFinite(Number(v)))return'—';return Number(v)<1000?Math.round(Number(v))+' ms':(Number(v)/1000).toFixed(2)+' s'}
 formatInr(v:number){return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(v))}
 async loadSystemStatus(){this.systemLoading.set(true);this.systemError.set('');try{this.system.set(await this.dashboard.systemStatus())}catch(e){this.systemError.set(e instanceof Error?e.message:'System status could not be loaded.')}finally{this.systemLoading.set(false)}}
 requestAction(action:SystemAction){this.systemControlStatus.set('');this.pendingAction.set(action);this.confirmation.set('')}
