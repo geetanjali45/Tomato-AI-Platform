@@ -248,6 +248,11 @@ export class AppShellComponent implements OnInit {
 
   @HostListener('document:keydown', ['$event'])
   onDocumentKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && this.mobileNavOpen()) {
+      event.preventDefault();
+      this.closeNavigation();
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       this.openCommandPalette();
