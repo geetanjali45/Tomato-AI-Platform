@@ -55,6 +55,27 @@ export class ApiService {
     }
   }
 
+  async requestWithTimeout<T>(method: string, url: string, body?: unknown, timeoutMs = 10000): Promise<T> {
+    const authHeaders = this.buildHeaders();
+    const headers: Record<string, string> = {};
+    authHeaders.keys().forEach(key => {
+      const value = authHeaders.get(key);
+      if (value !== null) headers[key] = value;
+    });
+    const response = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
+    if (!response.ok) {
+      throw new Error(String(payload?.['detail'] || payload?.['message'] || 'Request failed (' + response.status + ').'));
+    }
+    return payload as T;
+  }
+
   private async request<T>(method: string, url: string, body?: unknown, teamId?: number): Promise<T> {
     try {
       return await firstValueFrom(this.http.request<T>(method, url, {
