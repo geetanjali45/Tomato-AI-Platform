@@ -17,7 +17,7 @@ describe('MCP structured result tables', () => {
   it('renders provider usage as a structured table', () => {
     const fixture = TestBed.createComponent(McpComponent);
     fixture.componentInstance.buildTable('tomato_provider_usage', {
-      providers: [{ provider: 'groq', stage: 'primary', requests: 12, errors: 2, spend_inr: 0.25 }],
+      providers: [{ provider: 'groq', stage: 'provider_request', model: 'llama-3.3', requests: 12, errors: 2, tokens: 200, spend_inr: 0.25, avg_latency_ms: 45.4 }],
     });
     fixture.detectChanges();
     const cells = Array.from(fixture.nativeElement.querySelectorAll('tbody tr:first-child td') as NodeListOf<HTMLTableCellElement>).map(cell => cell.textContent?.trim());
