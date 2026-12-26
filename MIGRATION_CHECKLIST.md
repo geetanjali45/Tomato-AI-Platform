@@ -26,7 +26,7 @@ The Angular workspace is now present under `frontend/`. All eight route paths ha
 | MCP | Multi-turn tool assistant, supported tool routing, JSON-RPC inspector, range parsing | IMPLEMENTED — UNVERIFIED |
 | Audit | Search, action filter, paginated events, metadata-labeled event-detail modal | IMPLEMENTED — BUILD + PAGE SMOKE VERIFIED; PARITY UNVERIFIED |
 
-The latest code head (`d82dd9d`) passed GitHub Actions run #142: `npm ci`, Angular production build, runtime-configuration rendering, and Vitest. Vitest reports **11 test files and 30 passing tests**, including all-eight-workspace smoke renders, route registration, time-range behavior, team credential isolation, admin/team API authorization boundaries, SSE framing/final-chunk handling, structured MCP result tables, audit metadata labels, team budget thresholds/A/B rows, and shared unsaved-change tracking. These checks verify compilation and focused component/service behavior, not browser-level visual parity or full API-backed end-to-end behavior.
+The latest code head (`d82dd9d`) passed GitHub Actions run #142: `npm ci`, Angular production build, runtime-configuration rendering, and Vitest. The baseline source maps are documented in `MIGRATION_CONTROL_MAP.md` (234 element IDs, 127 function declarations, inline and direct event registrations) and `MIGRATION_API_MAP.md` (34 API endpoint families and shared auth paths). Vitest reports **11 test files and 30 passing tests**, including all-eight-workspace smoke renders, route registration, time-range behavior, team credential isolation, admin/team API authorization boundaries, SSE framing/final-chunk handling, structured MCP result tables, audit metadata labels, team budget thresholds/A/B rows, and shared unsaved-change tracking. These checks verify compilation and focused component/service behavior, not browser-level visual parity or full API-backed end-to-end behavior.
 
 ## Recent parity corrections (source-level; browser parity still unverified)
 
@@ -45,7 +45,7 @@ These changes are covered by focused CI tests where applicable. Browser visual c
 ## Existing application baseline
 
 - [x] Capture the initial dashboard template, stylesheet, JavaScript, route, and API baseline in [MIGRATION_SOURCE_INVENTORY.md](./MIGRATION_SOURCE_INVENTORY.md).
-- [x] Generate the baseline control/event inventory: all 234 HTML IDs, 127 named JavaScript functions, 26 inline handlers, and the source lines containing event registrations are catalogued in `MIGRATION_CONTROL_MAP.md`. Angular method-level mapping and behavior parity remain unverified.
+- [x] Generate baseline control/event/API/auth source maps: all 234 HTML IDs, 127 named JavaScript functions, inline/direct event registrations, 34 API endpoint families, and shared auth paths are catalogued in `MIGRATION_CONTROL_MAP.md` and `MIGRATION_API_MAP.md`. Angular method-level mapping and behavior parity remain unverified.
 - [ ] Maintain the current left alignment of headings and descriptions.
 - [ ] Preserve theme-driven accent colors; do not hardcode bright tomato red in theme-aware UI.
 - [ ] Preserve dark/light theme, density, responsive behavior, keyboard access, and accessibility semantics.
