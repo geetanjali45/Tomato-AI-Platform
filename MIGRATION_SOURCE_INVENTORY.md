@@ -310,27 +310,25 @@ Shared services:
 - `core/services/toast.service.ts`: application notifications.
 - `core/dashboard-api.service.ts`: overview metrics, provider health and system status.
 
-## Latest automated verification evidence
+## Current implementation and verification state
 
-At feature-branch commit `c94f8d73c6cd9708d94ddba10b99fe2df1735b8863cb8043a21481effe1f68b3`, GitHub Actions run #137 completed:
-- `npm ci`
-- Angular production build
-- Vitest: 11 test files passed, 30 tests passed.
-- Page smoke coverage for all eight Angular workspaces.
-- Route registration/lazy-loading, shared time-range serialization, team credential isolation, admin/team API authorization, team-key-authenticated SSE streaming and final-frame parsing, structured MCP tables, audit metadata labels, team budget/A-B presentation, and shared unsaved-change tracking.
+- The baseline was compared against the current `main` source: 234 legacy HTML IDs, 133 named JavaScript function bindings (127 declarations and 6 arrow functions), 26 inline handlers, 98 registered listeners, and 34 API endpoint families are inventoried in the source maps.
+- All eight original routes have dedicated Angular components and are registered as lazy-loaded routes.
+- The feature branch now serves the Angular browser bundle from FastAPI at `/` and falls back to Angular for client-side routes. Existing API routers and the Python/FastAPI backend remain in place.
+- The Dockerfile builds Angular in a Node 22 stage. `render-build.sh` builds Angular for the existing native-Python Render runtime when that service's build command is configured to use it.
+- No automated test files, test target, npm test script, or migration GitHub Actions workflow are maintained, per the owner's direction. No tests have been run.
+- The most recent successful Angular production build predates the latest implementation edits. No build or browser/runtime session has been run after those edits. Full visual, API-backed, responsive and interaction parity is therefore not yet verified.
+- The live Render service remains configured to deploy `main` with its native-Python build command. Its settings have not been changed. When the owner chooses to deploy this branch, the service must point to this branch and use `bash render-build.sh` as its build command (or switch to the repository Dockerfile).
 
-This verifies compilation and smoke-level rendering, not full behavior parity. No browser-based visual comparison or full API-backed end-to-end session has been recorded yet.
-
-## Remaining parity work
+## Remaining manual parity work
 
 - Finish the detailed per-control/event/API/auth mapping above and attach implementation references for every old control.
-- Verify every mutation and read path against the actual backend response shape, permission boundary, validation and failure states.
-- Verify prompt evaluation progress, cancellation and result parity with real configured providers.
-- Verify the refund SSE protocol and team isolation against a running backend with real test-team credentials and real imported order fixtures.
-- Verify all destructive controls and team-key revocation/one-time reveal behavior end-to-end.
-- Perform browser-based visual comparisons at desktop and mobile breakpoints, keyboard/focus/accessibility review, and browser history/unsaved-change regression checks.
-- Keep the production entry point on the existing dashboard until the evidence ledger is complete and the owner approves cutover.
-
+- Manually review every read and mutation path against the actual backend response shape, permission boundary, validation and failure states.
+- Manually review prompt evaluation progress, cancellation and result behavior with configured providers.
+- Manually review refund SSE framing, team isolation, order import and actual tool execution using a real team credential and real imported order records.
+- Manually review destructive controls and team-key revocation/one-time reveal behavior.
+- Compare the old and Angular UI at desktop and mobile breakpoints; review keyboard/focus/accessibility, browser history and unsaved-change behavior.
+- Do not change the live Render service or `main` without the owner's explicit approval.
 
 ## Additional implementation corrections (2026-12-26)
 
@@ -341,4 +339,4 @@ This verifies compilation and smoke-level rendering, not full behavior parity. N
 - Workspaces that depend on admin/public access now initialize when access becomes available after sign-in.
 - SSE parsing now handles CRLF-delimited frames, multi-line `data:` payloads, decoder flush, and a final event without a trailing blank line.
 
-The command palette also restores live team-key/quota, configured-provider, recent-trace, dataset and diagnostics commands; team and trace query deep links open their respective drawers and are cleared on close. Audit/trace detail dialogs now synchronize Escape dismissal with their selected state. The Team drawer includes the original sticky unsaved-change bar, and the responsive navigation breakpoint matches the legacy 900px behavior.\n\nThe latest CI run is a production compile plus focused unit/smoke tests. No browser session, real FastAPI-backed end-to-end session, or old-vs-new screenshot comparison has been performed, so the feature-parity/release gates remain open.
+The command palette also restores live team-key/quota, configured-provider, recent-trace, dataset and diagnostics commands; team and trace query deep links open their respective drawers and are cleared on close. Audit/trace detail dialogs now synchronize Escape dismissal with their selected state. The Team drawer includes the original sticky unsaved-change bar, and the responsive navigation breakpoint matches the legacy 900px behavior.\n\nNo automated tests or test workflows are maintained. The latest known successful Angular build predates the most recent implementation edits; no post-edit build, browser session, real FastAPI-backed interaction session, or old-vs-new screenshot comparison has been performed. The feature-parity/release gates remain open.

@@ -501,4 +501,4 @@ These are source lines containing event registration calls, including delegated/
 2. Confirm every direct and delegated handler has an Angular equivalent, including keyboard, cancellation, modal close, before-unload, and browser-history behavior.
 3. Confirm state transitions and exact API/auth behavior against `MIGRATION_SOURCE_INVENTORY.md`.
 4. Record visual, responsive, accessibility, validation, empty, loading, failure, and confirmation evidence before changing a row from `MAPPED — UNVERIFIED`.
-5. Do not remove legacy dashboard files or switch the production entry point until all applicable rows and release gates are verified.
+5. The feature branch now serves Angular at the FastAPI dashboard entry point. Do not change `main` or the live Render service until applicable rows are manually reviewed and the owner approves deployment.

@@ -2,7 +2,7 @@
 
 Baseline: `ae118a0914953dc0e7331181cf3129fbd5c86758538ddbad6ba35f534836b159`. Compared against branch `feat/angular-ui-migration`.
 
-This is an explicit inventory of all **133** named function bindings (127 function declarations and 6 named arrow-function bindings) in the legacy `tomato_ai/static/dashboard.js`. Each function is assigned to its Angular page, shell, or shared service. It is a source-level ownership map, not a claim that every interaction has been browser-verified. Rows remain pending behavioral parity review until tests and live interaction evidence cover their original behavior.
+This is an explicit inventory of all **133** named function bindings (127 function declarations and 6 named arrow-function bindings) in the legacy `tomato_ai/static/dashboard.js`. Each function is assigned to its Angular page, shell, or shared service. It is a source-level ownership map, not a claim that every interaction has been browser-verified. Rows remain pending manual behavioral parity review against their original state changes, validation, API payloads, permissions, error states, keyboard behavior and navigation.
 
 | Legacy function | Functional area | Angular owner | Migration approach | Status |
 |---|---|---|---|---|
@@ -146,5 +146,5 @@ This is an explicit inventory of all **133** named function bindings (127 functi
 - Do not count a function as migrated solely because its name appears in a component. Verify its state changes, validation, API payload, authorization, error/empty/loading states, keyboard behavior and navigation effect.
 - Declarative Angular templates replace legacy DOM-rendering helpers where appropriate; their output and accessibility still require visual and interaction checks.
 - Shared helpers must retain admin-vs-team-key precedence, same-origin credentials, in-memory secret handling and unsaved-change protections.
-- MCP question parsing retains the complete legacy time vocabulary (seconds/secs/s, minutes/mins, hours/hrs/h, days/d, weeks/w, today, yesterday, this month); regression tests pass in CI.
+- MCP question parsing retains the complete legacy time vocabulary (seconds/secs/s, minutes/mins, hours/hrs/h, days/d, weeks/w, today, yesterday, this month); its behavior still requires manual parity review.
 - Any function found on `main` after the baseline must be added to this map and migrated before the Angular migration is considered complete.
