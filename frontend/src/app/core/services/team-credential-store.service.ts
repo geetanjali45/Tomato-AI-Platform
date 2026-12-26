@@ -54,12 +54,12 @@ export class TeamCredentialStore {
   remove(teamId:number,keyId?:number):void {
     const removed:string[]=[];
     for(const record of this.records.values())if(record.teamId===teamId&&(keyId===undefined||record.keyId===keyId)){this.records.delete(record.id);removed.push(record.id)}
-    if(removed.includes(this.activeCredentialId()||''))this.setPreferredTeam(teamId);
+    if(removed.includes(this.activeCredentialId()||''))this.setActiveCredential(null);
   }
   removeRecord(id:string):void {
     const record=this.records.get(id);if(!record)return;
     this.records.delete(id);
-    if(this.activeCredentialId()===id)this.setPreferredTeam(record.teamId);
+    if(this.activeCredentialId()===id)this.setActiveCredential(null);
   }
   clearAll():void{this.records.clear();this.setActiveCredential(null)}
   has(teamId:number):boolean{return [...this.records.values()].some(item=>item.teamId===teamId)}
