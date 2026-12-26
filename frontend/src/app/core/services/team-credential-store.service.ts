@@ -12,8 +12,11 @@ export class TeamCredentialStore {
 
   set(teamId:number,key:string,keyId?:number,label?:string):string {
     if(!Number.isFinite(teamId)||!key.trim())return '';
+    const normalized=key.trim();
+    const existing=[...this.records.values()].find(item=>item.teamId===teamId&&item.key===normalized);
+    if(existing){if(keyId!==undefined)existing.keyId=keyId;if(label?.trim())existing.label=label.trim();return existing.id}
     const id=String(++this.sequence);
-    this.records.set(id,{id,teamId,key:key.trim(),keyId,label:label?.trim()||'Team #'+teamId+' key'});
+    this.records.set(id,{id,teamId,key:normalized,keyId,label:label?.trim()||'Team #'+teamId+' key'});
     return id;
   }
   setActiveCredential(id:string|null):void {

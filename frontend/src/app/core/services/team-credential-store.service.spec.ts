@@ -8,6 +8,8 @@ describe('TeamCredentialStore', () => {
     const second = store.set(10, 'team-ten-second', 2, 'second key');
     store.set(20, 'team-twenty', 3, 'other team');
     expect(store.entries()).toHaveLength(3);
+    expect(store.set(10, 'team-ten-second', 2, 'Second key renamed')).toBe(second);
+    expect(store.entries()).toHaveLength(3);
     store.setActiveCredential(second);
     expect(store.preferredTeamId()).toBe(10);
     expect(store.get(10)).toBe('team-ten-second');
