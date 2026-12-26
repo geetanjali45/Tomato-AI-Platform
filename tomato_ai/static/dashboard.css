@@ -1666,7 +1666,7 @@ main#appMain{scroll-behavior:auto}
   flex:0 1 auto;
   width:auto;
   max-width:100%;
-  margin-left:54px;
+  margin-left:0;
   justify-content:flex-start;
   flex-wrap:nowrap;
   align-self:flex-start;
