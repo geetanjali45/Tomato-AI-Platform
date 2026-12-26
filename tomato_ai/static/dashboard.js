@@ -1672,6 +1672,7 @@ async function signInAdmin(event){
    headers:{Authorization:'Bearer '+token},
   }));
   adminToken=token;$('adminTokenInput').value='';$('adminLoginDialog').close();
+  setPublicAppAccess(publicAppAccessConfigured);
   await refresh();
  }catch(error){setMessage('adminLoginStatus',error.message,'error')}
  finally{button.disabled=false}
