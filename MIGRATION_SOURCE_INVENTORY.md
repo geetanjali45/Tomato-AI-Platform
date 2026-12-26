@@ -21,6 +21,10 @@ Backend files to treat as contract references, not migration targets:
 - `tomato_ai/storage.py` — persisted data and audit behavior.
 - `tomato_ai/gateway.py` — OpenAI-compatible gateway and streaming behavior.
 
+## Control-level source map
+
+The complete baseline element/event inventory is maintained in [`MIGRATION_CONTROL_MAP.md`](./MIGRATION_CONTROL_MAP.md). It records all 234 static HTML IDs, their enclosing route section (or global shell), inline handler attributes, direct listener event names/source lines, and the owning Angular component target. It also lists all 127 named JavaScript functions and 96 source lines containing event registration. This is a source mapping aid only; every row remains `MAPPED — UNVERIFIED` until its Angular method, API/auth contract, visual behavior, and interaction states are verified.
+
 ## Existing route inventory
 
 The JavaScript route map contains eight views. The README's route summary omits `/audit`; the actual dashboard route map and implementation take precedence.
@@ -284,7 +288,7 @@ The exact old/new state transitions must be recorded before replacing these hand
 
 ## Angular implementation inventory (feature branch)
 
-The Angular frontend now lives in `frontend/`; the original Python/FastAPI backend and legacy dashboard files remain unchanged. All eight routes are lazy-loaded from `frontend/src/app/app.routes.ts` and use dedicated page components:
+The Angular frontend now lives in `frontend/`; the original Python/FastAPI backend and legacy dashboard files remain unchanged. The production Angular build renders the backend-compatible `TOMATO_ENVIRONMENT` and `TOMATO_PUBLIC_APP_ACCESS` flags into `frontend/dist/tomato-dashboard/browser/index.html`; deployment still requires SPA fallback and same-origin API routing. All eight routes are lazy-loaded from `frontend/src/app/app.routes.ts` and use dedicated page components:
 
 | Route | Angular page | Implemented behavior |
 |---|---|---|
