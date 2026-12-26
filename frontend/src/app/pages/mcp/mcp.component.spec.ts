@@ -21,7 +21,7 @@ describe('MCP structured result tables', () => {
     });
     fixture.detectChanges();
     const cells = Array.from(fixture.nativeElement.querySelectorAll('tbody tr:first-child td') as NodeListOf<HTMLTableCellElement>).map(cell => cell.textContent?.trim());
-    expect(cells).toEqual(['groq', 'Provider request', '—', '12', '2', '0', '₹0.25000000', '0.0 ms']);
+    expect(cells).toEqual(['groq', 'Provider request', 'llama-3.3', '12', '2', '200', '₹0.25000000', '45.4 ms']);
   });
 
   it('shows recent failure records without inventing missing fields', () => {
