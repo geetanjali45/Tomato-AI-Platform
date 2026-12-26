@@ -79,11 +79,12 @@ export class TracesComponent {
   });
   readonly pageSummary = computed(() => {
     const total = this.filteredTraces().length;
-    if (!total) return '0 traces';
+    if (!total) return '0–0 of 0';
     const start = (Math.min(this.page(), this.pageCount()) - 1) * this.pageSize() + 1;
     const end = Math.min(total, start + this.pageSize() - 1);
-    return 'Showing ' + start.toLocaleString() + '–' + end.toLocaleString() + ' of ' +
-      (this.allTraces().length >= 500 ? '500+' : total.toLocaleString());
+    const unknownTotal = this.allTraces().length >= 500 && total >= 500;
+    return start.toLocaleString() + '–' + end.toLocaleString() + ' of ' +
+      (unknownTotal ? '500+' : total.toLocaleString());
   });
   readonly selectedTrace = computed(() => {
     const id = this.activeTraceId();

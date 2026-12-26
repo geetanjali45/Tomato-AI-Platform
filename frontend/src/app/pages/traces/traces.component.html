@@ -27,7 +27,7 @@
       </tr></thead>
       <tbody id="traceRows">
         @for (trace of pageRows(); track trace.id) {
-          <tr class="trace-row" [class.is-active]="isActive(trace)" [attr.data-trace-id]="trace.id"
+          <tr class="trace-row" [class.is-active]="isActive(trace)" [attr.aria-current]="isActive(trace) ? 'true' : 'false'" [attr.data-trace-id]="trace.id"
             tabindex="0" [attr.aria-label]="'Open trace details for team ' + trace.team_id"
             (click)="openTraceDetails(trace)" (keydown)="onRowKeydown($event, trace)">
             <td><span class="trace-team-number">#{{ formatNumber(trace.team_id) }}</span><span class="trace-time" [title]="traceTimestamp(trace)">{{ traceTime(trace) }}</span></td>
@@ -45,6 +45,7 @@
       </tbody>
     </table>
   </div>
+  @if (filteredTraces().length) {
   <div id="tracePagination" class="table-pagination">
     <span>{{ pageSummary() }}</span>
     <div class="button-row">
@@ -53,6 +54,7 @@
       <button mat-button class="secondary" type="button" [disabled]="page() >= pageCount()" (click)="goToPage(page() + 1)">Next</button>
     </div>
   </div>
+}
 </section>
 
 <dialog #traceDrawer class="trace-drawer" aria-labelledby="traceDrawerTitle" (cancel)="$event.preventDefault();closeTraceDetails()">
