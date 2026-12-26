@@ -56,10 +56,6 @@
           [attr.aria-label]="theme.currentTheme() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'">
           <mat-icon>{{ themeIcon() }}</mat-icon>
         </button>
-        <button id="densityToggle" mat-icon-button class="icon-button" type="button" (click)="toggleDensity()"
-          [attr.aria-label]="theme.density() === 'compact' ? 'Use comfortable density' : 'Use compact density'">
-          <mat-icon>{{ densityIcon() }}</mat-icon>
-        </button>
         @if (auth.canRead()) {
           <button id="diagnosticsExport" mat-button class="secondary diagnostics-button" type="button" (click)="exportDiagnostics()">Export diagnostics</button>
         }
@@ -76,6 +72,7 @@
 
     <main id="appMain" class="app-main" tabindex="-1">
       @if (auth.publicAppAccess() && !auth.isAdminAuthenticated()) {
+        <div id="status" class="inline-status" role="status" aria-live="polite"></div>
         <p id="publicAccessModeNote" class="read-only-mode-note" role="note">Public read-only access is enabled. Administrative changes require an admin session.</p>
       }
       <router-outlet />
@@ -109,17 +106,16 @@
   </div>
 </dialog>
 
-<dialog id="commandPalette" #commandDialog class="modal command-dialog" aria-label="Command palette">
+<dialog id="commandPalette" #commandDialog class="modal command-dialog" aria-labelledby="commandPaletteTitle">
   <div class="modal-card command-palette">
+    <div class="command-palette-heading"><div><span class="section-kicker">QUICK NAVIGATION</span><h2 id="commandPaletteTitle">Command palette</h2></div><button id="commandPaletteClose" class="secondary" type="button" (click)="closeCommandPalette()">Close <kbd>Esc</kbd></button></div>
     <div class="command-search">
       <span class="material-symbols-outlined">search</span>
       <input id="commandSearch" #commandSearch type="search" placeholder="Search teams, keys, prompts, datasets, traces, providers…"
         aria-label="Search teams, keys, prompts, datasets, traces, and providers" [value]="commandQuery"
         (input)="onCommandInput($any($event.target).value)" (keydown)="onCommandKeydown($event)">
-      <kbd>ESC</kbd>
-      <button id="commandPaletteClose" class="secondary" type="button" (click)="closeCommandPalette()" aria-label="Close command palette">×</button>
     </div>
-    <div id="commandResults" class="command-results" role="listbox" aria-label="Navigation commands">
+    <div id="commandResults" class="command-results" role="listbox" aria-label="Available commands">
       @for (item of filteredCommands(); track item.label + item.detail; let index = $index) {
         <button type="button" class="command-item" [class.active]="commandIndex === index"
           role="option" [attr.aria-selected]="commandIndex === index" (click)="navigateFromCommand(item)">
@@ -129,6 +125,7 @@
         </button>
       } @empty { <p class="empty-state">No matching teams, prompts, traces, or providers.</p> }
     </div>
+    <div class="command-palette-footer"><span>↑ ↓ navigate · Enter open</span><button id="densityToggle" class="secondary" type="button" (click)="toggleDensity()">{{theme.density()==='compact'?'Comfortable rows':'Compact rows'}}</button></div>
   </div>
 </dialog>
 
