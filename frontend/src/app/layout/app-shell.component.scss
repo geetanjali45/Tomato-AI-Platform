@@ -36,6 +36,5 @@
   .top-description { max-width:42vw; font-size:10px; }
   .top-actions .docs-link,.top-actions .diagnostics-button,.top-actions .admin-access-button { display:none; }
   .app-main { height:calc(100vh - 62px); padding:16px 12px 28px; }
-  .sidebar-collapse-toggle { display:none; }
 }
 @media (max-width:520px) { .palette-trigger kbd,.palette-trigger span,.top-description { display:none; } }
