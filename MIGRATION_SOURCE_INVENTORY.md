@@ -308,10 +308,10 @@ Shared services:
 
 ## Latest automated verification evidence
 
-At feature-branch commit `7ab757ca1bf902c7110485fc866bb0f277f9efeabd78f9b0555540dcdc656089`, GitHub Actions run #113 completed:
+At feature-branch commit `c94f8d73c6cd9708d94ddba10b99fe2df1735b8863cb8043a21481effe1f68b3`, GitHub Actions run #137 completed:
 - `npm ci`
 - Angular production build
-- Vitest: 10 test files passed, 30 tests passed.
+- Vitest: 11 test files passed, 30 tests passed.
 - Page smoke coverage for all eight Angular workspaces.
 - Route registration/lazy-loading, shared time-range serialization, team credential isolation, admin/team API authorization, team-key-authenticated SSE streaming and final-frame parsing, structured MCP tables, audit metadata labels, team budget/A-B presentation, and shared unsaved-change tracking.
 
@@ -331,10 +331,10 @@ This verifies compilation and smoke-level rendering, not full behavior parity. N
 ## Additional implementation corrections (2026-12-26)
 
 - Audit detail presentation was aligned with the original modal; metadata uses the original display labels and stale asynchronous search responses are discarded.
-- Team provisioning and management were restored to a modal and right-side drawer respectively. The team directory includes the original budget utilization thresholds, progress indicators, and 10-row pagination. A/B analytics use the backend's `arms` response shape and the shared selected time range.
+- Team provisioning and management were restored to a modal and right-side drawer respectively. The team directory includes the original budget utilization thresholds, progress indicators, and 10-row pagination. A/B analytics use the backend's `arms` response shape and the shared selected time range. The refund assistant credential store preserves multiple distinct keys per team, deduplicates repeated registrations, and supports explicit selected-versus-active key connection; one-time key reveal can activate the exact key.
 - Team key listing now uses the selected team's bearer credential, matching the backend `require_team_access` contract.
 - Team switching/provisioning respects dirty team settings. A shared unsaved-change tracker blocks admin sign-out when prompt, dataset, or team edits remain pending.
 - Workspaces that depend on admin/public access now initialize when access becomes available after sign-in.
 - SSE parsing now handles CRLF-delimited frames, multi-line `data:` payloads, decoder flush, and a final event without a trailing blank line.
 
-The command palette also restores live team-key/quota, configured-provider, recent-trace, dataset and diagnostics commands; team and trace query deep links open their respective drawers and are cleared on close. The Team drawer includes the original sticky unsaved-change bar, and the responsive navigation breakpoint matches the legacy 900px behavior.\n\nThe latest CI run is a production compile plus focused unit/smoke tests. No browser session, real FastAPI-backed end-to-end session, or old-vs-new screenshot comparison has been performed, so the feature-parity/release gates remain open.
+The command palette also restores live team-key/quota, configured-provider, recent-trace, dataset and diagnostics commands; team and trace query deep links open their respective drawers and are cleared on close. Audit/trace detail dialogs now synchronize Escape dismissal with their selected state. The Team drawer includes the original sticky unsaved-change bar, and the responsive navigation breakpoint matches the legacy 900px behavior.\n\nThe latest CI run is a production compile plus focused unit/smoke tests. No browser session, real FastAPI-backed end-to-end session, or old-vs-new screenshot comparison has been performed, so the feature-parity/release gates remain open.
