@@ -8,7 +8,7 @@ import { AuthService } from '../core/services/auth.service';
 import { TeamCredentialStore } from '../core/services/team-credential-store.service';
 import { TimeRangeService } from '../core/services/time-range.service';
 import { ToastService } from '../core/services/toast.service';
-import { DashboardApiService } from '../core/dashboard-api.service';
+import { DashboardApiService, DashboardMetrics } from '../core/dashboard-api.service';
 import { OverviewComponent } from './overview/overview.component';
 import { TracesComponent } from './traces/traces.component';
 import { PromptsComponent } from './prompts/prompts.component';
@@ -31,7 +31,7 @@ const apiStub = {
   postEventStream: vi.fn(),
 };
 const dashboardStub = {
-  metrics: vi.fn(() => of({ requests: 0, p50_ms: null, p95_ms: null, spend_inr: 0, error_rate: 0, cache_hit_rate: 0, trace_queue_drops: 0, series: [], spend_by_team_chart: [] })),
+  metrics: vi.fn(() => of<DashboardMetrics>({ requests: 0, p50_ms: null, p95_ms: null, spend_inr: 0, error_rate: 0, cache_hit_rate: 0, trace_queue_drops: 0, series: [], spend_by_team_chart: [] })),
   providerHealth: vi.fn(() => of({ providers: [] })),
   systemStatus: vi.fn(() => Promise.resolve({})),
 };
@@ -92,7 +92,7 @@ describe('Angular workspace page smoke tests', () => {
     expect(page.querySelector('h1')?.textContent).toContain('Activity');
   });
   it('renders the legacy request/error and spend line charts with their labels and empty-state behavior', async () => {
-    dashboardStub.metrics.mockReturnValueOnce(of({
+    dashboardStub.metrics.mockReturnValueOnce(of<DashboardMetrics>({
       requests: 30, p50_ms: 20, p95_ms: 40, spend_inr: 0.375,
       error_rate: 0.1, cache_hit_rate: 0.5, trace_queue_drops: 0,
       series: [
