@@ -201,6 +201,6 @@ npm ci
 npm start
 ```
 
-The Angular dev-server proxy forwards `/api`, `/mcp`, `/docs`, and `/openapi.json` to FastAPI. Production assets are generated under `frontend/dist/tomato-dashboard/browser`.
+The Angular dev-server proxy forwards `/api`, `/mcp`, `/docs`, and `/openapi.json` to FastAPI. Production assets are generated under `frontend/dist/tomato-dashboard`.
 
 See `MIGRATION_CHECKLIST.md` for implementation status and remaining verification gates, and `MIGRATION_SOURCE_INVENTORY.md` for the source-to-Angular mapping.

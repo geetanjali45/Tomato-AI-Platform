@@ -30,7 +30,7 @@ describe('MCP structured result tables', () => {
       recent: [{ category: 'timeout', stage: 'primary', provider: 'openai', latency_ms: 1200 }],
     });
     fixture.detectChanges();
-    const cells = Array.from(fixture.nativeElement.querySelectorAll('tbody tr:first-child td')).map((cell: Element) => cell.textContent?.trim());
+    const cells = Array.from(fixture.nativeElement.querySelectorAll('tbody tr:first-child td') as NodeListOf<HTMLTableCellElement>).map(cell => cell.textContent?.trim());
     expect(cells).toEqual(['timeout', 'primary', 'openai', '1200 ms']);
   });
 });

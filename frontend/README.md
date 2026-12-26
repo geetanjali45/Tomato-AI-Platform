@@ -23,7 +23,7 @@ npm run build
 npm test -- --watch=false
 ```
 
-The production build is emitted under `dist/tomato-dashboard/browser`. The frontend is not a replacement backend; deploy it behind the existing same-origin API or a same-origin reverse proxy so `/api/*` and `/mcp` continue to reach FastAPI.
+The production build is emitted under `dist/tomato-dashboard`. The frontend is not a replacement backend; deploy it behind the existing same-origin API or a same-origin reverse proxy so `/api/*` and `/mcp` continue to reach FastAPI.
 
 ## Design constraints
 
