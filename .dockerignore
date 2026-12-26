@@ -1,6 +1,11 @@
-.env
 .git
-*.sqlite3*
-__pycache__
 .venv
 venv
+__pycache__
+*.pyc
+.env
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+frontend/node_modules
+frontend/dist
