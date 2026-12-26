@@ -1,14 +1,15 @@
 <div class="app-shell" [class.sidebar-collapsed]="collapsed()">
   <aside id="sidebar" class="sidebar" [class.open]="mobileNavOpen()" aria-label="Primary navigation">
+    <button id="sidebarClose" class="sidebar-close" type="button" (click)="closeNavigation()" aria-label="Close navigation">×</button>
     <div class="sidebar-header">
-      <a class="brand" routerLink="/" (click)="closeNavigation()" aria-label="Tomato AI overview">
-        <img src="/favicon.svg" alt="" width="32" height="32">
-        <span class="brand-wordmark">Tomato<small>AI PLATFORM</small></span>
-      </a>
-      <button mat-icon-button class="sidebar-collapse-toggle" type="button" (click)="toggleSidebar()"
-        [attr.aria-label]="collapsed() ? 'Expand sidebar' : 'Collapse sidebar'">
-        <mat-icon>{{ collapsed() ? 'chevron_right' : 'chevron_left' }}</mat-icon>
+      <button id="navToggle" class="nav-toggle sidebar-collapse-toggle" type="button" (click)="toggleSidebar()"
+        [attr.aria-label]="collapsed() ? 'Expand sidebar' : 'Collapse sidebar'"
+        [attr.aria-expanded]="!collapsed()" aria-controls="sidebar">
+        <span class="hamburger" aria-hidden="true"><i></i><i></i><i></i></span>
       </button>
+      <a class="brand" routerLink="/" (click)="closeNavigation()" aria-label="Tomato AI overview">
+        <span class="brand-mark" aria-hidden="true"></span><span>Tomato<small>AI PLATFORM</small></span>
+      </a>
     </div>
     <div class="sidebar-context"><span class="sidebar-caption">GATEWAY OPERATIONS</span></div>
     <nav aria-label="Workspace navigation">
@@ -27,7 +28,8 @@
       </mat-nav-list>
     </nav>
     <div class="sidebar-guide">
-      <button mat-button type="button" class="nav-guide-button" (click)="openUsageGuide()">
+      <div class="nav-group-label">GETTING STARTED</div>
+      <button id="usageGuideOpen" mat-button type="button" class="nav-guide-button" (click)="openUsageGuide()">
         <mat-icon>menu_book</mat-icon><span>Usage guide</span><span class="nav-guide-tag">START HERE</span>
       </button>
     </div>
@@ -42,31 +44,31 @@
 
   <div class="main-column">
     <mat-toolbar class="top">
-      <button mat-icon-button class="nav-toggle" type="button" (click)="toggleSidebar()" aria-label="Toggle navigation">
+      <button id="mobileNavToggle" mat-icon-button class="nav-toggle" type="button" (click)="toggleSidebar()" aria-label="Open navigation" [attr.aria-expanded]="mobileNavOpen()" aria-controls="sidebar">
         <mat-icon>menu</mat-icon>
       </button>
       <div class="top-title">
-        <strong>{{ routeMeta().title }}</strong>
-        <span class="top-description">{{ routeMeta().description }}</span>
+        <strong id="routeTitle">{{ routeMeta().title }}</strong>
+        <span id="routeDescription" class="top-description">{{ routeMeta().description }}</span>
       </div>
       <div class="top-actions">
-        <button mat-icon-button class="icon-button" type="button" (click)="toggleTheme()"
+        <button id="themeToggle" mat-icon-button class="icon-button" type="button" (click)="toggleTheme()"
           [attr.aria-label]="theme.currentTheme() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'">
           <mat-icon>{{ themeIcon() }}</mat-icon>
         </button>
-        <button mat-icon-button class="icon-button" type="button" (click)="toggleDensity()"
+        <button id="densityToggle" mat-icon-button class="icon-button" type="button" (click)="toggleDensity()"
           [attr.aria-label]="theme.density() === 'compact' ? 'Use comfortable density' : 'Use compact density'">
           <mat-icon>{{ densityIcon() }}</mat-icon>
         </button>
         @if (auth.canRead()) {
-          <button mat-button class="secondary diagnostics-button" type="button" (click)="exportDiagnostics()">Export diagnostics</button>
+          <button id="diagnosticsExport" mat-button class="secondary diagnostics-button" type="button" (click)="exportDiagnostics()">Export diagnostics</button>
         }
         @if (!auth.publicAppAccess()) {
-          <button mat-button class="secondary admin-access-button" type="button" (click)="onAdminAccess()">
+          <button id="adminAccess" mat-button class="secondary admin-access-button" type="button" (click)="onAdminAccess()">
             {{ auth.isAdminAuthenticated() ? 'Admin sign out' : 'Admin sign in' }}
           </button>
         }
-        <button mat-button class="palette-trigger" type="button" (click)="openCommandPalette()"
+        <button id="commandPaletteOpen" mat-button class="palette-trigger" type="button" (click)="openCommandPalette()"
           aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"><span>Search</span><kbd>Ctrl K</kbd></button>
         <a class="docs-link" href="/docs">API docs ↗</a>
       </div>
@@ -74,7 +76,7 @@
 
     <main id="appMain" class="app-main" tabindex="-1">
       @if (auth.publicAppAccess() && !auth.isAdminAuthenticated()) {
-        <p class="read-only-mode-note" role="note">Public read-only access is enabled. Administrative changes require an admin session.</p>
+        <p id="publicAccessModeNote" class="read-only-mode-note" role="note">Public read-only access is enabled. Administrative changes require an admin session.</p>
       }
       <router-outlet />
     </main>
@@ -83,40 +85,41 @@
 
 <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 
-<dialog #adminLoginDialog class="modal" aria-labelledby="adminLoginTitle">
+<dialog id="adminLoginDialog" #adminLoginDialog class="modal" aria-labelledby="adminLoginTitle">
   <div class="modal-card">
     <div class="section-heading">
       <div><span class="section-kicker">TOMATO AI · ADMIN ACCESS</span><h2 id="adminLoginTitle">Admin access</h2>
         <p>Enter the deployment admin token to manage gateway controls and team settings.</p></div>
     </div>
-    <form class="dialog-form" (ngSubmit)="submitAdminLogin()">
+    <form id="adminLoginForm" class="dialog-form" (ngSubmit)="submitAdminLogin()">
       <label>Deployment admin token
-        <input type="password" autocomplete="off" spellcheck="false" [value]="adminTokenInput"
+        <input id="adminTokenInput" type="password" autocomplete="off" spellcheck="false" [value]="adminTokenInput"
           (input)="adminTokenInput = $any($event.target).value">
       </label>
-      @if (adminLoginError) { <p class="inline-status status-error" role="alert">{{ adminLoginError }}</p> }
+      @if (adminLoginError) { <p id="adminLoginStatus" class="inline-status status-error" role="alert">{{ adminLoginError }}</p> }
       <div class="button-row">
         <button type="submit" [disabled]="adminLoginLoading || !adminTokenInput.trim()">
           {{ adminLoginLoading ? 'Checking…' : 'Sign in' }}
         </button>
         @if (adminLoginDismissible) {
-          <button class="secondary" type="button" (click)="closeAdminLogin()">Cancel</button>
+          <button id="adminLoginCancel" class="secondary" type="button" (click)="closeAdminLogin()">Cancel</button>
         }
       </div>
     </form>
   </div>
 </dialog>
 
-<dialog #commandDialog class="modal command-dialog" aria-label="Command palette">
+<dialog id="commandPalette" #commandDialog class="modal command-dialog" aria-label="Command palette">
   <div class="modal-card command-palette">
     <div class="command-search">
       <span class="material-symbols-outlined">search</span>
-      <input #commandSearch type="search" placeholder="Search teams, keys, prompts, datasets, traces, providers…"
+      <input id="commandSearch" #commandSearch type="search" placeholder="Search teams, keys, prompts, datasets, traces, providers…"
         aria-label="Search teams, keys, prompts, datasets, traces, and providers" [value]="commandQuery"
         (input)="onCommandInput($any($event.target).value)" (keydown)="onCommandKeydown($event)">
       <kbd>ESC</kbd>
+      <button id="commandPaletteClose" class="secondary" type="button" (click)="closeCommandPalette()" aria-label="Close command palette">×</button>
     </div>
-    <div class="command-results" role="listbox" aria-label="Navigation commands">
+    <div id="commandResults" class="command-results" role="listbox" aria-label="Navigation commands">
       @for (item of filteredCommands(); track item.label + item.detail; let index = $index) {
         <button type="button" class="command-item" [class.active]="commandIndex === index"
           role="option" [attr.aria-selected]="commandIndex === index" (click)="navigateFromCommand(item)">
@@ -129,12 +132,12 @@
   </div>
 </dialog>
 
-<dialog #usageDialog class="modal usage-guide-dialog" aria-labelledby="usageGuideTitle">
+<dialog id="usageGuideDialog" #usageDialog class="modal usage-guide-dialog" aria-labelledby="usageGuideTitle">
   <div class="modal-card">
     <div class="section-heading">
       <div><span class="section-kicker">TOMATO WORKSPACES</span><h2 id="usageGuideTitle">Usage guide</h2>
         <p>Choose a workspace to inspect or manage that part of the platform.</p></div>
-      <button class="secondary" type="button" (click)="usageDialog.close()">Close</button>
+      <button id="usageGuideClose" class="secondary" type="button" (click)="usageDialog.close()">Close</button>
     </div>
     <div class="usage-guide-routes">
       @for (item of guideRoutes; track item.route) {
