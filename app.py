@@ -3,20 +3,21 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import PoolTimeout, TooManyRequests
 
 from tomato_ai.config import (
     DATABASE_URL,
     DB_SCHEMA,
+    ENVIRONMENT,
+    PUBLIC_APP_ACCESS,
     PROVIDERS,
     SHADOW_PROVIDER,
     SHADOW_SAMPLE_RATE,
     SINGLE_INSTANCE_FAST_PATH,
 )
 from tomato_ai.control_plane import router as control_plane_router
-from tomato_ai.dashboard import DASHBOARD_HTML
 from tomato_ai.gateway import gateway_completion
 from tomato_ai.experiments import stop_shadow_tasks
 from tomato_ai.mcp_server import router as mcp_router
@@ -64,9 +65,22 @@ app.include_router(reference_agent_router)
 app.include_router(mcp_router)
 
 
+ANGULAR_BROWSER_DIR = Path(__file__).parent / "frontend" / "dist" / "tomato-dashboard" / "browser"
+ANGULAR_INDEX = ANGULAR_BROWSER_DIR / "index.html"
+
+
+def angular_index_response() -> HTMLResponse:
+    if not ANGULAR_INDEX.is_file():
+        raise HTTPException(status_code=503, detail="The Angular dashboard build is unavailable.")
+    html = ANGULAR_INDEX.read_text(encoding="utf-8")
+    html = html.replace("__TOMATO_ENVIRONMENT__", ENVIRONMENT)
+    html = html.replace("__TOMATO_PUBLIC_APP_ACCESS__", str(PUBLIC_APP_ACCESS).lower())
+    return HTMLResponse(html)
+
+
 @app.get("/", response_class=HTMLResponse)
 def dashboard():
-    return HTMLResponse(DASHBOARD_HTML)
+    return angular_index_response()
 
 
 @app.get("/healthz")
@@ -110,8 +124,15 @@ async def completion(request: Request):
     )
 
 
-@app.get("/{view_path}", response_class=HTMLResponse, include_in_schema=False)
-def dashboard_view(view_path: str):
-    if view_path not in {"traces", "prompts", "sandbox", "teams", "providers", "mcp", "audit"}:
-        raise HTTPException(status_code=404, detail="Page not found.")
-    return HTMLResponse(DASHBOARD_HTML)
+@app.get("/{full_path:path}", include_in_schema=False)
+def angular_client_route(full_path: str):
+    if full_path == "healthz" or full_path == "api" or full_path.startswith(("api/", "v1/", "mcp")):
+        raise HTTPException(status_code=404, detail="Not found.")
+
+    browser_root = ANGULAR_BROWSER_DIR.resolve()
+    requested_file = (browser_root / full_path).resolve()
+    if browser_root in requested_file.parents and requested_file.is_file():
+        return FileResponse(requested_file)
+    if not Path(full_path).suffix:
+        return angular_index_response()
+    raise HTTPException(status_code=404, detail="Not found.")
