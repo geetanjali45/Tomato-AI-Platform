@@ -14,7 +14,7 @@ describe('TeamCredentialStore', () => {
     store.remove(1, 12);
     expect(store.get(1)).toBe('team-key');
     store.remove(1, 11);
-    expect(store.has(1)).toBeFalse();
+    expect(store.has(1)).toBe(false);
   });
   it('clears all team credentials on sign-out', () => {
     const store = new TeamCredentialStore();

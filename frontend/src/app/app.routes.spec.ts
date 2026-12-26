@@ -6,7 +6,7 @@ describe('Angular route coverage', () => {
   });
   it('lazy-loads every user-facing workspace', () => {
     for (const route of routes.filter(item => item.path !== '**')) {
-      expect(typeof route.loadComponent).toBe('function', 'route ' + route.path + ' should lazy-load its page');
+      expect(typeof route.loadComponent).toBe('function');
     }
   });
 });
