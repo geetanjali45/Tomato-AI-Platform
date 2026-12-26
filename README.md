@@ -187,3 +187,20 @@ AI assistance was used to implement and review the gateway, control-plane APIs, 
 ## Important limitations
 
 When OpenRouter is configured, dense semantic embeddings default to `nvidia/nemotron-3.5-embed-1b:free`; set `TOMATO_EMBEDDING_MODEL=disabled` to use local lexical vectors, or set another model/URL/key. The free model is subject to provider availability and rate limits; paid embedding usage is not included in team budget accounting, so do not configure a paid embedding model without adding that metering. PII is scrubbed before embedding. When unavailable, the cache fails open to provider generation and logs only the failure type. Cache matching also enforces a high similarity threshold and exact identifier/negation matching to reduce incorrect reuse. The dashboard's emergency controls can pause new completions or deactivate all active keys; these platform-wide actions require `TOMATO_ADMIN_TOKEN`. With `TOMATO_PUBLIC_APP_ACCESS=true`, application control-plane writes and read-only provider health checks are anonymous, while global safety controls remain admin-only. Public prompt templates are visible in this mode. The admin token is never delivered to browser code. Circuit state and trace queue are process-local. SQLite is intended for a single instance; configure `TOMATO_DATABASE_URL` for durable Postgres state across Render Free deploys. Configure two independent provider credentials before claiming production failover.
+
+
+## Angular frontend migration (feature branch)
+
+The Angular 22 + Angular Material 3 frontend is being developed in `frontend/` on `feat/angular-ui-migration`. The existing FastAPI backend remains the API and authentication authority; production UI cutover is intentionally deferred until the feature-parity checklist and browser verification are complete.
+
+For local development, start FastAPI on port 8000, then run the Angular dev server:
+
+```bash
+cd frontend
+npm ci
+npm start
+```
+
+The Angular dev-server proxy forwards `/api`, `/mcp`, `/docs`, and `/openapi.json` to FastAPI. Production assets are generated under `frontend/dist/tomato-dashboard/browser`.
+
+See `MIGRATION_CHECKLIST.md` for implementation status and remaining verification gates, and `MIGRATION_SOURCE_INVENTORY.md` for the source-to-Angular mapping.
