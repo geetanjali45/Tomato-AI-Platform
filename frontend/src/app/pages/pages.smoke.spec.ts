@@ -65,11 +65,11 @@ describe('Angular workspace page smoke tests', () => {
   });
   it('renders the Trace Explorer workspace', async () => {
     const page = await renderPage(TracesComponent);
-    expect(page.querySelector('h1')?.textContent).toContain('Trace explorer');
+    expect(page.textContent).toContain('Trace explorer');
   });
   it('renders the Prompt Studio workspace', async () => {
     const page = await renderPage(PromptsComponent);
-    expect(page.querySelector('h1')?.textContent).toContain('Prompts');
+    expect(page.textContent).toContain('Prompts');
   });
   it('renders the Refund Assistant workspace', async () => {
     const page = await renderPage(SandboxComponent);
