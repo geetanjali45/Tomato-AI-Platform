@@ -58,8 +58,12 @@ jobs:
         timeout-minutes: 8
         env:
           CI: "true"
-        run: set -o pipefail
-          printf 'n\\n' | npx --yes @ngm-dev/cli@latest init --yes --verbose
+        run: npx --yes @ngm-dev/cli@latest init --yes --verbose
+
+      - name: Run Angular CLI and Material Blocks MCP tools
+        working-directory: frontend
+        timeout-minutes: 12
+        run: node ../.github/scripts/run-angular-mcps.mjs
 
       - name: Build Angular application
         working-directory: frontend
