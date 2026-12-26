@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
-import { DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
+import { DecimalPipe, PercentPipe } from '@angular/common';
 import { finalize } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -12,7 +12,7 @@ import { ToastService } from '../../core/services/toast.service';
 
 type RangePreset = TimePreset;
 type SystemAction = 'pause'|'resume'|'disable_keys'|'enable_issuance'|'pause_issuance';
-@Component({selector:'tomato-overview',standalone:true,imports:[DatePipe,DecimalPipe,PercentPipe,MatButtonModule,MatCardModule,MatProgressSpinnerModule],templateUrl:'./overview.component.html',styleUrl:'./overview.component.scss',changeDetection:ChangeDetectionStrategy.OnPush})
+@Component({selector:'tomato-overview',standalone:true,imports:[DecimalPipe,PercentPipe,MatButtonModule,MatCardModule,MatProgressSpinnerModule],templateUrl:'./overview.component.html',styleUrl:'./overview.component.scss',changeDetection:ChangeDetectionStrategy.OnPush})
 export class OverviewComponent{
 private readonly dashboard=inject(DashboardApiService);private readonly timeRange=inject(TimeRangeService);private readonly api=inject(ApiService);readonly auth=inject(AuthService);private readonly toast=inject(ToastService);
 readonly loading=signal(false);readonly error=signal('');readonly metrics=signal<DashboardMetrics|null>(null);readonly providers=signal<ProviderHealth[]>([]);readonly providerError=signal('');
@@ -30,8 +30,6 @@ refresh(){const r=this.timeRange.range();this.loading.set(true);this.error.set('
 checkProviders(){this.providerError.set('');this.dashboard.providerHealth().subscribe({next:r=>this.providers.set(Array.isArray(r.providers)?r.providers:[]),error:e=>this.providerError.set(e?.error?.detail||e?.message||'Provider health check failed.')})}
 toLocalInput(d:Date){const offset=d.getTimezoneOffset()*60000;return new Date(d.getTime()-offset).toISOString().slice(0,16)}
 applyCustomRange(){const start=new Date(this.customStart()),end=new Date(this.customEnd());if(!this.customStart()||!this.customEnd()||Number.isNaN(start.getTime())||Number.isNaN(end.getTime())||start>=end){this.error.set('Choose a valid range with a start time before its end time.');return}this.timeRange.setRange(start,end,start.toLocaleString()+' – '+end.toLocaleString(),'');this.customOpen.set(false)}
-chartDateFormat(){const duration=this.timeRange.range().end.getTime()-this.timeRange.range().start.getTime();return duration<=86400000?'shortTime':duration<=604800000?'EEE':'MMM d'}
-maxRequests(points:MetricSeriesPoint[]){return Math.max(1,...points.flatMap(p=>[Number(p.requests)||0,Number(p.errors)||0]))}
 requestChartMax(points:MetricSeriesPoint[]){return Math.max(1,...points.flatMap(p=>[Number(p.requests)||0,Number(p.errors)||0]))}
 requestTotal(points:MetricSeriesPoint[]){return points.reduce((sum,p)=>sum+(Number(p.requests)||0),0)}
 errorTotal(points:MetricSeriesPoint[]){return points.reduce((sum,p)=>sum+(Number(p.errors)||0),0)}
