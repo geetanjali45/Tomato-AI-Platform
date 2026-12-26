@@ -4,6 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { TimeRangeService } from '../../core/services/time-range.service';
+import { ActivatedRoute } from '@angular/router';
 
 interface Trace {
   id: string | number;
@@ -37,6 +38,7 @@ export class TracesComponent {
 
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
   readonly timeRange = inject(TimeRangeService);
 
   readonly loading = signal(false);
@@ -111,6 +113,8 @@ export class TracesComponent {
   });
 
   constructor() {
+    const linkedTrace = this.route.snapshot.queryParamMap.get('trace');
+    if (linkedTrace) this.activeTraceId.set(linkedTrace);
     effect(() => {
       if (this.auth.canRead()) {
         this.timeRange.range();
@@ -130,6 +134,9 @@ export class TracesComponent {
       const traces = Array.isArray(response) ? response : (Array.isArray(response.traces) ? response.traces : []);
       this.allTraces.set(traces);
       this.page.set(1);
+      if (this.activeTraceId() !== null && traces.some(trace => String(trace.id) === String(this.activeTraceId()))) {
+        queueMicrotask(() => { if (this.traceDrawer && !this.traceDrawer.nativeElement.open) this.traceDrawer.nativeElement.showModal(); });
+      }
       if (this.activeTraceId() !== null && !traces.some(trace => String(trace.id) === String(this.activeTraceId()))) {
         this.activeTraceId.set(null);
         this.traceDrawer?.nativeElement.close();
