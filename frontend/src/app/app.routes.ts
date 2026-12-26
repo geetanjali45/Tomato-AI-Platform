@@ -1,2 +1,12 @@
-import{Routes}from'@angular/router';import{OverviewComponent}from'./pages/overview/overview.component';import{FeaturePageComponent}from'./pages/feature-page/feature-page.component';import{TracesComponent}from'./pages/traces/traces.component';import{AuditComponent}from'./pages/audit/audit.component';import{ProvidersComponent}from'./pages/providers/providers.component';import{TeamsComponent}from'./pages/teams/teams.component';import{McpComponent}from'./pages/mcp/mcp.component';import{PromptsComponent}from'./pages/prompts/prompts.component';import{SandboxComponent}from'./pages/sandbox/sandbox.component';
-export const routes:Routes=[{path:'',component:OverviewComponent,data:{title:'Overview'}},{path:'traces',component:TracesComponent,data:{title:'Trace explorer'}},{path:'prompts',component:PromptsComponent,data:{title:'Prompts & evaluations'}},{path:'sandbox',component:SandboxComponent,data:{title:'Refund assistant'}},{path:'teams',component:TeamsComponent,data:{title:'Teams & budgets'}},{path:'providers',component:ProvidersComponent,data:{title:'Providers & routing'}},{path:'mcp',component:McpComponent,data:{title:'MCP platform assistant'}},{path:'audit',component:AuditComponent,data:{title:'Audit log'}},{path:'**',redirectTo:''}];
+import { Routes } from '@angular/router';
+export const routes: Routes = [
+{path:'',loadComponent:()=>import('./pages/overview/overview.component').then(m=>m.OverviewComponent),data:{title:'Overview'}},
+{path:'traces',loadComponent:()=>import('./pages/traces/traces.component').then(m=>m.TracesComponent),data:{title:'Trace explorer'}},
+{path:'prompts',loadComponent:()=>import('./pages/prompts/prompts.component').then(m=>m.PromptsComponent),data:{title:'Prompts & evaluations'}},
+{path:'sandbox',loadComponent:()=>import('./pages/sandbox/sandbox.component').then(m=>m.SandboxComponent),data:{title:'Refund assistant'}},
+{path:'teams',loadComponent:()=>import('./pages/teams/teams.component').then(m=>m.TeamsComponent),data:{title:'Teams & budgets'}},
+{path:'providers',loadComponent:()=>import('./pages/providers/providers.component').then(m=>m.ProvidersComponent),data:{title:'Providers & routing'}},
+{path:'mcp',loadComponent:()=>import('./pages/mcp/mcp.component').then(m=>m.McpComponent),data:{title:'MCP platform assistant'}},
+{path:'audit',loadComponent:()=>import('./pages/audit/audit.component').then(m=>m.AuditComponent),data:{title:'Audit log'}},
+{path:'**',redirectTo:''}
+];
