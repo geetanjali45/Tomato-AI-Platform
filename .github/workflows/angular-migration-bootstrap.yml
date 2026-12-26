@@ -1,0 +1,68 @@
+name: Angular migration workspace bootstrap
+
+on:
+  push:
+    branches:
+      - feat/angular-ui-migration
+    paths:
+      - ".github/workflows/angular-migration-bootstrap.yml"
+      - "frontend/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: angular-migration-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  bootstrap:
+    if: github.ref == 'refs/heads/feat/angular-ui-migration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out migration branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/angular-ui-migration
+          persist-credentials: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Generate Angular workspace when absent
+        if: ${{ !hashFiles('frontend/angular.json') }}
+        run: |
+          npx --yes @angular/cli@latest new tomato-dashboard \
+            --directory frontend \
+            --routing \
+            --style scss \
+            --skip-git \
+            --file-name-style-guide 2016 \
+            --ssr=false \
+            --package-manager npm
+
+      - name: Initialize Angular Material Blocks
+        working-directory: frontend
+        run: npx --yes @ngm-dev/cli@latest init --yes
+
+      - name: Build Angular application
+        working-directory: frontend
+        run: |
+          npm install
+          npm run build
+
+      - name: Commit generated workspace
+        run: |
+          if git diff --quiet -- frontend; then
+            echo "No generated workspace changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frontend
+          git commit -m "chore(frontend): bootstrap Angular and Material Blocks workspace"
+          git push origin HEAD:feat/angular-ui-migration
