@@ -58,7 +58,8 @@ jobs:
         timeout-minutes: 8
         env:
           CI: "true"
-        run: npx --yes @ngm-dev/cli@latest init --yes --skip-asking-for-dependencies --verbose
+        run: set -o pipefail
+          printf 'n\\n' | npx --yes @ngm-dev/cli@latest init --yes --verbose
 
       - name: Build Angular application
         working-directory: frontend
