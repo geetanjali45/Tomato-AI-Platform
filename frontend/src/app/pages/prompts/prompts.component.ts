@@ -142,7 +142,7 @@ export class PromptsComponent {
   readonly loading=signal(false); readonly loadError=signal(''); readonly promptStatus=signal('Choose a prompt or create one to get started.');
   readonly evalStatus=signal('Results will appear here as each provider/case completes.'); readonly evalError=signal('');
   readonly promptNames=signal<string[]>([]); readonly selectedPrompt=signal(''); readonly newPromptName=signal(''); readonly showNewPrompt=signal(false);
-  readonly template=signal('Resolve customer refund questions. Order context: &#123;input&#125;'); readonly versions=signal<PromptVersion[]>([]);
+  readonly template=signal('Resolve customer refund questions. Order context: {input}'); readonly versions=signal<PromptVersion[]>([]);
   readonly activeStep=signal(1); readonly promptDirty=signal(false); readonly savedPromptTemplate=signal('');
   readonly comparisonA=signal(0); readonly comparisonB=signal(0); readonly evalVersionA=signal(0); readonly evalVersionB=signal(0);
   readonly providers=signal<string[]>([]); readonly selectedProviders=signal<string[]>([]); readonly models=signal<ModelRecord[]>([]);

@@ -71,6 +71,12 @@ describe('Angular workspace page smoke tests', () => {
     const page = await renderPage(PromptsComponent);
     expect(page.textContent?.toLowerCase()).toContain('prompt');
   });
+  it('starts with a literal input placeholder in the editable prompt template', async () => {
+    const page = await renderPage(PromptsComponent);
+    const editor = page.querySelector<HTMLTextAreaElement>('#template');
+    expect(editor?.value).toContain('{input}');
+    expect(editor?.value).not.toContain('&#123;input&#125;');
+  });
   it('renders the Refund Assistant workspace', async () => {
     const page = await renderPage(SandboxComponent);
     expect(page.querySelector('.agent-chat-heading h3')?.textContent).toContain('Refund assistant');
