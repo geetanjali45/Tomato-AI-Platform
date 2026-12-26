@@ -26,7 +26,7 @@ interface TeamKey{id:number;label:string;active:boolean;rpm:number;created_at:st
 @for(arm of abArms();track arm.name){<tr><td>{{arm.name}}</td><td>{{arm.requests|number}}</td><td>{{arm.error_rate*100|number:'1.1-1'}}%</td><td>₹{{arm.spend_inr|number:'1.2-6'}}</td><td>{{arm.p50_ms??'—'}} / {{arm.p95_ms??'—'}} ms</td></tr>}
 @empty{<tr><td colspan="5" class="empty">No A/B-routed requests in {{timeRange.range().label.toLowerCase()}}.</td></tr>}
 </tbody></table></div></section>
-@if(selected();as t){<dialog id="teamManager" #teamDrawer class="team-drawer" aria-labelledby="teamManagerTitle" (cancel)="$event.preventDefault();closeTeam()"><div class="drawer-header"><div><span class="section-kicker">TEAM / SETTINGS &amp; KEYS</span><h3 id="teamManagerTitle">{{t.name}} · #{{t.id}}</h3></div><button class="secondary" type="button" (click)="closeTeam()">Close</button></div><div class="team-drawer-content">
+@if(selected();as t){<dialog id="teamManager" #teamDrawer class="team-drawer" aria-labelledby="teamDrawerTitle" (cancel)="$event.preventDefault();closeTeam()"><div class="drawer-header"><div><span class="section-kicker">TEAM / SETTINGS &amp; KEYS</span><h3 id="teamDrawerTitle">{{t.name}} · #{{t.id}}</h3></div><button class="secondary" type="button" (click)="closeTeam()">Close</button></div><div class="team-drawer-content">
 <div id="teamSettingsFields" class="form-grid">
 <label class="wide">Name<input id="editTeamName" [value]="edit().name" (input)="patchEdit('name',$any($event.target).value)"></label>
 <label>Requests / minute<input id="editRpm" type="number" min="1" [value]="edit().rpm" (input)="patchEdit('rpm',+$any($event.target).value)"></label>
