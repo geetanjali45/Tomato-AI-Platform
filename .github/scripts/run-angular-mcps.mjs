@@ -176,7 +176,7 @@ async function main() {
 
     const stylesPath = 'src/app/ngm-dev-blocks/styles/ngm-dev-blocks-styles.scss';
     const stylesSource = await readFile(stylesPath, 'utf8');
-    const forwardedStyles = [...stylesSource.matchAll(/@forward\\s+['"]\\.\\/([^'"]+)['"]/g)]
+    const forwardedStyles = [...stylesSource.matchAll(/@forward\s+['"]\.\/([^'"]+)['"]/g)]
       .map(match => match[1]);
     for (const styleName of forwardedStyles) {
       const partialPath = `src/app/ngm-dev-blocks/styles/_${styleName}.scss`;
