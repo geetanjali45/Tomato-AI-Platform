@@ -31,8 +31,10 @@ This workspace is the replacement frontend for Tomato AI. The existing FastAPI b
 
 ## Status
 
-- Angular workspace bootstrap and Material Blocks setup: in progress; the build pipeline now checks generated chart dependencies and shared style partials.
+- Angular workspace bootstrap and Material Blocks setup: complete; the production Angular build has passed in CI.
 - Angular CLI MCP and Material Blocks MCP inspection/generation: wired into the branch CI workflow; free shell, navigation, table, and chart blocks are generated from the live MCP catalog.
-- Angular shell, theme bridge, admin session, API client, diagnostics export, command palette, usage guide, and Overview metrics: implemented; verification pending.
-- Traces, prompts/evals, refund sandbox, teams, providers, MCP, audit, and full global interaction parity: not yet complete.
+- Angular shell, theme bridge, admin session, API client, diagnostics export, command palette, and usage guide: implemented; shell creation test passed.
+- Overview metrics and provider health: implemented against the existing API; runtime/API parity verification pending.
+- Shared time-range state and Trace explorer (filter, sort, pagination, keyboard row selection, and detail drawer): implemented; build/test verification pending.
+- Prompts/evals, refund sandbox, teams, providers, MCP, audit, and full global interaction parity: not yet complete.
 - Production dashboard cutover: blocked until the parity checklist is fully verified.
