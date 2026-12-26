@@ -308,7 +308,7 @@ Shared services:
 
 ## Latest automated verification evidence
 
-At feature-branch commit `915e284863c5059e87b993c8b3ce4646514ab2cf412ec1c44191b39c72dd5eb5`, GitHub Actions run #102 completed:
+At feature-branch commit `7ab757ca1bf902c7110485fc866bb0f277f9efeabd78f9b0555540dcdc656089`, GitHub Actions run #113 completed:
 - `npm ci`
 - Angular production build
 - Vitest: 10 test files passed, 30 tests passed.
@@ -337,4 +337,4 @@ This verifies compilation and smoke-level rendering, not full behavior parity. N
 - Workspaces that depend on admin/public access now initialize when access becomes available after sign-in.
 - SSE parsing now handles CRLF-delimited frames, multi-line `data:` payloads, decoder flush, and a final event without a trailing blank line.
 
-The latest CI run is a production compile plus focused unit/smoke tests. No browser session, real FastAPI-backed end-to-end session, or old-vs-new screenshot comparison has been performed, so the feature-parity/release gates remain open.
+The command palette also restores live team-key/quota, configured-provider, recent-trace, dataset and diagnostics commands; team and trace query deep links open their respective drawers and are cleared on close. The Team drawer includes the original sticky unsaved-change bar, and the responsive navigation breakpoint matches the legacy 900px behavior.\n\nThe latest CI run is a production compile plus focused unit/smoke tests. No browser session, real FastAPI-backed end-to-end session, or old-vs-new screenshot comparison has been performed, so the feature-parity/release gates remain open.
