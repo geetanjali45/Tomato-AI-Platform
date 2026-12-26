@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 
 const timeoutMs = 120_000;
 
@@ -161,7 +162,7 @@ async function main() {
     }, null, 2) + '\n');
 
     for (const blockName of selected) {
-      const add = spawn('npx', ['--yes', '@ngm-dev/cli@latest', 'add', blockName], {
+      const add = spawn('npx', ['--yes', '@ngm-dev/cli@latest', 'add', blockName, '--yes'], {
         cwd,
         env: { ...process.env, CI: '1' },
         stdio: 'inherit',
