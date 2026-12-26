@@ -79,7 +79,7 @@ function setTimeRange(start,end,label){
  document.querySelectorAll('[data-range-preset]').forEach(button=>{
   button.setAttribute('aria-pressed',String(button.dataset.rangePreset===rangePresetForDuration(start,end)))
  });
- refresh();
+ refresh(true);
  if(['/','/providers'].includes(location.pathname))checkProviderHealth()
 }
 function rangePresetForDuration(start,end){
@@ -896,7 +896,7 @@ async function loadProviderCatalog(){
   if($('status'))setMessage('status','Provider catalogue could not be loaded: '+error.message,'error');
  }
 }
-async function refresh(){
+async function refresh(timeRangeChanged=false){
  const route=routeViews[location.pathname]?location.pathname:'/';
  if(route==='/'){
   const tasks=[loadOverviewMetrics()];
@@ -908,7 +908,9 @@ async function refresh(){
  }else if(route==='/teams'){
   await loadTeamsDashboard();
  }else if(route==='/providers'){
-  await Promise.allSettled([loadProviderCatalog(),refreshShadowReport(false)]);
+  const tasks=[refreshShadowReport(false)];
+  if(!timeRangeChanged)tasks.push(loadProviderCatalog());
+  await Promise.allSettled(tasks);
  }else if(route==='/traces'){
   await loadTraces();
  }else if(route==='/audit'){
