@@ -138,6 +138,8 @@ async def completion(request: Request):
 def angular_client_route(full_path: str):
     if full_path == "healthz" or full_path == "api" or full_path.startswith(("api/", "v1/", "mcp")):
         raise HTTPException(status_code=404, detail="Not found.")
+    if full_path == "index.html":
+        return angular_index_response()
 
     browser_root = ANGULAR_BROWSER_DIR.resolve()
     requested_file = (browser_root / full_path).resolve()
