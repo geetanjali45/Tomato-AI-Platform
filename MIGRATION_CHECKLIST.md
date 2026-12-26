@@ -13,7 +13,8 @@
 
 ## Existing application baseline
 
-- [ ] Capture the current dashboard template, stylesheet, JavaScript, routes, and API behavior before implementing the Angular replacement.
+- [x] Capture the initial dashboard template, stylesheet, JavaScript, route, and API baseline in [MIGRATION_SOURCE_INVENTORY.md](./MIGRATION_SOURCE_INVENTORY.md).
+- [ ] Complete the per-control/event/API/auth mapping in the source inventory before implementing replacement pages.
 - [ ] Maintain the current left alignment of headings and descriptions.
 - [ ] Preserve theme-driven accent colors; do not hardcode bright tomato red in theme-aware UI.
 - [ ] Preserve dark/light theme, density, responsive behavior, keyboard access, and accessibility semantics.
