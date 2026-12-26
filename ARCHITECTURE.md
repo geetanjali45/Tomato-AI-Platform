@@ -1,30 +1,28 @@
 # Architecture
 
-```text
-Team client / refund agent
-          |
-          | Bearer team key, OpenAI chat-completions
-          v
- FastAPI gateway (request validation, PII scrub, topic policy,
- per-key RPM + team budget, A/B routing, retries/circuit breaker)
-    |                  |                      |                    |
-    | cache lookup     | selected provider    | sampled shadow     | async trace
-    v                  v                      v                    v
- SQLite / Postgres  pooled provider       bounded background   bounded async trace
- team-scoped cache  HTTP clients          candidate calls      queue
-                         |                      |                    |
-                         +----------------------+--------------------+
-                                                v
-                                    SQLite or Postgres store
-                                                |
-                                    admin metrics/dashboard
-
- Admin control plane -> teams/keys, route policy, budgets, A/B experiments, prompt versions
- Eval API -> background task -> prompt x model runs -> result store
- Refund app -> gateway -> lookup_order tool -> configured order-management REST API -> gateway
-Provider health -> bounded /models probes + 24h trace aggregates -> Providers view
-Read-only audit/diagnostics APIs -> public dashboard when public access is enabled
- Admin MCP endpoint -> read-only spend and platform-summary tools -> audit event
+```mermaid
+flowchart LR
+    Client["Team client"] -->|Bearer team key| Gateway["FastAPI gateway"]
+    Refund["Refund app / reference agent"] -->|team key + chat request| Gateway
+    Gateway --> Auth["Authentication, policy, rate and budget checks"]
+    Auth --> Cache["Team-scoped semantic cache"]
+    Cache -->|miss| Routing["Provider selection, retries and circuit breaker"]
+    Routing --> Provider["Configured model providers"]
+    Provider --> Gateway
+    Gateway -->|SSE or JSON response| Client
+    Gateway -->|SSE or JSON response| Refund
+    Gateway -.->|non-blocking enqueue| TraceQueue["Bounded in-process trace queue"]
+    TraceQueue --> TraceStore["SQLite or PostgreSQL traces"]
+    Refund -->|lookup_order tool| Orders["Persistent orders table"]
+    Orders -->|WHERE team_id + order_id| Refund
+    Admin["Platform admin"] --> Control["Admin control plane"]
+    Public["Public reviewer (when enabled)"] --> PublicRead["Public reviewer APIs / read-only views"]
+    Control --> Store["Tomato data store"]
+    PublicRead --> Store
+    Gateway --> Store
+    Eval["Evaluation API"] --> EvalWorker["In-process evaluation task"]
+    EvalWorker --> Provider
+    EvalWorker --> Store
 ```
 
 ## Data model
@@ -45,11 +43,56 @@ The `orders` table is scoped by `team_id` and has a unique `(team_id, order_id)`
 
 Team names are unique under `lower(trim(name))`. Startup upgrades preserve team IDs and all foreign references: when older deployments contain same-named teams, the first keeps its name and later records receive a `(team <id>)` suffix before the unique index is installed. The evaluation hook makes a fresh randomly named team on every call by contract.
 
-## Hot path and failure behavior
+## Request lifecycle
+
+```mermaid
+flowchart TD
+    Start["OpenAI-compatible request"] --> Auth["Authenticate active team API key"]
+    Auth -->|invalid| RejectAuth["401 response"]
+    Auth -->|valid| Policy["Validate request, enforce team topic policy, per-key RPM and team budget preflight"]
+    Policy -->|rejected| RejectPolicy["4xx / 429 response"]
+    Policy --> Redact["Redact PII in message text"]
+    Redact --> Cache{"Eligible cache lookup"}
+    Cache -->|hit| Cached["Return cached response"]
+    Cache -->|miss or bypass| Select["Select provider using team route policy"]
+    Select --> Attempt["Call provider"]
+    Attempt --> Outcome{"Provider result"}
+    Outcome -->|retryable failure| Retry["Retry same provider with bounded backoff"]
+    Retry --> Attempt
+    Outcome -->|429, exhausted, or circuit open on auto route| Fallback["Try next eligible provider"]
+    Fallback --> Attempt
+    Outcome -->|success| Stream["Return JSON or stream SSE to caller"]
+    Outcome -->|no eligible provider / pinned model failure| Error["Return explicit provider error"]
+    Cached --> Trace["Enqueue request metadata asynchronously"]
+    Stream --> Trace
+    Error --> Trace
+    Trace --> Queue["Bounded in-process trace queue"]
+    Queue --> Persist["Persist trace metadata to SQLite / PostgreSQL"]
+```
+
+Authentication and preflight checks happen before provider work. Team topic policy is checked before cache lookup. Cache-ineligible requests (including streaming and tool requests) bypass the cache. PII scrubbing is applied to message text before provider submission. For `model: auto`, eligible providers are ranked using the team's route policy; retryable 5xx, timeout, and transport failures receive bounded retries, while HTTP 429 advances to the next eligible provider. An explicitly selected configured model remains pinned to its provider and does not silently fail over. The gateway returns the response (including SSE stream completion) without waiting for trace persistence.
+
+## Operational failure behavior
+
+- **PostgreSQL unavailable or pool exhausted:** database-backed operations cannot complete their reads/writes; the gateway does not bypass authentication, team isolation, or budget checks to serve a request. A pool acquisition timeout is mapped to HTTP 503 with `Retry-After: 2`. SQLite is the local/single-instance alternative, not a transparent fallback when a configured PostgreSQL database fails.
+- **Trace queue full:** enqueue is non-blocking. The new trace is dropped, the process-local drop counter increments, and the customer response is not delayed. The queue is in memory, not a durable broker.
+- **Trace persistence fails:** trace writes run in the background against the configured database. They are not synchronously retried on the request path; a database write failure can interrupt the in-process trace worker. Monitor queue drops and trace persistence/worker health rather than treating missing traces as proof that no request occurred.
+- **Provider rate limit or outage:** for automatic routing, HTTP 429 advances to the next eligible provider; retryable 5xx, timeouts, and transport errors receive bounded retries, then routing can continue to another eligible provider. If no candidate remains, the request fails explicitly. A caller-pinned model does not silently switch providers. Failover requires at least two configured providers.
+- **Process restart:** the trace queue, circuit-breaker state, shadow tasks, and evaluation tasks are process-local. Pending queued traces and in-flight background work can be lost; graceful shutdown waits up to two seconds for the trace queue before cancelling its worker. Persisted database rows remain. In single-instance fast-path mode, in-memory RPM windows and budget reservations reset on restart; use shared state before running multiple workers or instances.
+
+## Hot path and timing
 
 The synchronous hot path ends when the response is returned or its SSE stream is finished. Trace persistence is queued without waiting for database writes; a bounded queue drops traces rather than delaying customer requests and exposes a drop counter. Streaming traces are written after stream completion. Team usage is charged from provider-reported token counts; input estimates are used only for preflight budget checks. Successful responses include `X-Tomato-Gateway-Overhead-Ms`, measured from route entry to upstream response headers minus time spent awaiting provider calls, for provider-excluded latency benchmarks. `Server-Timing` splits this into `route_setup`, `gateway_pre`, `provider`, `gateway_post`, and `other` durations. In single-instance fast-path mode, active API-key/team records are preloaded at startup so the first request after a deploy does not query Postgres.
 
 For `model: auto`, provider selection ranks eligible configured providers by team route policy. The gateway retries 5xx, timeouts, and transport failures with short exponential backoff; HTTP 429 immediately falls through to the next eligible provider. When a provider is exhausted or its circuit is open, automatic routing continues to the next eligible candidate. Explicit configured model IDs are pinned to their configured provider and do not silently fall back to another model/provider; failure is returned clearly. Unsupported explicit IDs return `unsupported_model`. Trace presentation distinguishes pre-selection rejection from missing provider metadata after selection. A provider circuit opens after three failures and permits one half-open probe after 15 seconds. The chaos header skips the named provider for that request without changing global circuit state. Configured provider HTTP clients are pooled per provider and closed on app shutdown. A deployment with fewer than two configured providers cannot provide provider failover.
+
+## Security boundaries
+
+- **Public access (`TOMATO_PUBLIC_APP_ACCESS=true`):** anonymous visitors can use the public reviewer experience, create their own team and initial key, create/manage prompt and evaluation resources exposed by the public app, and read the public operational views. Publicly readable operational information includes traces and aggregate usage, provider names/health, audit events, diagnostics, and MCP analytics. Treat these views as deployment information, even though secrets and request bodies are excluded. Public prompt templates and evaluation datasets/results are application data, not private admin secrets.
+- **Team API key:** a valid active key authenticates to one team. Team settings, additional key management, order imports/lookups, and team-scoped operations are constrained to that key's team. A key for team A cannot read team B's orders or manage team B. Keys are stored as SHA-256 digests; plaintext is returned only when a key is created and cannot later be retrieved.
+- **Platform admin token:** global emergency controls, provider credential/configuration changes, global key deactivation and issuance controls, and other platform-wide security-sensitive operations require the admin token. The token and provider credentials remain server-side and are never embedded in dashboard JavaScript or returned to public clients. With public access disabled, protected control-plane operations require admin authentication.
+- **Persisted data:** the database stores team and key metadata, hashed API keys, imported team-scoped order records, prompt templates/versions, evaluation datasets and results, redacted cache query text and cached responses, request trace metadata, shadow-comparison metrics, and allowlisted audit metadata. Trace rows contain routing/provider, usage, cost, latency, cache/fallback/error flags and related metadata—not prompts or user message bodies. Shadow response text is compared in memory and is not persisted.
+- **Redaction and limits:** message text is scrubbed for supported Indian PAN, Aadhaar, phone, and email patterns before provider submission; cache query text uses the redacted request. This is targeted pattern-based redaction, not a guarantee that every sensitive value in every field or attachment is detected. Audit metadata is allowlisted and excludes credentials, request payloads, prompt templates, and raw error strings. Diagnostics omit credentials, prompts, request/response bodies, raw error text, trace IDs, exact timestamps, team/key inventory counts, and schema details.
 
 ## Safety and trade-offs
 
@@ -67,3 +110,14 @@ The code is split by responsibility across configuration, storage, security, pro
 Provider health probes perform a bounded authenticated GET to each configured provider’s `/models` endpoint and report probe status, latency, and current process-local circuit state. The same response includes 24-hour persisted per-provider request count, errors, fallback count, error rate, and average end-to-end trace latency. A provider returning HTTP 429 is classified as degraded, not unhealthy, because rate limiting is not proof of an outage.
 
 Administrative changes are written to `audit_events` in the same transaction as the corresponding team, key, prompt, dataset, or evaluation mutation where possible. Gateway state and key-issuance controls are logged immediately after their state update. MCP tool execution logs the tool name, selected time window, actor class, and success outcome only. Audit reads and diagnostics exports are read-only and available to anonymous visitors when public application access is enabled. Team creation is self-service in public mode; follow-up mutations are scoped to an active API key belonging to that team. The admin auth response does not emit a Basic challenge, avoiding browser-native sign-in prompts. The diagnostics JSON includes service status, configured provider names, 24-hour request/error/error-rate/average-latency/spend/fallback aggregates, queue-drop count, and recent error summaries limited to provider, generic category, and latency. It excludes API keys, provider credentials, prompts, request/response bodies, raw error text, trace identifiers, exact timestamps, team/key inventory counts, and database schema details. Aggregate usage and provider names are still operational information, so the export is sanitized, not a guarantee of zero sensitive operational context. The refund agent's `lookup_order` tool queries the persistent `orders` table using both the authenticated `team_id` and the supplied order ID. Teams import real order records through the control-plane API; the agent cannot read another team's records. No sample order rows are seeded, and a missing record produces an explicit not-found result rather than invented order facts. Team creation is public when public app access is enabled; team mutation and API-key management require a team-scoped API key or platform admin token. Platform-wide emergency actions and credential management remain admin-only.
+
+## Testing and verification
+
+The repository does not contain a dedicated pytest suite or a current GitHub Actions workflow. Do not interpret historical benchmark results as evidence of current CI coverage. The available local checks are:
+
+```bash
+python -m compileall -q app.py tomato_ai scripts
+node --check tomato_ai/static/dashboard.js
+```
+
+The G2 SSE load benchmark is the existing local harness in `scripts/live_sse_benchmark.py`; it uses `scripts/mock_openai_provider.py` and can be run with the setup commands documented in the README's **G2 app-only load test** section. It measures gateway overhead separately from total client latency and does not exercise live provider availability or production database behavior. Run these checks explicitly in the target environment; this documentation update does not claim they were executed.
