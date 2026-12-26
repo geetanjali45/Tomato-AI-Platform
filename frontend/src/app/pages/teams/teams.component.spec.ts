@@ -29,6 +29,25 @@ describe('Teams workspace budget and experiment presentation', () => {
     fixture.destroy();
   });
 
+
+  it('loads team API-key metadata with the selected team credential', async () => {
+    const teamGet = vi.fn().mockResolvedValue([]);
+    TestBed.configureTestingModule({
+      imports: [TeamsComponent],
+      providers: [
+        { provide: ApiService, useValue: { get: vi.fn(), teamGet } },
+        { provide: AuthService, useValue: { canRead: () => false, isAdminAuthenticated: () => false } },
+        TeamCredentialStore,
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+        TimeRangeService,
+      ],
+    });
+    const fixture = TestBed.createComponent(TeamsComponent);
+    await fixture.componentInstance.loadKeys(42);
+    expect(teamGet).toHaveBeenCalledWith('/api/teams/42/keys', 42);
+    fixture.destroy();
+  });
+
   it('maps A/B arm results into stable rows for the analytics table', () => {
     TestBed.configureTestingModule({
       imports: [TeamsComponent],
