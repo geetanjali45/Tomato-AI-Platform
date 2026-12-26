@@ -137,6 +137,7 @@ export class PromptsComponent {
   private readonly api=inject(ApiService);
   private readonly auth=inject(AuthService);
   private readonly toast=inject(ToastService);
+  private readonly unsavedChanges=inject(UnsavedChangesService);
   readonly steps=[{id:1,title:'Choose prompt',subtitle:'Select or create'},{id:2,title:'Manage versions',subtitle:'Save and promote'},{id:3,title:'Compare prompts',subtitle:'Review changes'},{id:4,title:'Evaluate',subtitle:'Test providers'}];
   readonly loading=signal(false); readonly loadError=signal(''); readonly promptStatus=signal('Choose a prompt or create one to get started.');
   readonly evalStatus=signal('Results will appear here as each provider/case completes.'); readonly evalError=signal('');
