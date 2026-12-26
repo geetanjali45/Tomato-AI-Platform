@@ -1,59 +1,33 @@
-# TomatoDashboard
+# Tomato AI Angular frontend
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.2.
+This is the Angular 22 + Angular Material 3 frontend for Tomato AI. The Python/FastAPI service remains the API and authentication authority.
 
-## Development server
+## Local development
 
-To start a local development server, run:
+1. Start the existing FastAPI backend on `http://127.0.0.1:8000`.
+2. In this directory run:
 
-```bash
-ng serve
-```
+   ```bash
+   npm ci
+   npm start
+   ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+3. Open the Angular dev-server URL (normally `http://localhost:4200`).
 
-## Code scaffolding
+The dev-server proxy forwards `/api`, `/mcp`, `/docs`, and `/openapi.json` to the FastAPI process. This keeps browser requests same-origin from the Angular app's perspective and preserves the existing cookie/bearer behavior, including SSE streaming.
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
-
-```bash
-ng generate component component-name
-```
-
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+## Build and verification
 
 ```bash
-ng generate --help
+npm run build
+npm test -- --watch=false
 ```
 
-## Building
+The production build is emitted under `dist/tomato-dashboard/browser`. The frontend is not a replacement backend; deploy it behind the existing same-origin API or a same-origin reverse proxy so `/api/*` and `/mcp` continue to reach FastAPI.
 
-To build the project run:
+## Design constraints
 
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+- Use the existing Tomato AI theme tokens and active accent. Do not hard-code a new tomato-red palette.
+- Keep headings and descriptions left-aligned.
+- Preserve route behavior, team isolation, privacy rules, API contracts, loading/error states, and keyboard interaction.
+- Do not store admin tokens or team API keys in browser storage. Team keys remain in the in-memory credential store.
