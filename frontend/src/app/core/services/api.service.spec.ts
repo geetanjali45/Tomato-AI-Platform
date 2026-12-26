@@ -47,7 +47,7 @@ describe('ApiService authentication boundaries', () => {
   it('streams SSE events with the selected team key and same-origin credentials', async () => {
     credentials.set(42, 'team-42-key', 7);
     const fetchMock = vi.fn().mockResolvedValue(new Response(
-      'data: {"type":"delta","content":"hello"}\\n\\ndata: {"type":"done"}\\n\\n',
+      'data: {"type":"delta","content":"hello"}\n\ndata: {"type":"done"}\n\n',
       { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
     ));
     vi.stubGlobal('fetch', fetchMock);
