@@ -1,133 +1,29 @@
-<section id="overview-view" class="spa-view overview-view" aria-label="Overview">
-  <div class="overview-heading page-toolbar">
-    <div class="time-range-controls">
-      <div class="range-pills" role="group" aria-label="Analytics time range">
-        @for (preset of presets; track preset.value) {
-          <button type="button" [attr.aria-pressed]="range().preset === preset.value" (click)="applyPreset(preset.value)">{{ preset.label }}</button>
-        }
-      </div>
-      <button id="customRangeToggle" mat-button class="secondary" type="button"
-        [attr.aria-expanded]="showCustomRange()" (click)="toggleCustomRange()">Custom range</button>
-      @if (showCustomRange()) {
-        <div id="customRangeFields" class="custom-range-fields">
-          <label for="rangeStart">From <input id="rangeStart" type="datetime-local" [value]="customStart" (input)="customStart = $any($event.target).value"></label>
-          <label for="rangeEnd">To <input id="rangeEnd" type="datetime-local" [value]="customEnd" (input)="customEnd = $any($event.target).value"></label>
-          <button mat-button class="secondary" type="button" (click)="applyCustomRange()">Apply</button>
-          <span class="time-zone-note">Browser local time · filtered in UTC</span>
-        </div>
-      }
-      <span id="rangeBadge" class="range-label">{{ range().label }}</span>
-    </div>
+<section class="overview-page" aria-labelledby="overview-heading">
+ <header class="page-heading"><div><h1 id="overview-heading">Overview</h1><p>Gateway health, spend, and traffic at a glance.</p></div><button mat-stroked-button (click)="refresh()" [disabled]="loading()">Refresh metrics</button></header>
+ <div class="range-controls" role="group" aria-label="Analytics time range">
+  @for (range of ['1h','24h','7d','30d']; track range) { <button mat-button [class.selected]="selectedRange()===range" [attr.aria-pressed]="selectedRange()===range" (click)="setRange($any(range))">{{range}}</button> }
+  <span>{{rangeLabel()}}</span>
+ </div>
+ @if (loading()) { <div class="loading-state" role="status"><mat-spinner diameter="24"/> Loading gateway metrics…</div> }
+ @if (error()) { <p class="error-state" role="alert">{{error()}}</p> }
+ @if (metrics(); as m) {
+  <div class="metric-grid">
+   <mat-card><mat-card-content><span>Requests</span><strong>{{m.requests|number}}</strong></mat-card-content></mat-card>
+   <mat-card><mat-card-content><span>p50 latency</span><strong>{{formatLatency(m.p50_ms)}}</strong></mat-card-content></mat-card>
+   <mat-card><mat-card-content><span>p95 latency</span><strong>{{formatLatency(m.p95_ms)}}</strong></mat-card-content></mat-card>
+   <mat-card><mat-card-content><span>Spend</span><strong>{{formatInr(m.spend_inr)}}</strong></mat-card-content></mat-card>
+   <mat-card><mat-card-content><span>Error rate</span><strong>{{m.error_rate|percent:'1.2-2'}}</strong></mat-card-content></mat-card>
+   <mat-card><mat-card-content><span>Cache hit rate</span><strong>{{m.cache_hit_rate|percent:'1.1-1'}}</strong></mat-card-content></mat-card>
+   <mat-card><mat-card-content><span>Trace queue drops</span><strong>{{m.trace_queue_drops|number}}</strong></mat-card-content></mat-card>
   </div>
-
-  @if (error()) { <div class="inline-status status-error" role="alert">{{ error() }}</div> }
-
-  <div class="metric-grid" id="overview">
-    <mat-card class="card" [class.is-loading]="loading()"><div class="muted" id="requestMetricLabel">Requests · {{ range().label.toLowerCase() }}</div><div class="metric">{{ formatNumber(metrics()?.requests) }}</div></mat-card>
-    <mat-card class="card" [class.is-loading]="loading()"><div class="muted">p50 latency</div><div class="metric">{{ formatLatency(metrics()?.p50_ms) }}</div></mat-card>
-    <mat-card class="card" [class.is-loading]="loading()"><div class="muted">p95 latency</div><div class="metric">{{ formatLatency(metrics()?.p95_ms) }}</div></mat-card>
-    <mat-card class="card" [class.is-loading]="loading()"><div class="muted" id="spendMetricLabel">Spend · {{ range().label.toLowerCase() }}</div><div class="metric">{{ formatInr(metrics()?.spend_inr) }}</div></mat-card>
-    <mat-card class="card" [class.is-loading]="loading()"><div class="muted">Error rate</div><div class="metric">{{ formatPercent(metrics()?.error_rate, 2) }}</div></mat-card>
-    <mat-card class="card" [class.is-loading]="loading()"><div class="muted">Cache hit rate</div><div class="metric">{{ formatPercent(metrics()?.cache_hit_rate, 1) }}</div></mat-card>
-    <mat-card class="card" [class.is-loading]="loading()"><div class="muted">Trace queue drops</div><div class="metric">{{ formatNumber(metrics()?.trace_queue_drops) }}</div></mat-card>
-  </div>
-
-  <mat-card class="surface-card provider-overview">
-    <div class="section-heading">
-      <div><h3>Provider availability</h3><p>Live reachability, circuit state and recent routing activity.</p></div>
-      <button id="refreshOverviewProviderHealth" mat-button class="secondary" type="button" [disabled]="providerHealthLoading()" (click)="checkProviderHealth()">
-        {{ providerHealthLoading() ? 'Checking…' : 'Check providers' }}
-      </button>
-    </div>
-    @if (providerHealthError()) { <p class="inline-status status-error" role="alert">{{ providerHealthError() }}</p> }
-    @if (providerHealth().length) {
-      <div id="overviewProviderHealth" class="provider-overview-list">
-        @for (provider of providerHealth(); track provider.provider) {
-          <div class="provider-overview-row">
-            <span><strong>{{ provider.provider }}</strong><small>{{ formatNumber(provider.activity_24h?.requests || 0) }} requests · {{ formatNumber(provider.activity_24h?.fallbacks || 0) }} fallbacks · {{ provider.activity_24h?.avg_latency_ms == null ? '—' : formatLatency(provider.activity_24h?.avg_latency_ms) }} avg</small></span>
-            <span class="provider-state" [class.healthy]="provider.status === 'healthy'" [class.unhealthy]="provider.status === 'unhealthy'">{{ provider.status }}</span>
-          </div>
-        }
-      </div>
-      @if (providerHealthCheckedAt()) { <p class="table-note">Last checked {{ providerHealthCheckedAt() | date:'medium' }}</p> }
-    } @else { <div id="overviewProviderHealth" class="provider-overview-list"><p class="empty-state">Run a provider check to see current availability.</p></div> }
-  </mat-card>
-
-  <div class="insight-grid">
-    <mat-card class="surface-card">
-      <div class="section-heading"><div><h3>Request activity</h3><p>Requests and errors in the selected window</p></div></div>
-      @if (series().length) {
-        <div class="insight-chart">
-          <div class="insight-value">{{ requestTotal() | number }} requests<span>{{ errorTotal() | number }} errors in range</span></div>
-          <div class="chart-legend"><span><i class="request-legend"></i>Requests</span><span><i class="error-legend"></i>Errors</span></div>
-          <svg class="insight-svg" viewBox="0 0 640 190" role="img" aria-label="Requests and errors over time">
-            <line x1="38" y1="162" x2="628" y2="162" class="chart-axis"></line><line x1="38" y1="14" x2="38" y2="162" class="chart-axis"></line>
-            <path [attr.d]="requestPath()" fill="none" stroke="var(--cyan)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path>
-            <path [attr.d]="errorPath()" fill="none" stroke="var(--orange)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
-            <text x="38" y="183" class="chart-label">{{ firstSeriesLabel() }}</text><text x="628" y="183" text-anchor="end" class="chart-label">{{ lastSeriesLabel() }}</text>
-          </svg>
-        </div>
-      } @else { <p class="empty-state">No data in this time range.</p> }
-    </mat-card>
-    <mat-card class="surface-card">
-      <div class="section-heading"><div><h3>Spend over time</h3><p>Recorded provider cost by interval</p></div></div>
-      @if (series().length && spendTotal() > 0) {
-        <div class="insight-chart">
-          <div class="insight-value">{{ formatInr(spendTotal()) }}<span>total in selected range</span></div>
-          <svg class="insight-svg" viewBox="0 0 640 190" role="img" aria-label="Spend over time">
-            <line x1="38" y1="162" x2="628" y2="162" class="chart-axis"></line><line x1="38" y1="14" x2="38" y2="162" class="chart-axis"></line>
-            <path [attr.d]="spendPath()" fill="none" stroke="var(--violet)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path>
-            <text x="38" y="183" class="chart-label">{{ firstSeriesLabel() }}</text><text x="628" y="183" text-anchor="end" class="chart-label">{{ lastSeriesLabel() }}</text>
-          </svg>
-        </div>
-      } @else { <p class="empty-state">No recorded spend in this time range.</p> }
-    </mat-card>
-    <mat-card class="surface-card insight-wide">
-      <div class="section-heading"><div><h3>Spend by team</h3><p>Top teams in the selected window</p></div></div>
-      @if (teamSpend().length && maxTeamSpend() > 0) {
-        <div id="teamSpendInsight" class="team-spend-chart">
-          @for (team of teamSpend(); track team.team_name) {
-            <div class="team-spend-row">
-              <span class="team-spend-name">{{ team.team_name }}</span>
-              <div class="team-spend-track" role="progressbar" [attr.aria-label]="team.team_name + ' spend'" [attr.aria-valuenow]="team.spend_inr" aria-valuemin="0" [attr.aria-valuemax]="maxTeamSpend()"><i [style.width.%]="teamSpendWidth(team.spend_inr)"></i></div>
-              <strong>{{ formatInr(team.spend_inr) }}</strong>
-            </div>
-          }
-        </div>
-      } @else { <p class="empty-state">No team spend recorded in this time range.</p> }
-    </mat-card>
-  </div>
-
-  @if (auth.isAdminAuthenticated() && systemStatus()) {
-    <section class="system-controls" data-admin-only aria-labelledby="systemControlsTitle">
-      <div class="section-heading">
-        <div><span class="section-kicker">Emergency controls</span><h2 id="systemControlsTitle">Traffic safety</h2><p>Pause new gateway requests or deactivate every existing API key.</p></div>
-        <span id="gatewayState" class="environment-badge" [class.status-error]="!systemStatus()?.enabled">{{ gatewayStateLabel() }}</span>
-      </div>
-      <div class="system-control-actions">
-        <div><strong id="activeKeyCount">{{ activeKeyCountText() }}</strong><p id="gatewayControlHelp" class="table-note">{{ gatewayHelp() }}</p></div>
-        <div class="button-row">
-          <button id="gatewayToggle" mat-button class="secondary" type="button" [disabled]="gatewayToggleDisabled()" (click)="openSystemAction(systemStatus()?.enabled ? 'pause' : 'resume')">{{ gatewayToggleText() }}</button>
-          <button id="disableAllKeys" mat-button class="danger" type="button" [disabled]="systemStatus()?.active_api_keys === 0 && systemStatus()?.key_issuance_enabled === false" (click)="openSystemAction('disable_keys')">Disable all keys</button>
-          @if (systemStatus()?.key_issuance_enabled === false) { <button id="enableKeyIssuance" mat-button class="secondary" type="button" (click)="openSystemAction('enable_issuance')">Resume key issuance</button> }
-        </div>
-      </div>
-      <p id="systemControlStatus" class="inline-status" role="status" aria-live="polite">{{ systemControlStatus() }}</p>
-    </section>
-  }
+ } @else if (!loading() && !error()) { <p class="empty-state">No metrics returned for this time range.</p> }
+ <mat-card class="provider-card"><mat-card-header><mat-card-title>Provider availability</mat-card-title><mat-card-subtitle>Live reachability, circuit state and recent routing activity.</mat-card-subtitle></mat-card-header>
+  <mat-card-actions align="end"><button mat-stroked-button (click)="checkProviders()">Check providers</button></mat-card-actions>
+  <mat-card-content>
+   @if (providerError()) { <p class="error-state" role="alert">{{providerError()}}</p> }
+   @for (provider of providers(); track provider.provider) {
+    <div class="provider-row"><div><strong>{{provider.provider}}</strong><span>{{provider.detail}} · {{formatLatency(provider.latency_ms)}} probe · circuit {{provider.circuit}}</span></div><span>{{provider.status}}</span></div>
+   } @empty { <p class="empty-state">Run a provider check to see current availability. No synthetic data is displayed.</p> }
+  </mat-card-content>
+ </mat-card>
 </section>
-
-<dialog #systemActionDialog class="modal" aria-labelledby="systemActionTitle">
-  <div class="modal-card">
-    @if (actionDetails(); as details) {
-      <div class="section-heading"><div><span class="section-kicker">EMERGENCY CONTROL</span><h2 id="systemActionTitle">{{ details.title }}</h2><p>{{ details.description }}</p></div></div>
-      <label>Type <strong class="guide-accent">{{ details.phrase }}</strong> to confirm
-        <input type="text" autocomplete="off" spellcheck="false" [value]="confirmationText()" (input)="confirmationText.set($any($event.target).value)">
-      </label>
-      <div class="button-row">
-        <button class="secondary" type="button" (click)="cancelSystemAction()">Cancel</button>
-        <button type="button" [disabled]="confirmationText().trim() !== details.phrase" (click)="confirmSystemAction()">{{ details.confirmLabel }}</button>
-      </div>
-    }
-  </div>
-</dialog>
