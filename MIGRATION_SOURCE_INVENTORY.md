@@ -23,7 +23,7 @@ Backend files to treat as contract references, not migration targets:
 
 ## Control-level source map
 
-The complete baseline element/event inventory is maintained in [`MIGRATION_CONTROL_MAP.md`](./MIGRATION_CONTROL_MAP.md). The endpoint and shared auth mapping is maintained in [`MIGRATION_API_MAP.md`](./MIGRATION_API_MAP.md). It records all 234 static HTML IDs, their enclosing route section (or global shell), inline handler attributes, direct listener event names/source lines, and the owning Angular component target. It also lists all 127 named JavaScript functions and 96 source lines containing event registration. This is a source mapping aid only; every row remains `MAPPED — UNVERIFIED` until its Angular method, API/auth contract, visual behavior, and interaction states are verified.
+The complete baseline element/event inventory is maintained in [`MIGRATION_CONTROL_MAP.md`](./MIGRATION_CONTROL_MAP.md). All 127 named legacy function declarations are assigned to Angular page/shell/shared-service owners in [`MIGRATION_FUNCTION_MAP.md`](./MIGRATION_FUNCTION_MAP.md). The endpoint and shared auth mapping is maintained in [`MIGRATION_API_MAP.md`](./MIGRATION_API_MAP.md). It records all 234 static HTML IDs, their enclosing route section (or global shell), inline handler attributes, direct listener event names/source lines, and the owning Angular component target. It also lists all 127 named JavaScript functions and 96 source lines containing event registration. This is a source mapping aid only; every row remains `MAPPED — UNVERIFIED` until its Angular method, API/auth contract, visual behavior, and interaction states are verified.
 
 ## Existing route inventory
 
