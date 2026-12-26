@@ -37,14 +37,14 @@ const dashboardStub = {
 };
 const toastStub = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
 
-async function renderPage(component: Type<unknown>): Promise<HTMLElement> {
+async function renderPage(component: Type<unknown>, authOverride?: Partial<AuthService>): Promise<HTMLElement> {
   TestBed.configureTestingModule({
     imports: [component],
     providers: [
       { provide: ApiService, useValue: apiStub },
       { provide: DashboardApiService, useValue: dashboardStub },
       { provide: ToastService, useValue: toastStub },
-      AuthService,
+      ...(authOverride ? [{ provide: AuthService, useValue: authOverride }] : [AuthService]),
       TeamCredentialStore,
       TimeRangeService,
       provideRouter([]),
@@ -101,7 +101,7 @@ describe('Angular workspace page smoke tests', () => {
       ],
       spend_by_team_chart: [{ team_id: 7, team_name: 'Support', spend_inr: 0.375 }],
     }));
-    const page = await renderPage(OverviewComponent);
+    const page = await renderPage(OverviewComponent, { canRead: () => true, isAdminAuthenticated: () => false });
     expect(page.querySelectorAll('#requestInsight svg path')).toHaveLength(2);
     expect(page.querySelector('#requestInsight .chart-legend')?.textContent).toContain('Requests');
     expect(page.querySelector('#requestInsight .chart-legend')?.textContent).toContain('Errors');
