@@ -39,6 +39,8 @@ cd ..
 
 `npm run build` creates `frontend/dist/tomato-dashboard/browser`. FastAPI serves that bundle at `/` and serves Angular client-side routes from the same bundle; API endpoints and the Python/FastAPI backend remain unchanged. The runtime environment and public-access flag are injected by FastAPI when it serves `index.html`.
 
+For the existing Render native-Python service, use `bash render-build.sh` as its build command when deploying this branch; keep the start command as `uvicorn app:app --host 0.0.0.0 --port $PORT`. The script installs Node 22 in the build environment, installs Python dependencies, and builds Angular. The repository Dockerfile performs the equivalent build in a multi-stage image. The live Render service configuration is separate from this branch and is not changed by repository commits.
+
 Then install and start the Python backend:
 
 ```powershell
