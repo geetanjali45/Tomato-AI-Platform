@@ -66,7 +66,7 @@ describe('ApiService authentication boundaries', () => {
   it('parses CRLF-framed SSE and processes a final event without a trailing blank line', async () => {
     credentials.set(42, 'team-42-key', 7);
     const fetchMock = vi.fn().mockResolvedValue(new Response(
-      'data: {"type":"delta","content":"hello"}\\r\\n\\r\\ndata: {"type":"done"}',
+      'data: {"type":"delta","content":"hello"}\r\n\r\ndata: {"type":"done"}',
       { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
     ));
     vi.stubGlobal('fetch', fetchMock);
