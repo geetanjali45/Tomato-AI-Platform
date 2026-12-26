@@ -21,7 +21,7 @@ describe('ApiService authentication boundaries', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => { http.verify(); vi.unstubAllGlobals(); });
 
   it('sends the admin bearer token and same-origin credentials on ordinary API requests', async () => {
     auth.adminToken.set('admin-token');
@@ -41,6 +41,25 @@ describe('ApiService authentication boundaries', () => {
     expect(request.request.withCredentials).toBe(true);
     request.flush({ team_id: 42 });
     await expect(result).resolves.toEqual({ team_id: 42 });
+  });
+
+
+  it('streams SSE events with the selected team key and same-origin credentials', async () => {
+    credentials.set(42, 'team-42-key', 7);
+    const fetchMock = vi.fn().mockResolvedValue(new Response(
+      'data: {"type":"delta","content":"hello"}\\n\\ndata: {"type":"done"}\\n\\n',
+      { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    const events: unknown[] = [];
+    for await (const event of api.postEventStream('/api/refund-agent/stream', { message: 'hello' }, undefined, 42)) {
+      events.push(event);
+    }
+    expect(events).toEqual([{ type: 'delta', content: 'hello' }, { type: 'done' }]);
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.credentials).toBe('same-origin');
+    expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer team-42-key');
+    expect((init.headers as Record<string, string>)['Accept']).toBe('text/event-stream');
   });
 
   it('prefers admin authorization over a connected team key', async () => {
