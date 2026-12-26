@@ -26,7 +26,7 @@ The Angular workspace is now present under `frontend/`. All eight route paths ha
 | MCP | Multi-turn tool assistant, supported tool routing, JSON-RPC inspector, range parsing | IMPLEMENTED — UNVERIFIED |
 | Audit | Search, action filter, event detail and pagination | IMPLEMENTED — UNVERIFIED |
 
-The latest branch head (`b8b3c99`) passed GitHub Actions run #74: production build and test workflow. Vitest reports **6 test files and 21 passing tests**, including smoke renders for all eight workspaces, route registration, time-range behavior, team credential isolation, and admin/team API authorization boundaries. These tests do not establish visual parity or full end-to-end behavior; those checks remain outstanding.
+The latest branch head (`d9360af`) passed GitHub Actions run #82: production build and test workflow. Vitest reports **7 test files and 24 passing tests**, including smoke renders for all eight workspaces, route registration, time-range behavior, team credential isolation, admin/team API authorization boundaries, SSE streaming, and structured MCP result tables. These tests do not establish visual parity or full end-to-end behavior; those checks remain outstanding.
 
 ## Existing application baseline
 
@@ -218,4 +218,4 @@ No route may be marked `VERIFIED PARITY` until every applicable checklist item h
 - [x] Material Blocks MCP executed in CI and generated the selected free blocks; evidence is recorded in `frontend/material-blocks-mcp-audit.json`.
 - [x] Angular workspace created under `frontend/`.
 - [x] Existing Python/FastAPI UI source and backend remain unchanged; Angular work is isolated under `frontend/`.
-- [x] Latest branch head passed `npm ci`, `npm run build`, and `npm test -- --watch=false` in GitHub Actions (6 files, 21 tests).
+- [x] Latest branch head passed `npm ci`, `npm run build`, and `npm test -- --watch=false` in GitHub Actions (7 files, 24 tests).
