@@ -308,12 +308,12 @@ Shared services:
 
 ## Latest automated verification evidence
 
-At feature-branch commit `d9360afd719e362ee3a0a8c2cb46e87412762d0c8f29293127d92ae6d5a5ea99`, GitHub Actions run #82 completed:
+At feature-branch commit `915e284863c5059e87b993c8b3ce4646514ab2cf412ec1c44191b39c72dd5eb5`, GitHub Actions run #102 completed:
 - `npm ci`
 - Angular production build
-- Vitest: 7 test files passed, 24 tests passed.
+- Vitest: 10 test files passed, 30 tests passed.
 - Page smoke coverage for all eight Angular workspaces.
-- Route registration/lazy-loading, shared time-range serialization, team credential isolation, admin/team API authorization, team-key-authenticated SSE streaming, and structured MCP table tests.
+- Route registration/lazy-loading, shared time-range serialization, team credential isolation, admin/team API authorization, team-key-authenticated SSE streaming and final-frame parsing, structured MCP tables, audit metadata labels, team budget/A-B presentation, and shared unsaved-change tracking.
 
 This verifies compilation and smoke-level rendering, not full behavior parity. No browser-based visual comparison or full API-backed end-to-end session has been recorded yet.
 
@@ -326,3 +326,15 @@ This verifies compilation and smoke-level rendering, not full behavior parity. N
 - Verify all destructive controls and team-key revocation/one-time reveal behavior end-to-end.
 - Perform browser-based visual comparisons at desktop and mobile breakpoints, keyboard/focus/accessibility review, and browser history/unsaved-change regression checks.
 - Keep the production entry point on the existing dashboard until the evidence ledger is complete and the owner approves cutover.
+
+
+## Additional implementation corrections (2026-12-26)
+
+- Audit detail presentation was aligned with the original modal; metadata uses the original display labels and stale asynchronous search responses are discarded.
+- Team provisioning and management were restored to a modal and right-side drawer respectively. The team directory includes the original budget utilization thresholds, progress indicators, and 10-row pagination. A/B analytics use the backend's `arms` response shape and the shared selected time range.
+- Team key listing now uses the selected team's bearer credential, matching the backend `require_team_access` contract.
+- Team switching/provisioning respects dirty team settings. A shared unsaved-change tracker blocks admin sign-out when prompt, dataset, or team edits remain pending.
+- Workspaces that depend on admin/public access now initialize when access becomes available after sign-in.
+- SSE parsing now handles CRLF-delimited frames, multi-line `data:` payloads, decoder flush, and a final event without a trailing blank line.
+
+The latest CI run is a production compile plus focused unit/smoke tests. No browser session, real FastAPI-backed end-to-end session, or old-vs-new screenshot comparison has been performed, so the feature-parity/release gates remain open.
