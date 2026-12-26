@@ -838,7 +838,7 @@ function openTraceDetails(trace){
  $('traceDrawerContent').innerHTML=`<dl class="trace-details">${fields.map(([label,value])=>`<div class="trace-detail"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl><div class="trace-attempts"><h3>${trace.error?'Failure details':'Request outcome'}</h3><p>${escapeHtml(outcome.description)}</p>${attempts}${raw}</div>`;
  $('traceDrawer').showModal()
 }
-async async function loadOverviewMetrics(){
+async function loadOverviewMetrics(){
  try{
   const metrics=await responseData(await api(timeRangeUrl('/api/metrics')));
   $('requests').textContent=Number(metrics.requests).toLocaleString();
