@@ -7,7 +7,3 @@ __pycache__/
 venv/
 .pytest_cache/
 .DS_Store
-
-# Angular workspace build artifacts
-frontend/node_modules/
-frontend/dist/
