@@ -194,8 +194,10 @@ No route may be marked `VERIFIED PARITY` until every applicable checklist item h
 
 - [x] Dedicated branch created: `feat/angular-ui-migration`.
 - [x] Existing UI source of truth retained on the branch baseline.
-- [ ] Angular CLI MCP configuration committed; host connection still needs to be activated by the local MCP-capable editor.
-- [ ] Angular Material Blocks MCP configuration committed; server requires the Angular workspace at `frontend` before it can serve workspace-specific requests.
+- [x] Angular CLI MCP configuration committed.
+- [ ] Activate the Angular CLI MCP server in the local MCP-capable editor.
+- [x] Angular Material Blocks MCP configuration committed.
+- [ ] Create the Angular workspace at `frontend`; then activate the Material Blocks MCP server.
 - [ ] Angular workspace not yet created.
 - [ ] No existing UI or backend files changed as part of setup.
 - [ ] No application or test commands run.
