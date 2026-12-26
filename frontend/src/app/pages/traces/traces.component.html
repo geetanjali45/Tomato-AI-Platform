@@ -55,7 +55,7 @@
   </div>
 </section>
 
-<dialog #traceDrawer class="trace-drawer" aria-labelledby="traceDrawerTitle">
+<dialog #traceDrawer class="trace-drawer" aria-labelledby="traceDrawerTitle" (cancel)="$event.preventDefault();closeTraceDetails()">
   @if (selectedTrace(); as trace) {
     <div class="drawer-header">
       <div><span class="section-kicker">OBSERVABILITY / TRACE</span><h2 id="traceDrawerTitle">Request details</h2></div>
