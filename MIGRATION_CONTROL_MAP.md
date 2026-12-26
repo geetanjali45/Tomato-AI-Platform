@@ -1,12 +1,14 @@
 # Legacy dashboard control and event inventory
 
-Baseline: `ae118a0914953dc0e7331181cf3129fbd5c86758538ddbad6ba35f534836b159`. This is a mechanical source inventory generated from `tomato_ai/templates/dashboard.html` and `tomato_ai/static/dashboard.js`. It records source controls and event registrations; it is **not** evidence that every Angular interaction has verified parity.
+Baseline: `ae118a0914953dc0e7331181cf3129fbd5c86758538ddbad6ba35f534836b159`. This mechanical source inventory was generated from `tomato_ai/templates/dashboard.html` and `tomato_ai/static/dashboard.js`. It records source controls and event registrations; it is **not** evidence that every Angular interaction has verified parity.
 
 - HTML IDs inventoried: **234**
 - Inline event-handler attributes: **26**
 - Named JavaScript function declarations: **127**
 - JavaScript source lines containing `addEventListener(`: **96**
 - Route sections: Overview (`/`), Traces (`/traces`), Prompts & evaluations (`/prompts`), Refund sandbox (`/sandbox`), Teams & budgets (`/teams`), Providers & routing (`/providers`), MCP workspace (`/mcp`), Audit (`/audit`).
+
+The route attribution uses the enclosing legacy `section[data-spa-view]` range; global dialogs and shell controls outside those sections are correctly classified as global.
 
 ## Element-by-element map
 
@@ -15,11 +17,11 @@ Angular target names the owning page component/shell. IDs with no inline/direct 
 | Legacy element ID | Legacy view | Inline handlers | Direct JS listeners | Angular target | Parity |
 |---|---|---|---|---|---|
 | `sidebar` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
-| `sidebarClose` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
-| `navToggle` | Global shell | — | keydown (dashboard.js:1944) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `sidebarClose` | Global shell | click=closeNavigation() | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `navToggle` | Global shell | click=toggleNavigation() | keydown (dashboard.js:1944) | `AppShell / shared services` | MAPPED — UNVERIFIED |
 | `usageGuideOpen` | Global shell | — | click (dashboard.js:1738) | `AppShell / shared services` | MAPPED — UNVERIFIED |
-| `sidebarBackdrop` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
-| `mobileNavToggle` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `sidebarBackdrop` | Global shell | click=closeNavigation() | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `mobileNavToggle` | Global shell | click=toggleNavigation() | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
 | `routeTitle` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
 | `routeDescription` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
 | `themeToggle` | Global shell | — | click (dashboard.js:1707) | `AppShell / shared services` | MAPPED — UNVERIFIED |
@@ -29,7 +31,7 @@ Angular target names the owning page component/shell. IDs with no inline/direct 
 | `appMain` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
 | `status` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
 | `publicAccessModeNote` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
-| `overview-view` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `overview-view` | Overview | — | — | `frontend/src/app/pages/overview/overview.component.ts` | MAPPED — UNVERIFIED |
 | `rangePresetGroup` | Overview | — | — | `frontend/src/app/pages/overview/overview.component.ts` | MAPPED — UNVERIFIED |
 | `customRangeToggle` | Overview | — | click (dashboard.js:1717) | `frontend/src/app/pages/overview/overview.component.ts` | MAPPED — UNVERIFIED |
 | `customRangeFields` | Overview | — | keydown (dashboard.js:1945) | `frontend/src/app/pages/overview/overview.component.ts` | MAPPED — UNVERIFIED |
@@ -60,7 +62,7 @@ Angular target names the owning page component/shell. IDs with no inline/direct 
 | `disableAllKeys` | Overview | — | click (dashboard.js:1865) | `frontend/src/app/pages/overview/overview.component.ts` | MAPPED — UNVERIFIED |
 | `enableKeyIssuance` | Overview | — | click (dashboard.js:1866) | `frontend/src/app/pages/overview/overview.component.ts` | MAPPED — UNVERIFIED |
 | `systemControlStatus` | Overview | — | — | `frontend/src/app/pages/overview/overview.component.ts` | MAPPED — UNVERIFIED |
-| `teams-section` | Overview | — | — | `frontend/src/app/pages/overview/overview.component.ts` | MAPPED — UNVERIFIED |
+| `teams-section` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
 | `teamProvisionDialog` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
 | `teamProvision` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
 | `teamProvisionTitle` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
@@ -75,7 +77,7 @@ Angular target names the owning page component/shell. IDs with no inline/direct 
 | `cacheThreshold` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
 | `cacheTtl` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
 | `blockedTopics` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
-| `createTeamButton` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
+| `createTeamButton` | Teams & budgets | click=createTeam() | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
 | `newKey` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
 | `teamSearch` | Teams & budgets | — | input (dashboard.js:1754) | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
 | `teams` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
@@ -106,7 +108,7 @@ Angular target names the owning page component/shell. IDs with no inline/direct 
 | `teamUnsavedSummary` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
 | `teamDiscardChanges` | Teams & budgets | — | click (dashboard.js:1909) | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
 | `teamSaveChanges` | Teams & budgets | — | click (dashboard.js:1910) | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
-| `prompts-section` | Teams & budgets | — | — | `frontend/src/app/pages/teams/teams.component.ts` | MAPPED — UNVERIFIED |
+| `prompts-section` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `promptStepTab1` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `promptStepTab2` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `promptStepTab3` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
@@ -121,7 +123,7 @@ Angular target names the owning page component/shell. IDs with no inline/direct 
 | `promptEditorTitle` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `template` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `promptStatus` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
-| `savePromptVersionButton` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
+| `savePromptVersionButton` | Prompts & evaluations | click=createPrompt() | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `promptStep2` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `lastPromoted` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `promptVersionsTitle` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
@@ -141,17 +143,17 @@ Angular target names the owning page component/shell. IDs with no inline/direct 
 | `evalDatasetName` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `evalCaseRows` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `evalPromptPreviews` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
-| `runEvalButton` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
-| `cancelEvalButton` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
+| `runEvalButton` | Prompts & evaluations | click=runEval() | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
+| `cancelEvalButton` | Prompts & evaluations | click=cancelEval() | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `evalStatus` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `evalResult` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
 | `promptStep4Hint` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
-| `traces-section` | Prompts & evaluations | — | — | `frontend/src/app/pages/prompts/prompts.component.ts` | MAPPED — UNVERIFIED |
+| `traces-section` | Traces | — | — | `frontend/src/app/pages/traces/traces.component.ts` | MAPPED — UNVERIFIED |
 | `traceSearch` | Traces | — | input (dashboard.js:1758) | `frontend/src/app/pages/traces/traces.component.ts` | MAPPED — UNVERIFIED |
 | `tracePageSize` | Traces | — | change (dashboard.js:1759) | `frontend/src/app/pages/traces/traces.component.ts` | MAPPED — UNVERIFIED |
 | `traceRows` | Traces | — | — | `frontend/src/app/pages/traces/traces.component.ts` | MAPPED — UNVERIFIED |
 | `tracePagination` | Traces | — | — | `frontend/src/app/pages/traces/traces.component.ts` | MAPPED — UNVERIFIED |
-| `agent-section` | Traces | — | — | `frontend/src/app/pages/traces/traces.component.ts` | MAPPED — UNVERIFIED |
+| `agent-section` | Refund sandbox | — | — | `frontend/src/app/pages/sandbox/sandbox.component.ts` | MAPPED — UNVERIFIED |
 | `agentKeyState` | Refund sandbox | — | — | `frontend/src/app/pages/sandbox/sandbox.component.ts` | MAPPED — UNVERIFIED |
 | `agentAccessHelp` | Refund sandbox | — | — | `frontend/src/app/pages/sandbox/sandbox.component.ts` | MAPPED — UNVERIFIED |
 | `agentKeySelect` | Refund sandbox | — | change (dashboard.js:1881) | `frontend/src/app/pages/sandbox/sandbox.component.ts` | MAPPED — UNVERIFIED |
@@ -172,14 +174,14 @@ Angular target names the owning page component/shell. IDs with no inline/direct 
 | `agentStatus` | Refund sandbox | — | — | `frontend/src/app/pages/sandbox/sandbox.component.ts` | MAPPED — UNVERIFIED |
 | `agentBadges` | Refund sandbox | — | — | `frontend/src/app/pages/sandbox/sandbox.component.ts` | MAPPED — UNVERIFIED |
 | `agentInspector` | Refund sandbox | — | — | `frontend/src/app/pages/sandbox/sandbox.component.ts` | MAPPED — UNVERIFIED |
-| `providers-section` | Refund sandbox | — | — | `frontend/src/app/pages/sandbox/sandbox.component.ts` | MAPPED — UNVERIFIED |
+| `providers-section` | Providers & routing | — | — | `frontend/src/app/pages/providers/providers.component.ts` | MAPPED — UNVERIFIED |
 | `checkProviderHealth` | Providers & routing | — | click (dashboard.js:1764) | `frontend/src/app/pages/providers/providers.component.ts` | MAPPED — UNVERIFIED |
 | `providers` | Providers & routing | — | — | `frontend/src/app/pages/providers/providers.component.ts` | MAPPED — UNVERIFIED |
 | `providerHealthNote` | Providers & routing | — | — | `frontend/src/app/pages/providers/providers.component.ts` | MAPPED — UNVERIFIED |
 | `shadowReportTitle` | Providers & routing | — | — | `frontend/src/app/pages/providers/providers.component.ts` | MAPPED — UNVERIFIED |
-| `refreshShadowReport` | Providers & routing | — | — | `frontend/src/app/pages/providers/providers.component.ts` | MAPPED — UNVERIFIED |
+| `refreshShadowReport` | Providers & routing | click=refreshShadowReport() | — | `frontend/src/app/pages/providers/providers.component.ts` | MAPPED — UNVERIFIED |
 | `shadowReport` | Providers & routing | — | — | `frontend/src/app/pages/providers/providers.component.ts` | MAPPED — UNVERIFIED |
-| `audit-section` | Providers & routing | — | — | `frontend/src/app/pages/providers/providers.component.ts` | MAPPED — UNVERIFIED |
+| `audit-section` | Audit | — | — | `frontend/src/app/pages/audit/audit.component.ts` | MAPPED — UNVERIFIED |
 | `refreshAudit` | Audit | — | click (dashboard.js:1859) | `frontend/src/app/pages/audit/audit.component.ts` | MAPPED — UNVERIFIED |
 | `auditSummary` | Audit | — | — | `frontend/src/app/pages/audit/audit.component.ts` | MAPPED — UNVERIFIED |
 | `auditSearch` | Audit | — | input (dashboard.js:1861) | `frontend/src/app/pages/audit/audit.component.ts` | MAPPED — UNVERIFIED |
@@ -190,7 +192,7 @@ Angular target names the owning page component/shell. IDs with no inline/direct 
 | `auditDetailTitle` | Audit | — | — | `frontend/src/app/pages/audit/audit.component.ts` | MAPPED — UNVERIFIED |
 | `auditDetailClose` | Audit | — | click (dashboard.js:1860) | `frontend/src/app/pages/audit/audit.component.ts` | MAPPED — UNVERIFIED |
 | `auditDetailContent` | Audit | — | — | `frontend/src/app/pages/audit/audit.component.ts` | MAPPED — UNVERIFIED |
-| `mcp-section` | Audit | — | — | `frontend/src/app/pages/audit/audit.component.ts` | MAPPED — UNVERIFIED |
+| `mcp-section` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
 | `mcpConversation` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
 | `mcpQueryForm` | MCP workspace | — | submit (dashboard.js:1728) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
 | `mcpQuery` | MCP workspace | — | keydown (dashboard.js:1729) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
@@ -201,53 +203,53 @@ Angular target names the owning page component/shell. IDs with no inline/direct 
 | `mcpResult` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
 | `mcpRawRequest` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
 | `mcpRawResponse` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `keyRevealDialog` | MCP workspace | — | cancel (dashboard.js:1938) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `keyRevealTitle` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `keyRevealDescription` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `revealKeyValue` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `toggleRevealButton` | MCP workspace | — | click (dashboard.js:1933) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `copyRevealButton` | MCP workspace | — | click (dashboard.js:1937) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `keySavedCheckbox` | MCP workspace | — | change (dashboard.js:1928) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `keyRevealConnectionStatus` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `connectRevealKeyButton` | MCP workspace | — | click (dashboard.js:1930) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `keyDoneButton` | MCP workspace | — | click (dashboard.js:1929) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `revokeDialog` | MCP workspace | — | close (dashboard.js:1942) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `revokeTitle` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `revokeKeyName` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `revokeConfirmInput` | MCP workspace | — | input (dashboard.js:1939) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `confirmRevokeButton` | MCP workspace | — | click (dashboard.js:1940) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `cancelRevokeButton` | MCP workspace | — | click (dashboard.js:1941) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `systemActionDialog` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `systemActionTitle` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `systemActionDescription` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `systemActionPhrase` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `systemActionInput` | MCP workspace | — | input (dashboard.js:1867) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `confirmSystemAction` | MCP workspace | — | click (dashboard.js:1871) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `cancelSystemAction` | MCP workspace | — | click (dashboard.js:1872) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `adminLoginDialog` | MCP workspace | — | cancel (dashboard.js:1761) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `adminLoginForm` | MCP workspace | — | submit (dashboard.js:1727) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `adminLoginTitle` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `adminTokenInput` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `adminLoginStatus` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `adminLoginCancel` | MCP workspace | — | click (dashboard.js:1760) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `traceDrawer` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `traceDrawerTitle` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `closeTraceDrawer` | MCP workspace | — | click (dashboard.js:1943) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `traceDrawerContent` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `commandPalette` | MCP workspace | — | close (dashboard.js:1874) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `commandPaletteTitle` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `commandPaletteClose` | MCP workspace | — | click (dashboard.js:1873) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `commandSearch` | MCP workspace | — | input (dashboard.js:1875), keydown (dashboard.js:1876) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `commandResults` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `densityToggle` | MCP workspace | — | click (dashboard.js:1906) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `usageGuideDialog` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `usageGuideTitle` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `usageGuideClose` | MCP workspace | — | click (dashboard.js:1739) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `unsavedBar` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `unsavedSummary` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `discardChanges` | MCP workspace | — | click (dashboard.js:1907) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `saveChanges` | MCP workspace | — | click (dashboard.js:1908) | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
-| `toastRegion` | MCP workspace | — | — | `frontend/src/app/pages/mcp/mcp.component.ts` | MAPPED — UNVERIFIED |
+| `keyRevealDialog` | Global shell | — | cancel (dashboard.js:1938) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `keyRevealTitle` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `keyRevealDescription` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `revealKeyValue` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `toggleRevealButton` | Global shell | — | click (dashboard.js:1933) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `copyRevealButton` | Global shell | — | click (dashboard.js:1937) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `keySavedCheckbox` | Global shell | — | change (dashboard.js:1928) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `keyRevealConnectionStatus` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `connectRevealKeyButton` | Global shell | — | click (dashboard.js:1930) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `keyDoneButton` | Global shell | — | click (dashboard.js:1929) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `revokeDialog` | Global shell | — | close (dashboard.js:1942) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `revokeTitle` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `revokeKeyName` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `revokeConfirmInput` | Global shell | — | input (dashboard.js:1939) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `confirmRevokeButton` | Global shell | — | click (dashboard.js:1940) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `cancelRevokeButton` | Global shell | — | click (dashboard.js:1941) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `systemActionDialog` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `systemActionTitle` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `systemActionDescription` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `systemActionPhrase` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `systemActionInput` | Global shell | — | input (dashboard.js:1867) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `confirmSystemAction` | Global shell | — | click (dashboard.js:1871) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `cancelSystemAction` | Global shell | — | click (dashboard.js:1872) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `adminLoginDialog` | Global shell | — | cancel (dashboard.js:1761) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `adminLoginForm` | Global shell | — | submit (dashboard.js:1727) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `adminLoginTitle` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `adminTokenInput` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `adminLoginStatus` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `adminLoginCancel` | Global shell | — | click (dashboard.js:1760) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `traceDrawer` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `traceDrawerTitle` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `closeTraceDrawer` | Global shell | — | click (dashboard.js:1943) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `traceDrawerContent` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `commandPalette` | Global shell | — | close (dashboard.js:1874) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `commandPaletteTitle` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `commandPaletteClose` | Global shell | — | click (dashboard.js:1873) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `commandSearch` | Global shell | — | input (dashboard.js:1875), keydown (dashboard.js:1876) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `commandResults` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `densityToggle` | Global shell | — | click (dashboard.js:1906) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `usageGuideDialog` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `usageGuideTitle` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `usageGuideClose` | Global shell | — | click (dashboard.js:1739) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `unsavedBar` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `unsavedSummary` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `discardChanges` | Global shell | — | click (dashboard.js:1907) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `saveChanges` | Global shell | — | click (dashboard.js:1908) | `AppShell / shared services` | MAPPED — UNVERIFIED |
+| `toastRegion` | Global shell | — | — | `AppShell / shared services` | MAPPED — UNVERIFIED |
 
 ## Named JavaScript functions
 
