@@ -2,7 +2,7 @@
 
 Baseline: `ae118a0914953dc0e7331181cf3129fbd5c86758538ddbad6ba35f534836b159`. Compared against branch `feat/angular-ui-migration`.
 
-This is an explicit inventory of all **127** named function declarations in the legacy `tomato_ai/static/dashboard.js`. Each function is assigned to its Angular page, shell, or shared service. It is a source-level ownership map, not a claim that every interaction has been browser-verified. Rows remain pending behavioral parity review until tests and live interaction evidence cover their original behavior.
+This is an explicit inventory of all **133** named function bindings (127 function declarations and 6 named arrow-function bindings) in the legacy `tomato_ai/static/dashboard.js`. Each function is assigned to its Angular page, shell, or shared service. It is a source-level ownership map, not a claim that every interaction has been browser-verified. Rows remain pending behavioral parity review until tests and live interaction evidence cover their original behavior.
 
 | Legacy function | Functional area | Angular owner | Migration approach | Status |
 |---|---|---|---|---|
@@ -134,10 +134,17 @@ This is an explicit inventory of all **127** named function declarations in the 
 | `refreshPromptWorkflow` | Prompt authoring and evaluation | `prompts.component.ts` | Four-step prompt workflow, immutable versions, comparison, provider preflight, datasets/test cases, async evaluation/cancellation/results and promotion. | MAPPED — BEHAVIOR REVIEW PENDING |
 | `setPromptStep` | Prompt authoring and evaluation | `prompts.component.ts` | Four-step prompt workflow, immutable versions, comparison, provider preflight, datasets/test cases, async evaluation/cancellation/results and promotion. | MAPPED — BEHAVIOR REVIEW PENDING |
 
+| `$` | Shared DOM selection | Angular templates, `ViewChild` and shared services | Replaced the document-ID selector helper with Angular template bindings and explicit element references. | MAPPED — BEHAVIOR REVIEW PENDING |
+| `escapeHtml` | Prompt comparison output safety | `prompts.component.ts` | Angular interpolation performs context-aware escaping instead of inserting prompt text through HTML strings. | MAPPED — BEHAVIOR REVIEW PENDING |
+| `makePath` | Overview chart rendering | `overview.component.ts` | `linePath` and `chartPoints` compute SVG paths and coordinates from the same metric series. | MAPPED — BEHAVIOR REVIEW PENDING |
+| `open` | Trace row activation | `traces.component.ts` | Row click and Enter/Space keyboard handlers resolve the selected trace and open its detail drawer. | MAPPED — BEHAVIOR REVIEW PENDING |
+| `renderDiff` | Prompt version comparison | `prompts.component.ts` | Reactive comparison state and Angular templates render the selected version pair and diff preview. | MAPPED — BEHAVIOR REVIEW PENDING |
+| `handleEvent` | Refund assistant SSE event dispatch | `sandbox.component.ts`, `api.service.ts` | Shared SSE frame parsing dispatches metadata, tool, delta, error and done events into component state. | MAPPED — BEHAVIOR REVIEW PENDING |
+
 ## Review rules
 
 - Do not count a function as migrated solely because its name appears in a component. Verify its state changes, validation, API payload, authorization, error/empty/loading states, keyboard behavior and navigation effect.
 - Declarative Angular templates replace legacy DOM-rendering helpers where appropriate; their output and accessibility still require visual and interaction checks.
 - Shared helpers must retain admin-vs-team-key precedence, same-origin credentials, in-memory secret handling and unsaved-change protections.
-- MCP question parsing must retain the complete legacy time vocabulary (seconds/secs/s, minutes/mins, hours/hrs/h, days/d, weeks/w, today, yesterday, this month); Angular implementation has been updated to match and has regression tests awaiting CI.
+- MCP question parsing retains the complete legacy time vocabulary (seconds/secs/s, minutes/mins, hours/hrs/h, days/d, weeks/w, today, yesterday, this month); regression tests pass in CI.
 - Any function found on `main` after the baseline must be added to this map and migrated before the Angular migration is considered complete.

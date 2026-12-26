@@ -5,7 +5,9 @@ const mainRef = 'origin/main';
 const mainPath = 'tomato_ai/static/dashboard.js';
 const mainSource = execFileSync('git', ['show', `${mainRef}:${mainPath}`], { encoding: 'utf8' });
 const functionMap = readFileSync(new URL('../../MIGRATION_FUNCTION_MAP.md', import.meta.url), 'utf8');
-const mainFunctions = [...mainSource.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)].map(match => match[1]);
+const functionDeclarations = [...mainSource.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)].map(match => match[1]);
+const namedArrowFunctions = [...mainSource.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/g)].map(match => match[1]);
+const mainFunctions = [...functionDeclarations, ...namedArrowFunctions];
 const mappedFunctions = [...functionMap.matchAll(/^\|\s*`([^`]+)`\s*\|/gm)].map(match => match[1]);
 const mainSet = new Set(mainFunctions);
 const mappedSet = new Set(mappedFunctions);
@@ -21,5 +23,5 @@ if (missing.length || stale.length || duplicates.length) {
   if (duplicates.length) process.stderr.write(`Duplicate mappings: ${duplicates.join(', ')}\n`);
   process.exitCode = 1;
 } else {
-  process.stdout.write(`Verified all ${mainFunctions.length} named dashboard functions on main (${mainSha}) have exactly one migration-map entry.\n`);
+  process.stdout.write(`Verified all ${mainFunctions.length} named dashboard function bindings on main (${mainSha}) have exactly one migration-map entry.\n`);
 }

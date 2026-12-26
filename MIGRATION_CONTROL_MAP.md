@@ -4,7 +4,7 @@ Baseline: `ae118a0914953dc0e7331181cf3129fbd5c86758538ddbad6ba35f534836b159`. Th
 
 - HTML IDs inventoried: **234**
 - Inline event-handler attributes: **26**
-- Named JavaScript function declarations: **127**
+- Named function declarations: **127**; named arrow-function bindings: **6** (**133 total**)
 - JavaScript source lines containing `addEventListener(`: **96**
 - Route sections: Overview (`/`), Traces (`/traces`), Prompts & evaluations (`/prompts`), Refund sandbox (`/sandbox`), Teams & budgets (`/teams`), Providers & routing (`/providers`), MCP workspace (`/mcp`), Audit (`/audit`).
 
@@ -253,7 +253,7 @@ Angular target names the owning page component/shell. IDs with no inline/direct 
 
 ## Named JavaScript functions
 
-Function declarations are listed with baseline line numbers. Use this list together with the element map and the API inventory in `MIGRATION_SOURCE_INVENTORY.md` when reviewing state transitions.
+Function declarations and named arrow-function bindings are listed with baseline line numbers. Use this list together with the element map and the API inventory in `MIGRATION_SOURCE_INVENTORY.md` when reviewing state transitions.
 
 | Function | Baseline line |
 |---|---:|
@@ -384,6 +384,13 @@ Function declarations are listed with baseline line numbers. Use this list toget
 | `promptStepAvailable` | 1785 |
 | `refreshPromptWorkflow` | 1792 |
 | `setPromptStep` | 1820 |
+
+| `$` | 1 |
+| `escapeHtml` | 2 |
+| `makePath` | 577 |
+| `open` | 824 |
+| `renderDiff` | 1082 |
+| `handleEvent` | 1572 |
 
 ## Event-listener registration source lines
 

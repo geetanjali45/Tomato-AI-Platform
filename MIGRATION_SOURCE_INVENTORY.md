@@ -8,7 +8,7 @@ Inspected baseline: `ae118a0914953dc0e7331181cf3129fbd5c86758538ddbad6ba35f53483
 
 Primary UI files:
 - `tomato_ai/templates/dashboard.html` — existing dashboard structure and controls (234 element IDs in the baseline inventory).
-- `tomato_ai/static/dashboard.js` — SPA routing, state, API calls, event handlers, rendering, and workflows (1,964 lines; 127 named functions in the baseline inventory).
+- `tomato_ai/static/dashboard.js` — SPA routing, state, API calls, event handlers, rendering, and workflows (1,964 lines; 133 named function bindings (127 declarations and 6 named arrow functions) in the baseline inventory).
 - `tomato_ai/static/dashboard.css` — existing visual system and responsive styling (1,642 lines; 43 media queries in the baseline inventory).
 - `tomato_ai/dashboard.py` — template loader.
 - `app.py` — FastAPI composition, dashboard/static serving, and API router registration.
@@ -23,7 +23,7 @@ Backend files to treat as contract references, not migration targets:
 
 ## Control-level source map
 
-The complete baseline element/event inventory is maintained in [`MIGRATION_CONTROL_MAP.md`](./MIGRATION_CONTROL_MAP.md). All 127 named legacy function declarations are assigned to Angular page/shell/shared-service owners in [`MIGRATION_FUNCTION_MAP.md`](./MIGRATION_FUNCTION_MAP.md). The endpoint and shared auth mapping is maintained in [`MIGRATION_API_MAP.md`](./MIGRATION_API_MAP.md). It records all 234 static HTML IDs, their enclosing route section (or global shell), inline handler attributes, direct listener event names/source lines, and the owning Angular component target. It also lists all 127 named JavaScript functions and 96 source lines containing event registration. This is a source mapping aid only; every row remains `MAPPED — UNVERIFIED` until its Angular method, API/auth contract, visual behavior, and interaction states are verified.
+The complete baseline element/event inventory is maintained in [`MIGRATION_CONTROL_MAP.md`](./MIGRATION_CONTROL_MAP.md). All 133 named legacy function bindings (127 declarations and 6 named arrow functions) are assigned to Angular page/shell/shared-service owners in [`MIGRATION_FUNCTION_MAP.md`](./MIGRATION_FUNCTION_MAP.md). The endpoint and shared auth mapping is maintained in [`MIGRATION_API_MAP.md`](./MIGRATION_API_MAP.md). It records all 234 static HTML IDs, their enclosing route section (or global shell), inline handler attributes, direct listener event names/source lines, and the owning Angular component target. It also lists all 133 named JavaScript function bindings and 96 source lines containing event registration. This is a source mapping aid only; every row remains `MAPPED — UNVERIFIED` until its Angular method, API/auth contract, visual behavior, and interaction states are verified.
 
 ## Existing route inventory
 
@@ -202,7 +202,7 @@ No route may be marked `VERIFIED PARITY` on the basis of a visual render or succ
 ## Static source scan — confirmed counts and event coverage
 
 A direct source scan of the branch baseline confirmed:
-- `dashboard.js`: 144,262 characters; 127 named functions.
+- `dashboard.js`: 144,262 characters; 133 named function bindings (127 declarations and 6 named arrow functions).
 - `dashboard.html`: 48,900 characters; 234 unique element IDs and 26 inline event-handler attributes.
 - `dashboard.css`: 148,712 characters; contains the existing theme token system, Material 3 color roles, spacing, shape, elevation, control, and motion variables.
 - `dashboard.js`: 98 `addEventListener` registrations spanning `change`, `click`, `keydown`, `input`, `mouseenter`, `submit`, `cancel`, `close`, `beforeunload`, and `popstate`.
