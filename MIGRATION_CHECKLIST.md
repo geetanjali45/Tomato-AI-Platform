@@ -11,6 +11,23 @@
 - [ ] Do not mark an item complete without inspecting the old behavior and verifying the Angular equivalent.
 - [ ] Do not run the application or tests without explicit authorization.
 
+## Live implementation progress (2026-12-26)
+
+The Angular workspace is now present under `frontend/`. All eight route paths have dedicated Angular page components and the application shell is bootstrapped through `AppShellComponent`. The route components below are **implemented but not yet proven to have complete parity**. Do not tick individual behavior items until interaction, permission, visual, and error-state evidence exists.
+
+| Route | Angular implementation | Current status |
+|---|---|---|
+| Overview | Metrics, time presets/custom range, request/spend/team charts, provider health, admin emergency controls | IMPLEMENTED — UNVERIFIED |
+| Traces | Search, sorting, page size, pagination, trace outcome/details, shared time range | IMPLEMENTED — UNVERIFIED |
+| Prompts & evaluations | Prompt registry/versioning/promotion, comparison, datasets, preflight, run/poll/cancel | IMPLEMENTED — UNVERIFIED |
+| Refund sandbox | Team-scoped key selection, order status/import, model selection, SSE chat, tool/trace inspector | IMPLEMENTED — UNVERIFIED |
+| Teams & budgets | Directory/search/sort/pagination, creation, settings, A/B policy/metrics, keys and one-time reveal/revoke | IMPLEMENTED — UNVERIFIED |
+| Providers & routing | Model catalogue, health probes, shadow report | IMPLEMENTED — UNVERIFIED |
+| MCP | Multi-turn tool assistant, supported tool routing, JSON-RPC inspector, range parsing | IMPLEMENTED — UNVERIFIED |
+| Audit | Search, action filter, event detail and pagination | IMPLEMENTED — UNVERIFIED |
+
+The current CI workflow has completed successful Angular production builds and the existing test suite on earlier commits. Those results do not verify the latest branch head or feature parity. Latest changes must pass CI again. The current generated test suite contains only one root-component test; page-level and interaction coverage remains outstanding.
+
 ## Existing application baseline
 
 - [x] Capture the initial dashboard template, stylesheet, JavaScript, route, and API baseline in [MIGRATION_SOURCE_INVENTORY.md](./MIGRATION_SOURCE_INVENTORY.md).
@@ -199,6 +216,6 @@ No route may be marked `VERIFIED PARITY` until every applicable checklist item h
 - [ ] Activate the Angular CLI MCP server in the local MCP-capable editor.
 - [x] Angular Material Blocks MCP configuration committed.
 - [ ] Create the Angular workspace at `frontend`; then activate the Material Blocks MCP server.
-- [ ] Angular workspace not yet created.
-- [ ] No existing UI or backend files changed as part of setup.
-- [ ] No application or test commands run.
+- [x] Angular workspace created under `frontend/`.
+- [x] Existing Python/FastAPI UI source and backend remain unchanged; Angular work is isolated under `frontend/`.
+- [x] GitHub Actions has run `npm ci`, `npm run build`, and `npm test -- --watch=false` on earlier feature-branch commits; latest-head verification is pending.
