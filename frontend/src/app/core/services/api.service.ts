@@ -24,8 +24,12 @@ export class ApiService {
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
     const adminToken = this.auth.adminToken();
     const teamKey = teamId === undefined ? undefined : this.teamCredentials.get(teamId);
-    if (adminToken) headers['Authorization'] = 'Bearer ' + adminToken;
-    else if (teamKey) headers['Authorization'] = 'Bearer ' + teamKey;
+    if (teamId !== undefined) {
+      if (!teamKey) throw new Error('No connected team key is available for this team.');
+      headers['Authorization'] = 'Bearer ' + teamKey;
+    } else if (adminToken) {
+      headers['Authorization'] = 'Bearer ' + adminToken;
+    }
     const response = await fetch(url, {
       method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(body), signal,
     });
