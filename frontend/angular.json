@@ -55,8 +55,9 @@
               }
             ],
             "styles": [
-              "src/styles.scss",
-              "src/app/ngm-dev-blocks/styles/ngm-dev-blocks-styles.scss"
+              "src/app/ngm-dev-blocks/styles/ngm-dev-blocks-styles.scss",
+              "src/styles/tomato-dashboard.css",
+              "src/styles.scss"
             ]
           },
           "configurations": {

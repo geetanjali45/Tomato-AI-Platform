@@ -1,12 +1,10 @@
-import { Component, signal } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Component } from '@angular/core';
+import { AppShellComponent } from './layout/app-shell.component';
 
 @Component({
-  imports: [RouterOutlet],
   selector: 'app-root',
-  styleUrl: './app.component.scss',
-  templateUrl: './app.component.html',
+  standalone: true,
+  imports: [AppShellComponent],
+  template: '<app-shell></app-shell>',
 })
-export class App {
-  protected readonly title = signal('tomato-dashboard');
-}
+export class App {}
