@@ -1,0 +1,201 @@
+# Angular UI Migration — Feature-Parity Checklist
+
+## Scope and safety rules
+
+- [ ] Work only on `feat/angular-ui-migration`.
+- [ ] Keep `main` and the current Python/FastAPI application unchanged.
+- [ ] Treat the existing dashboard as the source of truth; do not redesign or simplify it.
+- [ ] Preserve all current routes, API contracts, authentication/permission rules, state transitions, validation, streaming, loading, empty, error, cancellation, and confirmation behavior.
+- [ ] Migrate one page at a time. Do not replace or redirect the existing UI until that page has verified parity.
+- [ ] Record implementation evidence and verification evidence separately. A page rendering is not proof of feature parity.
+- [ ] Do not mark an item complete without inspecting the old behavior and verifying the Angular equivalent.
+- [ ] Do not run the application or tests without explicit authorization.
+
+## Existing application baseline
+
+- [ ] Capture the current dashboard template, stylesheet, JavaScript, routes, and API behavior before implementing the Angular replacement.
+- [ ] Maintain the current left alignment of headings and descriptions.
+- [ ] Preserve theme-driven accent colors; do not hardcode bright tomato red in theme-aware UI.
+- [ ] Preserve dark/light theme, density, responsive behavior, keyboard access, and accessibility semantics.
+- [ ] Preserve the existing visual hierarchy, spacing, and interaction patterns unless a specific change is separately requested.
+
+## Route and page parity
+
+### Overview — `/`
+- [ ] Provider availability and system status.
+- [ ] Request activity and error metrics.
+- [ ] Spend-over-time chart.
+- [ ] Spend-by-team chart.
+- [ ] Traffic safety indicators.
+- [ ] Time-range presets: 1 hour, 24 hours, 7 days, 30 days.
+- [ ] Custom time range and its filtering effects on related views.
+- [ ] Admin-only emergency controls, authorization, confirmation, and result/error states.
+
+### Traces — `/traces`
+- [ ] Search, sorting, page-size selection, and pagination.
+- [ ] Trace row selection and keyboard accessibility.
+- [ ] Trace detail drawer and selected-row state.
+- [ ] Token input/output display and all existing trace metadata.
+- [ ] Loading, empty, error, and refresh behavior.
+
+### Prompts and evaluations — `/prompts`
+- [ ] Four-stage prompt/evaluation workflow.
+- [ ] Prompt creation and validation.
+- [ ] Saved prompt versions and version history.
+- [ ] Compare any two distinct saved versions.
+- [ ] Dataset creation and editing; no fabricated seed cases.
+- [ ] Test-case editing and validation.
+- [ ] Provider preflight and unavailable-provider handling.
+- [ ] Evaluation submission, progress/polling, cancellation, results, and errors.
+- [ ] Promotion workflow, active-version protection, confirmation, and timestamp.
+
+### Refund sandbox — `/sandbox`
+- [ ] Multi-turn chat and conversation state.
+- [ ] Streaming assistant output and stream error/cancel behavior.
+- [ ] Team-key connection and session-scoped key selection.
+- [ ] Model selection, including `auto` and configured model IDs.
+- [ ] Real order import flow, validation, limits, and empty-state prompt.
+- [ ] Tool execution inspector, trace metadata, and request/result details.
+- [ ] Preserve team isolation; never invent order records or order facts.
+
+### Teams and budgets — `/teams`
+- [ ] Team listing, search, creation, and validation.
+- [ ] Budget and routing settings.
+- [ ] A/B routing settings and metrics.
+- [ ] Cache rules and blocked-topic settings.
+- [ ] Team settings and access views.
+- [ ] API-key creation, one-time reveal/copy, reconnect, and revocation.
+- [ ] Team-scoped authorization and all failure states.
+
+### Providers — `/providers`
+- [ ] Model catalogue and configured model selection.
+- [ ] Provider health checks and probe status.
+- [ ] Shadow traffic report and time-range behavior.
+- [ ] Partial/stale catalogue behavior and last-check timestamp.
+
+### MCP workspace — `/mcp`
+- [ ] Multi-turn platform conversation.
+- [ ] Tool selection/routing for supported analytics questions.
+- [ ] Tool execution results and structured tables.
+- [ ] JSON-RPC request/response inspector, collapsed by default.
+- [ ] Unsupported-question guidance and error states.
+- [ ] Selected time-range behavior.
+
+### Audit — `/audit`
+- [ ] Audit event list and details.
+- [ ] Search and action filtering.
+- [ ] Page size and pagination (including next/previous boundaries).
+- [ ] Read-only behavior where public access applies.
+- [ ] Loading, empty, and error states.
+
+## Global shell and cross-page behavior
+
+- [ ] Sidebar navigation and active-route state.
+- [ ] Sidebar collapse and mobile navigation.
+- [ ] Direct route loads and browser back/forward history.
+- [ ] Dark/light theme and persisted theme selection.
+- [ ] Density setting and persisted preference.
+- [ ] Admin sign-in/session behavior and protected controls.
+- [ ] Command palette and Ctrl/Cmd+K shortcut.
+- [ ] Usage guide and theme-aware accents.
+- [ ] Diagnostics export.
+- [ ] API-key reveal/copy and confirmation behavior.
+- [ ] Unsaved-change warnings.
+- [ ] Emergency-action typed confirmations.
+- [ ] Toast notifications.
+- [ ] Shared loading, empty, error, and retry states.
+- [ ] Responsive layouts and accessible labels, focus, keyboard interaction, and semantics.
+
+## API contract parity — backend remains unchanged
+
+For every API call used by the existing UI, record and preserve the HTTP method, exact path, query parameters, request body, response parsing, auth headers, permission boundary, loading/error handling, and any streaming protocol.
+
+### Control-plane endpoints
+- [ ] GET `/api/system/status`
+- [ ] POST `/api/system/gateway`
+- [ ] POST `/api/system/keys/disable-all`
+- [ ] POST `/api/system/keys/issuance`
+- [ ] GET `/api/eval/providers`
+- [ ] GET `/api/eval/preflight`
+- [ ] GET `/api/models`
+- [ ] GET `/api/providers/health`
+- [ ] POST `/api/eval/team`
+- [ ] GET `/api/metrics`
+- [ ] GET `/api/audit`
+- [ ] GET `/api/diagnostics/export`
+- [ ] GET `/api/ab/metrics`
+- [ ] GET `/api/shadow/metrics`
+- [ ] GET `/api/traces`
+- [ ] GET `/api/teams`
+- [ ] PATCH `/api/teams/{team_id}`
+- [ ] POST `/api/teams`
+- [ ] GET `/api/teams/{team_id}/keys`
+- [ ] GET `/api/teams/{team_id}/access`
+- [ ] GET `/api/teams/{team_id}/orders/status`
+- [ ] GET `/api/teams/{team_id}/orders`
+- [ ] POST `/api/teams/{team_id}/orders/import`
+- [ ] POST `/api/teams/{team_id}/keys`
+- [ ] DELETE `/api/teams/{team_id}/keys/{key_id}`
+- [ ] POST `/api/prompts/{name}`
+- [ ] GET `/api/prompts`
+- [ ] GET `/api/prompts/{name}`
+- [ ] POST `/api/prompts/{name}/{version}/promote`
+- [ ] PUT `/api/eval/datasets/{name}`
+- [ ] GET `/api/eval/datasets/{name}`
+- [ ] POST `/api/evals`
+- [ ] GET `/api/evals/{ident}`
+- [ ] DELETE `/api/evals/{ident}`
+
+### Other application endpoints
+- [ ] POST `/api/refund-agent`
+- [ ] POST `/api/refund-agent/stream` — preserve streaming protocol and incremental rendering.
+- [ ] POST `/mcp` — preserve Streamable HTTP JSON-RPC behavior.
+- [ ] POST `/v1/chat/completions` — preserve existing gateway contract if used by the UI.
+- [ ] GET `/healthz` — operational endpoint; no UI behavior change unless currently used.
+
+## Authorization and security parity
+
+- [ ] Admin-only emergency controls remain admin-only.
+- [ ] Team operations remain scoped to the authenticated team key.
+- [ ] Public-mode behavior remains consistent with `TOMATO_PUBLIC_APP_ACCESS`.
+- [ ] Never expose admin tokens, provider credentials, or stored API-key hashes in browser code.
+- [ ] Preserve one-time key reveal behavior and do not imply stored keys can be retrieved.
+- [ ] Preserve confirmation requirements for destructive/global actions.
+- [ ] Preserve audit logging expectations for sensitive operations.
+
+## Evidence ledger — required for every migrated page
+
+For each route, attach:
+1. Existing UI control/interaction inventory.
+2. Existing JavaScript handler and state-transition references.
+3. API method/path/payload/auth mapping.
+4. Angular component/service implementation references.
+5. Old-vs-new visual comparison evidence.
+6. Interaction and keyboard/accessibility verification evidence.
+7. Permission, validation, loading, empty, error, cancellation, and confirmation verification.
+8. Explicit list of unresolved differences.
+
+Status values: `NOT STARTED`, `IN PROGRESS`, `IMPLEMENTED — UNVERIFIED`, `VERIFIED PARITY`, `BLOCKED`.
+
+No route may be marked `VERIFIED PARITY` until every applicable checklist item has evidence. Unverified behavior remains incomplete.
+
+## Migration order and release gates
+
+- [ ] Complete the source inventory before creating replacement page components.
+- [ ] Establish Angular workspace and tooling without modifying the existing Python app.
+- [ ] Establish design tokens/theme mapping from the current UI before styling components.
+- [ ] Migrate and verify the global shell.
+- [ ] Migrate one route at a time, completing its evidence ledger before moving to the next route.
+- [ ] Perform cross-route regression review after each page.
+- [ ] Keep the original dashboard available throughout migration.
+- [ ] Do not switch the production entry point or remove legacy assets until all routes and global behaviors have verified parity and the owner explicitly approves the cutover.
+
+## Current setup status
+
+- [x] Dedicated branch created: `feat/angular-ui-migration`.
+- [x] Existing UI source of truth retained on the branch baseline.
+- [ ] Angular CLI MCP configuration committed; host connection still needs to be activated by the local MCP-capable editor.
+- [ ] Angular Material Blocks MCP configuration committed; server requires the Angular workspace at `frontend` before it can serve workspace-specific requests.
+- [ ] Angular workspace not yet created.
+- [ ] No existing UI or backend files changed as part of setup.
+- [ ] No application or test commands run.
