@@ -226,3 +226,57 @@ The scan is a structural inventory, not the complete per-control behavior matrix
 - Map every API call site to exact method, parameters, payload, headers, response fields, and error handling.
 - Record permission checks and public/admin/team-key state transitions for each mutation.
 - Record detailed visual measurements and responsive breakpoints from the current CSS.
+
+
+## API call-site and inline-handler inventory
+
+The static call-site scan located the following UI integrations in `dashboard.js` (line numbers refer to the inspected branch baseline; re-check after any source change):
+
+| Approx. line | UI behavior | Contract |
+|---:|---|---|
+| 130–135, 883–884 | Evaluation provider choices and model catalogue | `GET /api/eval/providers`, `GET /api/models` |
+| 432 | Emergency system action | Action-specific `POST /api/system/*` endpoint |
+| 469 | Provider health | `GET /api/providers/health` |
+| 544 | Shadow report | `GET /api/shadow/metrics` with selected time range |
+| 667 | MCP tool request | `POST /mcp` JSON-RPC |
+| 852 | Overview metrics | `GET /api/metrics` with selected time range |
+| 870–871 | Teams and A/B metrics | `GET /api/teams`, `GET /api/ab/metrics` |
+| 902 | Admin system status | `GET /api/system/status`, admin token |
+| 947, 962 | Team creation | `POST /api/teams` |
+| 999 | Team settings | `PATCH /api/teams/{team_id}`, team/admin authorization |
+| 1005 | Team key listing | `GET /api/teams/{team_id}/keys` |
+| 1014 | Team key creation | `POST /api/teams/{team_id}/keys` |
+| 1032 | Team key revocation | `DELETE /api/teams/{team_id}/keys/{key_id}` |
+| 1052 | Prompt version creation | `POST /api/prompts/{name}` |
+| 1126, 1141 | Prompt registry and versions | `GET /api/prompts`, `GET /api/prompts/{name}` |
+| 1176 | Prompt promotion | `POST /api/prompts/{name}/{version}/promote` |
+| 1189 | Evaluation dataset save | `PUT /api/eval/datasets/{name}` |
+| 1239 | Provider preflight | `GET /api/eval/preflight?providers=...` |
+| 1247 | Existing dataset validation | `GET /api/eval/datasets/{name}` |
+| 1255 | Evaluation start | `POST /api/evals` |
+| 1277 | Evaluation cancellation | `DELETE /api/evals/{ident}` |
+| 1286 | Evaluation polling | `GET /api/evals/{ident}` |
+| 1458 | Audit search/filter/page | `GET /api/audit` with query parameters |
+| 1501 | Diagnostics export | `GET /api/diagnostics/export` |
+| 1512 | Trace loading | `GET /api/traces?limit=500` with selected time range |
+| 1527, 1546 | Team order status/import | `GET /api/teams/{team_id}/orders/status`, `POST /api/teams/{team_id}/orders/import` |
+| 1567 | Refund assistant streaming | `POST /api/refund-agent/stream`, SSE |
+| 1681 | Admin sign-in | `GET /api/system/status` with candidate bearer token |
+| 1891 | Team key connection validation | `GET /api/teams/{team_id}/access` with supplied team key |
+
+The common `api()` helper adds JSON content type, same-origin credentials, and the admin bearer token when present. `teamApi()` adds a connected team key for the selected team when no admin token is present. The refund stream and sign-in paths use direct `fetch()` and must be preserved separately; do not force them through the generic helper without proving identical headers and behavior.
+
+The HTML contains inline handlers for navigation, team provision/manager dialogs, team creation/settings/key creation, prompt creation, prompt-step controls, dataset editing, evaluation run/cancel, trace refresh, and shadow refresh. The exact expressions were inspected; all 26 inline attributes and all 98 registered listeners must be accounted for in the Angular event inventory, including dynamically attached key-revocation listeners.
+
+## Event/state behavior that requires explicit migration coverage
+
+- `beforeunload`: unsaved form protection.
+- `popstate`: browser history and route state.
+- `keydown`: command palette and keyboard navigation.
+- `cancel` / `close`: native dialog lifecycle and cancellation.
+- `input` / `change`: live form dirty state, filters, range controls, and dependent fields.
+- `submit`: forms and chat submission.
+- `click`: navigation, actions, table rows, pagination, dialogs, and mutations.
+- `mouseenter`: contextual hover information.
+
+The exact old/new state transitions must be recorded before replacing these handlers with Angular bindings, router navigation, forms, or dialog components.
