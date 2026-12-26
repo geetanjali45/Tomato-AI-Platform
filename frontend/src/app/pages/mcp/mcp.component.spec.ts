@@ -5,14 +5,14 @@ import { TimeRangeService } from '../../core/services/time-range.service';
 import { McpComponent } from './mcp.component';
 
 describe('MCP structured result tables', () => {
-  beforeEach(() => TestBed.configureTestingModule({
+  beforeEach(() => { TestBed.configureTestingModule({
     imports: [McpComponent],
     providers: [
       { provide: ApiService, useValue: { get: vi.fn(), post: vi.fn() } },
       AuthService,
       TimeRangeService,
     ],
-  }));
+  }); });
 
   it('renders provider usage as a structured table', () => {
     const fixture = TestBed.createComponent(McpComponent);
