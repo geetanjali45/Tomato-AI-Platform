@@ -1,4 +1,5 @@
 import asyncio
+import re
 import time
 from html import escape as escape_html
 from pathlib import Path
@@ -74,8 +75,16 @@ def angular_index_response() -> HTMLResponse:
     if not ANGULAR_INDEX.is_file():
         raise HTTPException(status_code=503, detail="The Angular dashboard build is unavailable.")
     html = ANGULAR_INDEX.read_text(encoding="utf-8")
-    html = html.replace("__TOMATO_ENVIRONMENT__", escape_html(ENVIRONMENT, quote=True))
-    html = html.replace("__TOMATO_PUBLIC_APP_ACCESS__", str(PUBLIC_APP_ACCESS).lower())
+    html = re.sub(
+        r'data-environment="[^"]*"',
+        lambda _: 'data-environment="' + escape_html(ENVIRONMENT, quote=True) + '"',
+        html,
+    )
+    html = re.sub(
+        r'data-public-app-access="[^"]*"',
+        lambda _: 'data-public-app-access="' + str(PUBLIC_APP_ACCESS).lower() + '"',
+        html,
+    )
     return HTMLResponse(html)
 
 

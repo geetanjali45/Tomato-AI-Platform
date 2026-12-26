@@ -4,7 +4,7 @@ An OpenAI-compatible multi-provider gateway and lightweight control plane for To
 
 ## Project structure
 
-- `app.py` — FastAPI composition, lifecycle hooks, and gateway entry route.
+- `app.py` — FastAPI composition, lifecycle hooks, gateway entry route, and Angular SPA/static asset serving.
 - `tomato_ai/config.py` — provider adapters and environment-backed settings.
 - `tomato_ai/storage.py` — SQLite schema and pooled PostgreSQL connection lifecycle.
 - `tomato_ai/security.py` — key authentication, PII scrubbing, blocked topics, and cache vectors.
@@ -16,17 +16,30 @@ An OpenAI-compatible multi-provider gateway and lightweight control plane for To
 - `tomato_ai/gateway.py` — OpenAI-compatible request orchestration and streaming.
 - `tomato_ai/control_plane.py` — teams, keys, prompts, evals, and admin metrics APIs.
 - `tomato_ai/reference_agent.py` — refund agent and team-scoped orders database adapter.
-- `tomato_ai/dashboard.py` — dashboard template loader.
-- `tomato_ai/templates/dashboard.html` — dashboard structure.
-- `tomato_ai/static/dashboard.css` and `dashboard.js` — modular dashboard styling and interactions.
+- `frontend/` — the Angular 22 + Angular Material dashboard, all eight route views, shared services, and production build.
+- `Dockerfile` — multi-stage Node/Python image; builds Angular and copies the browser bundle into the FastAPI image.
+- `tomato_ai/dashboard.py`, `tomato_ai/templates/dashboard.html`, and `tomato_ai/static/dashboard.css` / `dashboard.js` — retained legacy dashboard sources; the FastAPI root no longer serves them.
 
 When `TOMATO_PUBLIC_APP_ACCESS=true`, visitors can create their own teams and initial keys without admin sign-in. Team settings and additional key management are scoped to a valid key for that team. Platform-wide emergency controls, global key deactivation, provider credentials, and other security-sensitive controls remain admin-only. Admin failures return JSON 401 responses without an HTTP Basic challenge, preventing browser-native sign-in popups.
 
-The dashboard is a client-side SPA with direct routes at `/`, `/traces`, `/prompts`, `/sandbox`, `/teams`, `/providers`, and `/mcp`; each route also supports a fresh browser load. It has a viewport-height shell with an independently scrollable sidebar/content area, system-aware persisted light/dark themes, responsive layouts, accessible toast notifications, a workspace usage guide, and a `Ctrl/Cmd+K` command palette. Overview analytics provide 1-hour, 24-hour, 7-day, 30-day, and custom ranges with request/error, spend-over-time, and team-spend charts; that selected range filters traces, A/B/shadow reports, and MCP summaries. Trace and team tables support search, sorting, and pagination. Team names are unique case-insensitively; startup preserves legacy team IDs, keys, usage, and trace links while suffixing duplicate legacy names, and new duplicate names are rejected. The evaluation hook intentionally creates a fresh uniquely named team/key per call. The refund sandbox is a multi-turn chat that streams assistant text from the gateway and shows tool calls and trace metadata in an execution inspector. Order lookups use a persistent, team-isolated `orders` table in the platform database. The Refund Sandbox lets a connected team import up to 500 real order records per request as JSON through `/api/teams/{team_id}/orders/import`; lookup queries are scoped to the caller's authenticated team. No demo orders or fabricated order records are seeded. An empty team sees an explicit import prompt rather than invented order facts. Team creation is available in public mode; subsequent team settings and key management require a valid API key scoped to that team or the platform admin token. Keys created in the current page session can be selected for the assistant; saved keys cannot be retrieved because only hashes are stored server-side. Existing keys can be reconnected for the current page session from the team manager. The MCP workspace is a multi-turn chat that routes spend, cache, provider, error, and platform questions to separate database-backed tools; answers are rendered as readable metrics/tables, with the JSON-RPC inspector collapsed by default. Provider status uses a bounded read-only health check and reports API reachability separately from the gateway's in-memory circuit state. Initialization seeds `refund-resolution` v1 as active and v2 as an unpromoted candidate; existing prompt versions and active promotions are preserved. Evaluation datasets are created by the user and are not pre-populated with fictional order cases. The prompt registry uses a prompt dropdown and supports creating names, compares any two saved versions (defaulting to the active version and newest distinct version), shows the latest promotion timestamp, and disables promotion on the active version. Evaluation version selectors populate from the selected prompt's saved versions, allowing any two distinct versions to be compared without hardcoded version numbers.
+The dashboard is a client-side SPA with direct routes at `/`, `/traces`, `/prompts`, `/sandbox`, `/teams`, `/providers`, `/mcp`, and `/audit`; each route also supports a fresh browser load. It has a viewport-height shell with an independently scrollable sidebar/content area, system-aware persisted light/dark themes, responsive layouts, accessible toast notifications, a workspace usage guide, and a `Ctrl/Cmd+K` command palette. Overview analytics provide 1-hour, 24-hour, 7-day, 30-day, and custom ranges with request/error, spend-over-time, and team-spend charts; that selected range filters traces, A/B/shadow reports, and MCP summaries. Trace and team tables support search, sorting, and pagination. Team names are unique case-insensitively; startup preserves legacy team IDs, keys, usage, and trace links while suffixing duplicate legacy names, and new duplicate names are rejected. The evaluation hook intentionally creates a fresh uniquely named team/key per call. The refund sandbox is a multi-turn chat that streams assistant text from the gateway and shows tool calls and trace metadata in an execution inspector. Order lookups use a persistent, team-isolated `orders` table in the platform database. The Refund Sandbox lets a connected team import up to 500 real order records per request as JSON through `/api/teams/{team_id}/orders/import`; lookup queries are scoped to the caller's authenticated team. No demo orders or fabricated order records are seeded. An empty team sees an explicit import prompt rather than invented order facts. Team creation is available in public mode; subsequent team settings and key management require a valid API key scoped to that team or the platform admin token. Keys created in the current page session can be selected for the assistant; saved keys cannot be retrieved because only hashes are stored server-side. Existing keys can be reconnected for the current page session from the team manager. The MCP workspace is a multi-turn chat that routes spend, cache, provider, error, and platform questions to separate database-backed tools; answers are rendered as readable metrics/tables, with the JSON-RPC inspector collapsed by default. Provider status uses a bounded read-only health check and reports API reachability separately from the gateway's in-memory circuit state. Initialization seeds `refund-resolution` v1 as active and v2 as an unpromoted candidate; existing prompt versions and active promotions are preserved. Evaluation datasets are created by the user and are not pre-populated with fictional order cases. The prompt registry uses a prompt dropdown and supports creating names, compares any two saved versions (defaulting to the active version and newest distinct version), shows the latest promotion timestamp, and disables promotion on the active version. Evaluation version selectors populate from the selected prompt's saved versions, allowing any two distinct versions to be compared without hardcoded version numbers.
 
 ## Run locally
 
-Requirements: Python 3.9+.
+Requirements: Python 3.9+, Node.js 22+, and npm 10+.
+
+Build the Angular dashboard before starting FastAPI:
+
+```powershell
+cd frontend
+npm ci
+npm run build
+cd ..
+```
+
+`npm run build` creates `frontend/dist/tomato-dashboard/browser`. FastAPI serves that bundle at `/` and serves Angular client-side routes from the same bundle; API endpoints and the Python/FastAPI backend remain unchanged. The runtime environment and public-access flag are injected by FastAPI when it serves `index.html`.
+
+Then install and start the Python backend:
 
 ```powershell
 python -m venv .venv
@@ -187,20 +200,3 @@ AI assistance was used to implement and review the gateway, control-plane APIs, 
 ## Important limitations
 
 When OpenRouter is configured, dense semantic embeddings default to `nvidia/nemotron-3.5-embed-1b:free`; set `TOMATO_EMBEDDING_MODEL=disabled` to use local lexical vectors, or set another model/URL/key. The free model is subject to provider availability and rate limits; paid embedding usage is not included in team budget accounting, so do not configure a paid embedding model without adding that metering. PII is scrubbed before embedding. When unavailable, the cache fails open to provider generation and logs only the failure type. Cache matching also enforces a high similarity threshold and exact identifier/negation matching to reduce incorrect reuse. The dashboard's emergency controls can pause new completions or deactivate all active keys; these platform-wide actions require `TOMATO_ADMIN_TOKEN`. With `TOMATO_PUBLIC_APP_ACCESS=true`, application control-plane writes and read-only provider health checks are anonymous, while global safety controls remain admin-only. Public prompt templates are visible in this mode. The admin token is never delivered to browser code. Circuit state and trace queue are process-local. SQLite is intended for a single instance; configure `TOMATO_DATABASE_URL` for durable Postgres state across Render Free deploys. Configure two independent provider credentials before claiming production failover.
-
-
-## Angular frontend migration (feature branch)
-
-The Angular 22 + Angular Material 3 frontend is being developed in `frontend/` on `feat/angular-ui-migration`. The existing FastAPI backend remains the API and authentication authority; production UI cutover is intentionally deferred until the feature-parity checklist and browser verification are complete.
-
-For local development, start FastAPI on port 8000, then run the Angular dev server:
-
-```bash
-cd frontend
-npm ci
-npm start
-```
-
-The Angular dev-server proxy forwards `/api`, `/mcp`, `/docs`, and `/openapi.json` to FastAPI. Production assets are generated under `frontend/dist/tomato-dashboard/browser`.
-
-See `MIGRATION_CHECKLIST.md` for implementation status and remaining verification gates, and `MIGRATION_SOURCE_INVENTORY.md` for the source-to-Angular mapping.
