@@ -50,7 +50,7 @@ let commandItems=[];
 let visibleCommands=[];
 let activeCommandIndex=0;
 let selectedTimeRange={start:new Date(Date.now()-24*60*60*1000),end:new Date(),label:'Last 24 hours'};
-let tracePage=1,tracePageSize=25,traceSort={field:'created_at',direction:'desc'},teamPage=1,teamSort={field:'name',direction:'asc'};
+let tracePage=1,tracePageSize=25,traceSort={field:'created_at',direction:'desc'},activeTraceId=null,teamPage=1,teamSort={field:'name',direction:'asc'};
 let allTraces=[];
 let agentConversation=[];
 const defaultAgentTeamName='refund-assistant-default';
@@ -810,18 +810,27 @@ function renderTraces(traces){
  const pageCount=Math.max(1,Math.ceil(filtered.length/tracePageSize));
  tracePage=Math.min(tracePage,pageCount);
  const pageRows=filtered.slice((tracePage-1)*tracePageSize,tracePage*tracePageSize);
- if(!filtered.length){traceRecords.clear();$('traceRows').innerHTML=`<tr><td colspan="9" class="muted">${traces.length?'No traces match these filters.':'No traces in this time range.'}</td></tr>`;$('tracePagination').replaceChildren();return}
+ if(!filtered.length){traceRecords.clear();$('traceRows').innerHTML=`<tr><td colspan="8" class="muted">${traces.length?'No traces match these filters.':'No traces in this time range.'}</td></tr>`;$('tracePagination').replaceChildren();return}
  traceRecords=new Map(pageRows.map(trace=>[String(trace.id),trace]));
  $('traceRows').innerHTML=pageRows.map(trace=>{
   const outcome=traceOutcome(trace);
   const result=`<span class="trace-result-badge ${trace.error?'failed':'succeeded'}" title="${escapeHtml(outcome.description)}">${escapeHtml(outcome.label)}</span>`;
-  return `<tr><td>${escapeHtml(new Date(trace.created_at).toLocaleString())}</td><td>#${Number(trace.team_id)}</td><td>${escapeHtml(trace.route||'—')}</td><td title="${trace.provider?'Selected provider':trace.error?'Request stopped before a provider was selected':'Provider not recorded'}">${escapeHtml(trace.provider||(trace.error?'Not selected':'Not recorded'))}</td><td>${Number(trace.input_tokens).toLocaleString()} in / ${Number(trace.output_tokens).toLocaleString()} out</td><td>${formatTraceCost(trace.provider,trace.cost_inr)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td><button class="trace-open" type="button" data-trace-id="${escapeHtml(trace.id)}">Details</button></td></tr>`
+  const timestamp=new Date(trace.created_at);
+  const time=timestamp.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  const selected=String(trace.id)===String(activeTraceId);
+  return `<tr class="trace-row${selected?' is-active':''}" data-trace-id="${escapeHtml(trace.id)}" tabindex="0" role="button" aria-label="Open trace details for team ${Number(trace.team_id)}" aria-selected="${selected}"><td><span class="trace-team-number">#${Number(trace.team_id)}</span><span class="trace-time" title="${escapeHtml(timestamp.toLocaleString())}">${escapeHtml(time)}</span></td><td>${escapeHtml(trace.route||'—')}</td><td title="${trace.provider?'Selected provider':trace.error?'Request stopped before a provider was selected':'Provider not recorded'}">${escapeHtml(trace.provider||(trace.error?'Not selected':'Not recorded'))}</td><td title="${Number(trace.input_tokens).toLocaleString()} input / ${Number(trace.output_tokens).toLocaleString()} output">${Number(trace.input_tokens).toLocaleString()} / ${Number(trace.output_tokens).toLocaleString()}</td><td>${formatTraceCost(trace.provider,trace.cost_inr)}</td><td>${formatLatency(trace.latency_ms)}</td><td>${result}</td><td class="trace-chevron-cell"><span class="trace-chevron" aria-hidden="true">›</span></td></tr>`
  }).join('')
- document.querySelectorAll('.trace-open').forEach(button=>button.addEventListener('click',()=>openTraceDetails(traceRecords.get(button.dataset.traceId))))
+ document.querySelectorAll('.trace-row').forEach(row=>{
+  const open=()=>openTraceDetails(traceRecords.get(row.dataset.traceId));
+  row.addEventListener('click',open);
+  row.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open()}})
+ })
  renderPagination('tracePagination',filtered.length,tracePage,tracePageSize,value=>{tracePage=value;renderTraces(allTraces)},traces.length>=500)
 }
 function openTraceDetails(trace){
  if(!trace)return;
+ activeTraceId=String(trace.id);
+ document.querySelectorAll('.trace-row').forEach(row=>{const selected=row.dataset.traceId===activeTraceId;row.classList.toggle('is-active',selected);row.setAttribute('aria-selected',String(selected))});
  const outcome=traceOutcome(trace);
  const fields=[
   ['Trace ID',trace.id],['Time',new Date(trace.created_at).toLocaleString()],['Team',`#${Number(trace.team_id)}`],
