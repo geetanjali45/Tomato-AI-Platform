@@ -26,7 +26,7 @@ The Angular workspace is now present under `frontend/`. All eight route paths ha
 | MCP | Multi-turn tool assistant, supported tool routing, JSON-RPC inspector, range parsing | IMPLEMENTED — UNVERIFIED |
 | Audit | Search, action filter, event detail and pagination | IMPLEMENTED — UNVERIFIED |
 
-The latest branch head (`59fc5ab`) passed the GitHub Actions production build and test workflow. Vitest reports **6 test files and 21 passing tests**, including smoke renders for all eight workspaces, route registration, time-range behavior, team credential isolation, and admin/team API authorization boundaries. These tests do not establish visual parity or full end-to-end behavior; those checks remain outstanding.
+The latest branch head (`b8b3c99`) passed GitHub Actions run #74: production build and test workflow. Vitest reports **6 test files and 21 passing tests**, including smoke renders for all eight workspaces, route registration, time-range behavior, team credential isolation, and admin/team API authorization boundaries. These tests do not establish visual parity or full end-to-end behavior; those checks remain outstanding.
 
 ## Existing application baseline
 
