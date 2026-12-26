@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const timeoutMs = 120_000;
 
@@ -179,9 +180,14 @@ async function main() {
     const forwardedStyles = [...stylesSource.matchAll(/@forward\s+['"]\.\/([^'"]+)['"]/g)]
       .map(match => match[1]);
     for (const styleName of forwardedStyles) {
-      const partialPath = `src/app/ngm-dev-blocks/styles/_${styleName}.scss`;
+      const segments = styleName.split('/');
+      const fileName = segments.pop();
+      const partialPath = join('src/app/ngm-dev-blocks/styles', ...segments, `_${fileName}.scss`);
       if (existsSync(partialPath)) continue;
-      const addStyle = spawn('npx', ['--yes', '@ngm-dev/cli@latest', 'add', `styles/_${styleName}`, '--yes'], {
+      const styleBlockName = segments.length
+        ? `styles/${[...segments, fileName].join('/')}`
+        : `styles/_${fileName}`;
+      const addStyle = spawn('npx', ['--yes', '@ngm-dev/cli@latest', 'add', styleBlockName, '--yes'], {
         cwd,
         env: { ...process.env, CI: '1' },
         stdio: 'inherit',
@@ -190,7 +196,7 @@ async function main() {
         addStyle.on('error', reject);
         addStyle.on('close', resolve);
       });
-      if (code !== 0) throw new Error(`Material Blocks style setup failed for ${styleName} (exit ${code}).`);
+      if (code !== 0) throw new Error(`Material Blocks style setup failed for ${styleBlockName} (exit ${code}).`);
     }
 
     process.stdout.write(`Material Blocks MCP generated: ${selected.join(', ')}\n`);
