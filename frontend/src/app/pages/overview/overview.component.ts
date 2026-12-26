@@ -31,7 +31,18 @@ checkProviders(){this.providerError.set('');this.dashboard.providerHealth().subs
 toLocalInput(d:Date){const offset=d.getTimezoneOffset()*60000;return new Date(d.getTime()-offset).toISOString().slice(0,16)}
 applyCustomRange(){const start=new Date(this.customStart()),end=new Date(this.customEnd());if(!this.customStart()||!this.customEnd()||Number.isNaN(start.getTime())||Number.isNaN(end.getTime())||start>=end){this.error.set('Choose a valid range with a start time before its end time.');return}this.timeRange.setRange(start,end,start.toLocaleString()+' – '+end.toLocaleString(),'');this.customOpen.set(false)}
 chartDateFormat(){const duration=this.timeRange.range().end.getTime()-this.timeRange.range().start.getTime();return duration<=86400000?'shortTime':duration<=604800000?'EEE':'MMM d'}
-maxRequests(points:{requests:number}[]){return Math.max(1,...points.map(p=>Number(p.requests)||0))}
+maxRequests(points:MetricSeriesPoint[]){return Math.max(1,...points.flatMap(p=>[Number(p.requests)||0,Number(p.errors)||0]))}
+requestChartMax(points:MetricSeriesPoint[]){return Math.max(1,...points.flatMap(p=>[Number(p.requests)||0,Number(p.errors)||0]))}
+requestTotal(points:MetricSeriesPoint[]){return points.reduce((sum,p)=>sum+(Number(p.requests)||0),0)}
+errorTotal(points:MetricSeriesPoint[]){return points.reduce((sum,p)=>sum+(Number(p.errors)||0),0)}
+spendTotal(points:MetricSeriesPoint[]){return points.reduce((sum,p)=>sum+(Number(p.spend_inr)||0),0)}
+spendChartMax(points:MetricSeriesPoint[]){return Math.max(1,...points.map(p=>Number(p.spend_inr)||0))}
+hasSpendData(points:MetricSeriesPoint[]){return points.some(p=>(Number(p.spend_inr)||0)!==0)}
+formatChartSpend(value:number){return Number(value||0).toLocaleString(undefined,{maximumFractionDigits:4})}
+chartTimestamp(value:string|undefined){if(!value)return'';const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleString()}
+chartPoints(points:MetricSeriesPoint[],key:'requests'|'errors'|'spend_inr',max:number){return points.map((point,index)=>{const value=Number(point[key])||0;const x=38+(590*(points.length===1?0.5:index/(points.length-1)));const y=14+148*(1-value/max);return{x,y,value,label:point.label}})}
+linePath(points:MetricSeriesPoint[],key:'requests'|'errors'|'spend_inr',max:number){return this.chartPoints(points,key,max).map((point,index)=>`${index?'L':'M'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ')}
+positiveTeamSpend(points:TeamSpendPoint[]){return points.filter(team=>Number(team.spend_inr)>0)}
 maxSpend(points:{spend_inr:number}[]){return Math.max(0.000001,...points.map(p=>Number(p.spend_inr)||0))}
 maxTeamSpend(points:{spend_inr:number}[]){return Math.max(0.000001,...points.map(p=>Number(p.spend_inr)||0))}
 barWidth(value:number,max:number){return max>0?Math.max(value>0?1:0,Math.min(100,value/max*100)):0}

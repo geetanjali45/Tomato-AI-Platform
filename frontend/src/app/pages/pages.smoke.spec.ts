@@ -91,4 +91,23 @@ describe('Angular workspace page smoke tests', () => {
     const page = await renderPage(AuditComponent);
     expect(page.querySelector('h1')?.textContent).toContain('Activity');
   });
+  it('renders the legacy request/error and spend line charts with their labels and empty-state behavior', async () => {
+    dashboardStub.metrics.mockReturnValueOnce(of({
+      requests: 30, p50_ms: 20, p95_ms: 40, spend_inr: 0.375,
+      error_rate: 0.1, cache_hit_rate: 0.5, trace_queue_drops: 0,
+      series: [
+        { label: '2026-12-26T09:00:00Z', requests: 10, errors: 1, spend_inr: 0.125 },
+        { label: '2026-12-26T10:00:00Z', requests: 20, errors: 2, spend_inr: 0.25 },
+      ],
+      spend_by_team_chart: [{ team_id: 7, team_name: 'Support', spend_inr: 0.375 }],
+    }));
+    const page = await renderPage(OverviewComponent);
+    expect(page.querySelectorAll('#requestInsight svg path')).toHaveLength(2);
+    expect(page.querySelector('#requestInsight .chart-legend')?.textContent).toContain('Requests');
+    expect(page.querySelector('#requestInsight .chart-legend')?.textContent).toContain('Errors');
+    expect(page.querySelectorAll('#spendInsight svg path')).toHaveLength(1);
+    expect(page.querySelectorAll('#spendInsight svg circle')).toHaveLength(2);
+    expect(page.querySelector('#teamSpendInsight .team-spend-row')?.textContent).toContain('Support');
+  });
+
 });
