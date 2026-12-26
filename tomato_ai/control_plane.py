@@ -626,7 +626,7 @@ def export_diagnostics(
     errors = int(metrics_row["errors"] or 0)
     return {
         "generated_date": now.date().isoformat(),
-        "window": "selected_range",
+        "window": f"{(end - start).total_seconds() / 3600:g}h",
         "window_start": start_value,
         "window_end": end_value,
         "service": {
