@@ -1349,7 +1349,8 @@ function renderRoute(path,replace=false){
   loadProviderCatalog().then(()=>{if(configuredProviders.length&&!providerHealthChecked)checkProviderHealth()});
   refreshShadowReport(false);
  }
- if(route==='/audit')loadAudit(0)
+ if(route==='/audit')loadAudit(0);
+ if(route==='/mcp'&&lastMcpTool)callMcpTool(lastMcpTool)
 }
 function navigateTo(path){
  renderRoute(path);
