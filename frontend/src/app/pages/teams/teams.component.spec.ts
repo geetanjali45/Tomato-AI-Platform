@@ -4,6 +4,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { TeamCredentialStore } from '../../core/services/team-credential-store.service';
 import { ToastService } from '../../core/services/toast.service';
 import { TimeRangeService } from '../../core/services/time-range.service';
+import { ActivatedRoute } from '@angular/router';
 import { TeamsComponent } from './teams.component';
 
 describe('Teams workspace budget and experiment presentation', () => {
@@ -16,6 +17,7 @@ describe('Teams workspace budget and experiment presentation', () => {
         TeamCredentialStore,
         { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
         TimeRangeService,
+        { provide: ActivatedRoute, useValue: { queryParamMap: { subscribe: () => ({ unsubscribe() {} }) }, snapshot: { queryParamMap: { get: () => null } } } },
       ],
     });
     const fixture = TestBed.createComponent(TeamsComponent);
