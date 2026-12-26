@@ -112,12 +112,12 @@
 <section id="promptStep2" class="prompt-step-panel hidden" role="tabpanel" aria-labelledby="promptStepTab2" tabindex="-1">
 <div class="prompt-step-intro"><div><span class="step-eyebrow">STEP 2 OF 4</span><h3>Manage prompt versions</h3><p>Every save creates a new version. Promote one version to make it the live prompt used by gateway requests.</p></div><span id="lastPromoted" class="step-help">Loading promotion metadata…</span></div>
 <div class="prompt-stage-card"><div class="stage-card-heading"><div><span class="section-kicker">VERSION HISTORY</span><h4 id="promptVersionsTitle">Saved versions</h4><p>Review each version and see which one is currently active.</p></div><button class="secondary" type="button" onclick="setPromptStep(1)">＋ Add version</button></div><div id="prompts"><p class="empty-state">Loading prompt versions…</p></div></div>
-<div class="prompt-stage-footer"><button class="secondary" type="button" data-step-back="1">← Back to prompt</button><div><span class="step-footer-hint">Have at least two versions to compare.</span><button type="button" data-step-next="3">Continue to compare <span aria-hidden="true">→</span></button></div></div>
+<div class="prompt-stage-footer"><button class="secondary" type="button" data-step-back="1">← Back to prompt</button><div><span id="promptStep2Hint" class="step-footer-hint">Save the first version to unlock version management.</span><button type="button" data-step-next="3">Continue to compare <span aria-hidden="true">→</span></button></div></div>
 </section>
 <section id="promptStep3" class="prompt-step-panel hidden" role="tabpanel" aria-labelledby="promptStepTab3" tabindex="-1">
 <div class="prompt-step-intro"><div><span class="step-eyebrow">STEP 3 OF 4</span><h3>Compare prompt versions</h3><p>Inspect two saved templates side by side before spending anything on model evaluation.</p></div><span class="m3-chip m3-chip-neutral">No model calls · No provider cost</span></div>
 <div id="promptComparisonPanel" class="prompt-stage-card workflow-anchor"><div class="stage-card-heading"><div><span class="section-kicker">SIDE-BY-SIDE REVIEW</span><h4>Prompt comparison</h4><p>Choose two different versions to review their instructions and changes.</p></div></div><div id="promptComparison"><p class="table-note">Loading prompt versions…</p></div></div>
-<div class="prompt-stage-footer"><button class="secondary" type="button" data-step-back="2">← Back to versions</button><button type="button" data-step-next="4">Continue to evaluation <span aria-hidden="true">→</span></button></div>
+<div class="prompt-stage-footer"><button class="secondary" type="button" data-step-back="2">← Back to versions</button><div><span id="promptStep3Hint" class="step-footer-hint">Save two versions and compare distinct versions to continue.</span><button type="button" data-step-next="4">Continue to evaluation <span aria-hidden="true">→</span></button></div></div>
 </section>
 <section id="promptStep4" class="prompt-step-panel hidden" role="tabpanel" aria-labelledby="promptStepTab4" tabindex="-1">
 <div class="prompt-step-intro"><div><span class="step-eyebrow">STEP 4 OF 4</span><h3>Evaluate with providers</h3><p>Run the selected prompt versions against the same test cases and compare quality, speed and estimated cost.</p></div><span class="m3-chip m3-chip-neutral">Dataset is saved automatically</span></div>
@@ -136,7 +136,7 @@
 <p id="evalStatus" class="inline-status" role="status" aria-live="polite">Results will appear here as each provider/case completes.</p>
 <div id="evalResult" class="eval-result"><p class="empty-state">No evaluation yet. Choose versions and providers, add test cases, then run.</p></div>
 </div>
-<div class="prompt-stage-footer"><button class="secondary" type="button" data-step-back="3">← Back to comparison</button><button class="secondary" type="button" onclick="setPromptStep(1)">Start another prompt</button></div>
+<div class="prompt-stage-footer"><button class="secondary" type="button" data-step-back="3">← Back to comparison</button><div><span id="promptStep4Hint" class="step-footer-hint">Choose two versions, at least two providers, and complete every test case.</span><button class="secondary" type="button" onclick="setPromptStep(1)">Start another prompt</button></div></div>
 </section>
 </div>
 </section><section id="traces-section" class="spa-view" data-spa-view="/traces" aria-label="Trace explorer"><div class="page-toolbar"><button class="secondary" onclick="loadTraces()">Refresh traces</button></div>
