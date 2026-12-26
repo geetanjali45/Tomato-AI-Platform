@@ -1190,6 +1190,7 @@ function addEvalCase(prompt='',expected=''){
  const removeButton=document.createElement('button');removeButton.type='button';removeButton.className='secondary remove-case';removeButton.textContent='Remove';removeButton.setAttribute('aria-label','Remove this test case');
  removeButton.addEventListener('click',()=>{evalCompleted=false;row.remove();updateFormDirtyState('dataset');refreshPromptWorkflow()});
  [promptInput,expectedInput].forEach(field=>field.addEventListener('input',()=>{evalCompleted=false;updateFormDirtyState('dataset');refreshPromptWorkflow()}));
+ promptLabel.append(promptInput);expectedLabel.append(expectedInput);
  row.append(promptLabel,expectedLabel,removeButton);$('evalCaseRows').append(row);evalCompleted=false;refreshPromptWorkflow()
 }
 function readEvalCases(){
