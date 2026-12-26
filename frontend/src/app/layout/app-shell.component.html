@@ -82,7 +82,7 @@
 
 <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 
-<dialog id="adminLoginDialog" #adminLoginDialog class="modal" aria-labelledby="adminLoginTitle">
+<dialog id="adminLoginDialog" #adminLoginDialog class="modal" aria-labelledby="adminLoginTitle" (cancel)="$event.preventDefault();closeAdminLogin()">
   <div class="modal-card">
     <div class="section-heading">
       <div><span class="section-kicker">TOMATO AI · ADMIN ACCESS</span><h2 id="adminLoginTitle">Admin access</h2>
