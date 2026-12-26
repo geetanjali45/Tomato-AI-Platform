@@ -4,7 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { TimeRangeService } from '../../core/services/time-range.service';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 
 interface Trace {
   id: string | number;
@@ -39,6 +39,7 @@ export class TracesComponent {
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   readonly timeRange = inject(TimeRangeService);
 
   readonly loading = signal(false);
@@ -113,8 +114,7 @@ export class TracesComponent {
   });
 
   constructor() {
-    const linkedTrace = this.route.snapshot.queryParamMap.get('trace');
-    if (linkedTrace) this.activeTraceId.set(linkedTrace);
+    this.route.queryParamMap.subscribe(params=>{const linkedTrace=params.get('trace');if(linkedTrace){this.activeTraceId.set(linkedTrace);const trace=this.allTraces().find(item=>String(item.id)===linkedTrace);if(trace)this.openTraceDetails(trace)}else if(this.activeTraceId()!==null){this.activeTraceId.set(null);this.traceDrawer?.nativeElement.close()}});
     effect(() => {
       if (this.auth.canRead()) {
         this.timeRange.range();
@@ -173,6 +173,7 @@ export class TracesComponent {
   closeTraceDetails(): void {
     this.traceDrawer?.nativeElement.close();
     this.activeTraceId.set(null);
+    if(this.route.snapshot.queryParamMap.has('trace'))void this.router.navigate([], {relativeTo:this.route,queryParams:{trace:null},queryParamsHandling:'merge',replaceUrl:true});
   }
   onRowKeydown(event: KeyboardEvent, trace: Trace): void {
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.openTraceDetails(trace); }
