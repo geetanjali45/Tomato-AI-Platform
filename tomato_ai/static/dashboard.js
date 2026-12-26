@@ -446,7 +446,7 @@ async function confirmSystemAction(){
 function restoreProviderHealth(){
  try{
   const saved=JSON.parse(localStorage.getItem('tomato-provider-health')||'null');
-  if(!saved||!Array.isArray(saved.providers)||Date.now()-Number(saved.checked_at)>86400000||saved.window_start!==selectedTimeRange.start.toISOString()||saved.window_end!==selectedTimeRange.end.toISOString())return;
+  if(!saved||!Array.isArray(saved.providers)||Date.now()-Number(saved.checked_at)>86400000||Date.parse(saved.window_start)!==selectedTimeRange.start.getTime()||Date.parse(saved.window_end)!==selectedTimeRange.end.getTime())return;
   saved.providers.forEach(provider=>{
    const status=document.querySelector(`[data-provider-health="${CSS.escape(provider.provider)}"]`);
    const state=document.querySelector(`[data-provider-state="${CSS.escape(provider.provider)}"]`);
