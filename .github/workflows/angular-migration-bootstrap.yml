@@ -7,6 +7,8 @@ on:
     paths:
       - ".github/workflows/angular-migration-bootstrap.yml"
       - "frontend/**"
+      - "MIGRATION_FUNCTION_MAP.md"
+      - "tomato_ai/static/dashboard.js"
   workflow_dispatch:
 
 permissions:
@@ -32,6 +34,7 @@ jobs:
           AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH" fetch --depth=1 origin "refs/heads/feat/angular-ui-migration:refs/remotes/origin/feat/angular-ui-migration"
           git checkout -B feat/angular-ui-migration refs/remotes/origin/feat/angular-ui-migration
+          git fetch --depth=1 origin "refs/heads/main:refs/remotes/origin/main"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config "http.https://github.com/.extraheader" "AUTHORIZATION: basic $AUTH"
@@ -73,6 +76,9 @@ jobs:
           npm ci
           npm run build
           npm test -- --watch=false
+
+      - name: Check every current main dashboard function is mapped
+        run: node frontend/scripts/check-legacy-function-map.mjs
 
       - name: Commit generated workspace
         run: |
