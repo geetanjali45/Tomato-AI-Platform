@@ -225,7 +225,7 @@ main#appMain{width:100%;max-width:none;flex:1;min-height:0;overflow-y:auto;overf
 .time-range-controls{max-width:none;justify-content:flex-end;gap:8px}
 .global-time-range{position:relative;flex:0 1 auto;min-width:0;align-items:center;justify-content:flex-start;gap:6px;padding:4px 7px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface)}
 .global-time-range .custom-range-fields{position:absolute;z-index:30;top:calc(100% + 8px);right:0;box-shadow:0 12px 32px #0008}
-.global-time-range .range-label{padding-left:4px}
+.global-time-range .range-label{display:inline;padding-left:4px}
 .range-pills{display:inline-flex;align-items:center;padding:3px;border:1px solid var(--border-subtle);border-radius:7px;background:var(--bg-surface)}
 .range-pills button{min-width:38px;padding:6px 9px;border:0;border-radius:4px;background:transparent;color:var(--text-muted);font-size:10px;font-weight:650;box-shadow:none}
 .range-pills button:hover{transform:none;background:var(--bg-raised);color:var(--text-primary)}
