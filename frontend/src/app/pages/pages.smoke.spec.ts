@@ -1,4 +1,4 @@
-import { Type } from '@angular/core';
+import { Type, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
@@ -101,7 +101,7 @@ describe('Angular workspace page smoke tests', () => {
       ],
       spend_by_team_chart: [{ team_id: 7, team_name: 'Support', spend_inr: 0.375 }],
     }));
-    const page = await renderPage(OverviewComponent, { canRead: () => true, isAdminAuthenticated: () => false });
+    const page = await renderPage(OverviewComponent, { canRead: signal(true), isAdminAuthenticated: signal(false) });
     expect(page.querySelectorAll('#requestInsight svg path')).toHaveLength(2);
     expect(page.querySelector('#requestInsight .chart-legend')?.textContent).toContain('Requests');
     expect(page.querySelector('#requestInsight .chart-legend')?.textContent).toContain('Errors');
