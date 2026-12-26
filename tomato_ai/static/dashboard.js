@@ -1778,7 +1778,8 @@ function promptStepAvailable(step){
  return false;
 }
 function refreshPromptWorkflow(){
- if(!$('promptStepTab1'))return;
+ // Prompt/evaluation readiness is route-specific; never let it run during Overview startup.
+ if(location.pathname!=='/prompts'||!$('promptStepTab1'))return;
  const comparisonReady=promptComparisonReadiness();
  const evaluation=promptEvaluationReadiness();
  const completion=[false,promptVersions.length>=1,promptVersions.length>=2,comparisonReady,evalCompleted];
