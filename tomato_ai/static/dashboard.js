@@ -49,7 +49,7 @@ const dirtySnapshots=new Map();
 let commandItems=[];
 let visibleCommands=[];
 let activeCommandIndex=0;
-let selectedTimeRange={start:new Date(Date.now()-24*60*60*1000),end:new Date(),label:'Last 24 hours'};
+let selectedTimeRange={start:new Date(Date.now()-7*24*60*60*1000),end:new Date(),label:'Last 7 days'};
 let tracePage=1,tracePageSize=25,traceSort={field:'created_at',direction:'desc'},activeTraceId=null,teamPage=1,teamSort={field:'name',direction:'asc'};
 let allTraces=[];
 let agentConversation=[];
@@ -94,15 +94,15 @@ function toLocalDateTimeInput(date){
  return new Date(date.getTime()-offset).toISOString().slice(0,16)
 }
 function initializeTimeRangeControls(){
- const start=new Date(Date.now()-24*60*60*1000),end=new Date();
+ const start=new Date(Date.now()-7*24*60*60*1000),end=new Date();
  $('rangeStart').value=toLocalDateTimeInput(start);
  $('rangeEnd').value=toLocalDateTimeInput(end);
- selectedTimeRange={start,end,label:'Last 24 hours'};
+ selectedTimeRange={start,end,label:'Last 7 days'};
  $('rangeBadge').textContent=selectedTimeRange.label;
- $('requestMetricLabel').textContent='Requests · last 24 hours';
- $('spendMetricLabel').textContent='Spend · last 24 hours';
- $('abRangeLabel').textContent='last 24 hours';
- $('mcpRangeLabel').textContent='Last 24 hours';
+ $('requestMetricLabel').textContent='Requests · last 7 days';
+ $('spendMetricLabel').textContent='Spend · last 7 days';
+ $('abRangeLabel').textContent='last 7 days';
+ $('mcpRangeLabel').textContent='Last 7 days';
 }
 function applyPresetTimeRange(value){
  const durations={'1h':60*60*1000,'24h':24*60*60*1000,'7d':7*24*60*60*1000,'30d':30*24*60*60*1000};
