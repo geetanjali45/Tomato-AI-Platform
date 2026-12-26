@@ -50,6 +50,7 @@ let commandItems=[];
 let visibleCommands=[];
 let activeCommandIndex=0;
 let selectedTimeRange={start:new Date(Date.now()-7*24*60*60*1000),end:new Date(),label:'Last 7 days'};
+let lastMcpTool=null;
 let tracePage=1,tracePageSize=25,traceSort={field:'created_at',direction:'desc'},activeTraceId=null,teamPage=1,teamSort={field:'name',direction:'asc'};
 let allTraces=[];
 let agentConversation=[];
@@ -66,7 +67,7 @@ function timeRangeUrl(path){
  url.searchParams.set('end_time',selectedTimeRange.end.toISOString());
  return `${url.pathname}${url.search}`
 }
-function setTimeRange(start,end,label){
+function setTimeRange(start,end,label,refreshMcp=true){
  if(Number.isNaN(start.getTime())||Number.isNaN(end.getTime())||start>=end){
   setMessage('status','Choose a valid range with a start time before its end time.','error');return
  }
@@ -80,7 +81,8 @@ function setTimeRange(start,end,label){
   button.setAttribute('aria-pressed',String(button.dataset.rangePreset===rangePresetForDuration(start,end)))
  });
  refresh(true);
- if(['/','/providers'].includes(location.pathname))checkProviderHealth()
+ if(['/','/providers'].includes(location.pathname))checkProviderHealth();
+ if(refreshMcp&&location.pathname==='/mcp'&&lastMcpTool)callMcpTool(lastMcpTool)
 }
 function rangePresetForDuration(start,end){
  const hours=(end-start)/3600000;
@@ -658,6 +660,7 @@ const mcpToolQuestions={
  tomato_error_summary:'Summarize request errors',
 };
 async function callMcpTool(name){
+ lastMcpTool=name;
  const buttons=[...document.querySelectorAll('[data-mcp-tool]'),$('mcpSendButton')];
  buttons.forEach(button=>button.disabled=true);
  const pending=appendMcpMessage('assistant','Querying live platform data…',true);
@@ -717,7 +720,7 @@ function parseMcpQuestion(question){
  else if(/\b(spend|spent|spending|cost|costs|bill|billing)\b/.test(normalized))tool='tomato_platform_summary';
  else if(/\b(platform|traffic|request|requests|summary|overall|activity|usage)\b/.test(normalized))tool='tomato_platform_summary';
  if(start.getTime()!==selectedTimeRange.start.getTime()||end.getTime()!==selectedTimeRange.end.getTime()){
-  setTimeRange(start,end,label)
+  setTimeRange(start,end,label,false)
  }
  return tool
 }
