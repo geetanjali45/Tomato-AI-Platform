@@ -1041,7 +1041,7 @@ async function createPrompt(){
  try{
   const name=$('promptSelector').value.trim();if(!name)throw new Error('Choose or create a prompt before saving a version.');
   const data=await responseData(await api('/api/prompts/'+encodeURIComponent(name),{method:'POST',body:JSON.stringify({template:$('template').value})}));
-  setFormSnapshot('prompt');setMessage('promptStatus',`Saved version ${data.version}.`,'ok');await loadPrompts();setPromptStep(2,true);return true
+  evalCompleted=false;setFormSnapshot('prompt');setMessage('promptStatus',`Saved version ${data.version}.`,'ok');await loadPrompts();setPromptStep(2,true);return true
  }catch(error){setMessage('promptStatus',error.message,'error');return false}
 }
 function renderPromptComparison(data){
@@ -1079,8 +1079,8 @@ function renderPromptComparison(data){
   }
   $('promptDiffContent').innerHTML=`<div class="prompt-diff"><h4>Version ${Number(left.version)} vs version ${Number(right.version)}</h4><div class="prompt-diff-grid"><article class="prompt-diff-panel"><h5>Version ${Number(left.version)}${Number(left.active)===1?' · Active':''}</h5><pre>${escapeHtml(left.template)}</pre></article><article class="prompt-diff-panel"><h5>Version ${Number(right.version)}${Number(right.active)===1?' · Active':''}</h5><pre>${escapeHtml(right.template)}</pre></article></div></div>`
  };
- leftSelect.addEventListener('change',()=>{promptComparisonChosen=true;renderDiff();refreshPromptWorkflow()});
- rightSelect.addEventListener('change',()=>{promptComparisonChosen=true;renderDiff();refreshPromptWorkflow()});
+ leftSelect.addEventListener('change',()=>{promptComparisonChosen=true;evalCompleted=false;renderDiff();refreshPromptWorkflow()});
+ rightSelect.addEventListener('change',()=>{promptComparisonChosen=true;evalCompleted=false;renderDiff();refreshPromptWorkflow()});
  renderDiff();refreshPromptWorkflow()
 }
 function renderEvalVersionSelectors(data,preserve=false){
