@@ -1,5 +1,6 @@
 import asyncio
 import time
+from html import escape as escape_html
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -73,7 +74,7 @@ def angular_index_response() -> HTMLResponse:
     if not ANGULAR_INDEX.is_file():
         raise HTTPException(status_code=503, detail="The Angular dashboard build is unavailable.")
     html = ANGULAR_INDEX.read_text(encoding="utf-8")
-    html = html.replace("__TOMATO_ENVIRONMENT__", ENVIRONMENT)
+    html = html.replace("__TOMATO_ENVIRONMENT__", escape_html(ENVIRONMENT, quote=True))
     html = html.replace("__TOMATO_PUBLIC_APP_ACCESS__", str(PUBLIC_APP_ACCESS).lower())
     return HTMLResponse(html)
 
