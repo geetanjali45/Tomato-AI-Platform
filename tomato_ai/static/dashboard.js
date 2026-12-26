@@ -830,7 +830,7 @@ function renderTraces(traces){
 function openTraceDetails(trace){
  if(!trace)return;
  activeTraceId=String(trace.id);
- document.querySelectorAll('.trace-row').forEach(row=>{const selected=row.dataset.traceId===activeTraceId;row.classList.toggle('is-active',selected);row.setAttribute('aria-selected',String(selected))});
+ document.querySelectorAll('.trace-row').forEach(row=>{const selected=row.dataset.traceId===activeTraceId;row.classList.toggle('is-active',selected);row.setAttribute('aria-current',selected?'true':'false')});
  const outcome=traceOutcome(trace);
  const fields=[
   ['Trace ID',trace.id],['Time',new Date(trace.created_at).toLocaleString()],['Team',`#${Number(trace.team_id)}`],
