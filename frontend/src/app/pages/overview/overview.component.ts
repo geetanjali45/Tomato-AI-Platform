@@ -30,6 +30,10 @@ refresh(){const r=this.timeRange.range();this.loading.set(true);this.error.set('
 checkProviders(){this.providerError.set('');this.dashboard.providerHealth().subscribe({next:r=>this.providers.set(Array.isArray(r.providers)?r.providers:[]),error:e=>this.providerError.set(e?.error?.detail||e?.message||'Provider health check failed.')})}
 toLocalInput(d:Date){const offset=d.getTimezoneOffset()*60000;return new Date(d.getTime()-offset).toISOString().slice(0,16)}
 applyCustomRange(){const start=new Date(this.customStart()),end=new Date(this.customEnd());if(!this.customStart()||!this.customEnd()||Number.isNaN(start.getTime())||Number.isNaN(end.getTime())||start>=end){this.error.set('Choose a valid range with a start time before its end time.');return}this.timeRange.setRange(start,end,start.toLocaleString()+' – '+end.toLocaleString(),'');this.customOpen.set(false)}
+maxRequests(points:{requests:number}[]){return Math.max(1,...points.map(p=>Number(p.requests)||0))}
+maxSpend(points:{spend_inr:number}[]){return Math.max(0.000001,...points.map(p=>Number(p.spend_inr)||0))}
+maxTeamSpend(points:{spend_inr:number}[]){return Math.max(0.000001,...points.map(p=>Number(p.spend_inr)||0))}
+barWidth(value:number,max:number){return max>0?Math.max(value>0?1:0,Math.min(100,value/max*100)):0}
 formatLatency(v:number|null){if(v===null||!Number.isFinite(Number(v)))return'—';return Number(v)<1000?Math.round(Number(v))+' ms':(Number(v)/1000).toFixed(2)+' s'}
 formatInr(v:number){return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(v))}
 async loadSystemStatus(){this.systemLoading.set(true);this.systemError.set('');try{this.system.set(await this.dashboard.systemStatus())}catch(e){this.systemError.set(e instanceof Error?e.message:'System status could not be loaded.')}finally{this.systemLoading.set(false)}}
