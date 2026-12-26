@@ -18,7 +18,6 @@ describe('Teams workspace budget and experiment presentation', () => {
         { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
         TimeRangeService,
         { provide: ActivatedRoute, useValue: { queryParamMap: { subscribe: () => ({ unsubscribe() {} }) }, snapshot: { queryParamMap: { get: () => null } } } },
-        { provide: ActivatedRoute, useValue: { queryParamMap: { subscribe: () => ({ unsubscribe() {} }) }, snapshot: { queryParamMap: { get: () => null } } } },
       ],
     });
     const fixture = TestBed.createComponent(TeamsComponent);
