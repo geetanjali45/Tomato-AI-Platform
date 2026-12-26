@@ -1644,3 +1644,38 @@ main#appMain{scroll-behavior:auto}
 .trace-table .trace-chevron-cell{width:28px;padding-left:4px;padding-right:14px;text-align:right}
 .trace-table .trace-chevron{display:inline-block;color:var(--text-muted);font-size:22px;line-height:1;transition:color .15s ease,transform .15s ease}
 .trace-table .trace-row:hover .trace-chevron,.trace-table .trace-row.is-active .trace-chevron{color:var(--md-sys-color-primary);transform:translateX(2px)}
+
+
+/* Keep the shared analytics filter compact in the header instead of giving it a full row. */
+.top>.global-time-range{
+ flex:0 0 auto;
+ width:auto;
+ max-width:max-content;
+ margin-left:auto;
+ padding:3px 5px;
+ gap:5px;
+ border-radius:7px;
+}
+.top>.global-time-range .range-pills{padding:2px}
+.top>.global-time-range .range-pills button{min-width:32px;padding:5px 7px;font-size:9px}
+.top>.global-time-range .custom-range-toggle{padding:5px 7px;font-size:10px}
+.top>.global-time-range .range-label{font-size:9px;padding-left:2px}
+@media(max-width:900px){
+ .top>.global-time-range{
+  order:2;
+  flex:0 1 auto;
+  width:auto;
+  max-width:100%;
+  margin-left:54px;
+  justify-content:flex-start;
+  flex-wrap:nowrap;
+  align-self:flex-start;
+ }
+ .top>.global-time-range .custom-range-fields{left:0;right:auto}
+ .top>.top-actions{order:3;flex:1 1 100%;width:100%}
+}
+@media(max-width:600px){
+ .top>.global-time-range{margin-left:0;gap:4px;padding:3px 4px}
+ .top>.global-time-range .range-pills button{min-width:29px;padding:5px 6px}
+ .top>.global-time-range .range-label{font-size:9px}
+}
