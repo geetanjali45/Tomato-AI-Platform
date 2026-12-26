@@ -13,6 +13,7 @@ import { AuthService } from '../core/services/auth.service';
 import { TeamCredentialStore } from '../core/services/team-credential-store.service';
 import { ThemeService } from '../core/services/theme.service';
 import { ToastService } from '../core/services/toast.service';
+import { UnsavedChangesService } from '../core/services/unsaved-changes.service';
 
 interface NavItem { label: string; route: string; icon: string; }
 interface NavGroup { label: string; items: NavItem[]; }
@@ -35,6 +36,7 @@ export class AppShellComponent implements OnInit {
   readonly theme = inject(ThemeService);
   private readonly api = inject(ApiService);
   private readonly toast = inject(ToastService);
+  private readonly unsavedChanges = inject(UnsavedChangesService);
   private readonly teamCredentials = inject(TeamCredentialStore);
   private readonly router = inject(Router);
 
@@ -150,6 +152,7 @@ export class AppShellComponent implements OnInit {
 
   onAdminAccess(): void {
     if (this.auth.isAdminAuthenticated()) {
+      if (this.unsavedChanges.hasUnsavedChanges()) { this.toast.error('Save or discard pending changes before signing out.'); return; }
       this.auth.signOut();
       this.teamCredentials.clearAll();
       this.toast.info('Admin session ended.');

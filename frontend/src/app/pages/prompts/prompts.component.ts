@@ -5,6 +5,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
+import { UnsavedChangesService } from '../../core/services/unsaved-changes.service';
 
 interface PromptVersion { version: number; template: string; active: number; created_at?: string; last_promoted_at?: string; }
 interface ModelRecord { id: string; provider: string; default?: boolean; }
@@ -162,9 +163,9 @@ export class PromptsComponent {
   readonly readinessHint=computed(()=>{if(this.versions().length<2)return'Save at least two prompt versions.';if(!this.comparisonReady())return'Choose two different versions in the comparison stage.';if(this.selectedProviders().length<2)return'Choose at least two configured providers.';if(!this.evalCases().length)return'Add at least one complete test case.';if(!this.casesComplete())return'Complete both fields in every test case.';return'Required evaluation inputs are complete.'});
   readonly hasUnsavedChanges=computed(()=>this.promptDirty()||this.datasetDirty());
 
-  constructor(){effect(()=>{if(this.auth.canRead())void this.loadPrompts()})}
+  constructor(){effect(()=>{if(this.auth.canRead())void this.loadPrompts()});effect(()=>this.unsavedChanges.setDirty('prompts',this.hasUnsavedChanges()))}
   @HostListener('window:beforeunload',['$event']) beforeUnload(event:BeforeUnloadEvent):void{if(this.hasUnsavedChanges()){event.preventDefault();event.returnValue=''}}
-  canDeactivate():boolean{return!this.hasUnsavedChanges()||window.confirm('You have unsaved prompt or dataset changes. Leave this page and discard them?')}
+  canDeactivate():boolean{const allowed=!this.hasUnsavedChanges()||window.confirm('You have unsaved prompt or dataset changes. Leave this page and discard them?');if(allowed)this.unsavedChanges.setDirty('prompts',false);return allowed}
   stepAvailable(step:number):boolean{return step===1||step===2&&this.versions().length>=1||step===3&&this.versions().length>=2||step===4&&this.comparisonReady()}
   stepCompleted(step:number):boolean{return step===1?this.versions().length>=1:step===2?this.versions().length>=2:step===3?this.comparisonReady():step===4&&this.evalCompleted()}
   setStep(step:number):void{if(!this.stepAvailable(step)){const msg=step===2?'Save the first prompt version before continuing.':step===3?'Save at least two versions before comparing.':'Choose two different saved versions in the comparison stage before evaluating.';this.promptStatus.set(msg);this.evalStatus.set(msg);return}this.activeStep.set(step);if(step===4)void this.ensureProviderChoices()}
