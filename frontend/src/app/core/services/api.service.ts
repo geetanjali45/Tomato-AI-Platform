@@ -41,21 +41,35 @@ export class ApiService {
     if (!reader) throw new Error('The server did not return a readable event stream.');
     const decoder = new TextDecoder();
     let buffer = '';
+    const decodeBlock = (block: string): { done: boolean; hasEvent: boolean; event?: unknown } => {
+      const payload = block.split('\\n').filter(line => line.startsWith('data:'))
+        .map(line => line.slice(5).trim()).join('\\n');
+      if (!payload) return { done: false, hasEvent: false };
+      if (payload === '[DONE]') return { done: true, hasEvent: false };
+      try { return { done: false, hasEvent: true, event: JSON.parse(payload) as unknown }; }
+      catch { return { done: false, hasEvent: true, event: payload }; }
+    };
     while (true) {
       const chunk = await reader.read();
       if (chunk.done) break;
       buffer += decoder.decode(chunk.value, { stream: true });
-      let newline = buffer.indexOf('\n');
-      while (newline >= 0) {
-        const line = buffer.slice(0, newline).trim();
-        buffer = buffer.slice(newline + 1);
-        if (line.startsWith('data:')) {
-          const raw = line.slice(5).trim();
-          if (raw === '[DONE]') return;
-          try { yield JSON.parse(raw) as unknown; } catch { yield raw; }
-        }
-        newline = buffer.indexOf('\n');
+      buffer = buffer.replace(/\\r\\n/g, '\\n');
+      let boundary = buffer.indexOf('\\n\\n');
+      while (boundary >= 0) {
+        const block = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const parsed = decodeBlock(block);
+        if (parsed.done) return;
+        if (parsed.hasEvent) yield parsed.event;
+        boundary = buffer.indexOf('\\n\\n');
       }
+    }
+    buffer += decoder.decode();
+    buffer = buffer.replace(/\\r\\n/g, '\\n');
+    if (buffer.trim()) {
+      const parsed = decodeBlock(buffer);
+      if (parsed.done) return;
+      if (parsed.hasEvent) yield parsed.event;
     }
   }
 

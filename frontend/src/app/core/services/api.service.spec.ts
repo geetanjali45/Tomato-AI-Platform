@@ -62,7 +62,21 @@ describe('ApiService authentication boundaries', () => {
     expect((init.headers as Record<string, string>)['Accept']).toBe('text/event-stream');
   });
 
-  it('prefers admin authorization over a connected team key', async () => {
+
+  it('parses CRLF-framed SSE and processes a final event without a trailing blank line', async () => {
+    credentials.set(42, 'team-42-key', 7);
+    const fetchMock = vi.fn().mockResolvedValue(new Response(
+      'data: {"type":"delta","content":"hello"}\\r\\n\\r\\ndata: {"type":"done"}',
+      { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    const events: unknown[] = [];
+    for await (const event of api.postEventStream('/api/refund-agent/stream', { message: 'hello' }, undefined, 42)) {
+      events.push(event);
+    }
+    expect(events).toEqual([{ type: 'delta', content: 'hello' }, { type: 'done' }]);
+  });
+\n  it('prefers admin authorization over a connected team key', async () => {
     auth.adminToken.set('admin-token');
     credentials.set(42, 'team-42-key', 7);
     const result = api.teamGet<{ team_id: number }>('/api/teams/42/keys', 42);
