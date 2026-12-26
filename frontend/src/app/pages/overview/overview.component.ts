@@ -41,7 +41,7 @@ chartTimestamp(value:string|undefined){if(!value)return'';const date=new Date(va
 chartPoints(points:MetricSeriesPoint[],key:'requests'|'errors'|'spend_inr',max:number){return points.map((point,index)=>{const value=Number(point[key])||0;const x=38+(590*(points.length===1?0.5:index/(points.length-1)));const y=14+148*(1-value/max);return{x,y,value,label:point.label}})}
 linePath(points:MetricSeriesPoint[],key:'requests'|'errors'|'spend_inr',max:number){return this.chartPoints(points,key,max).map((point,index)=>`${index?'L':'M'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ')}
 positiveTeamSpend(points:TeamSpendPoint[]){return points.filter(team=>Number(team.spend_inr)>0)}
-maxTeamSpend(points:{spend_inr:number}[]){return Math.max(0.000001,...points.map(p=>Number(p.spend_inr)||0))}
+maxTeamSpend(points:{spend_inr:number}[]){return Math.max(0,...points.map(p=>Number(p.spend_inr)||0))}
 barWidth(value:number,max:number){return max>0?Math.max(value>0?1:0,Math.min(100,value/max*100)):0}
 formatLatency(v:number|null){if(v===null||!Number.isFinite(Number(v)))return'—';return Number(v)<1000?Math.round(Number(v))+' ms':(Number(v)/1000).toFixed(2)+' s'}
 formatInr(v:number){return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(v))}
