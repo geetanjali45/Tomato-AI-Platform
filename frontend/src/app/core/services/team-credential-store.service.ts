@@ -1,15 +1,59 @@
 import { Injectable, signal } from '@angular/core';
-interface StoredTeamKey{key:string;keyId?:number}
+
+export interface TeamCredentialRecord { id:string; teamId:number; keyId?:number; label:string }
+interface StoredTeamKey extends TeamCredentialRecord { key:string }
+
 @Injectable({providedIn:'root'})
-export class TeamCredentialStore{
- private readonly keys=new Map<number,StoredTeamKey>();
- readonly preferredTeamId=signal<number|null>(null);
- set(teamId:number,key:string,keyId?:number):void{if(Number.isFinite(teamId)&&key.trim())this.keys.set(teamId,{key:key.trim(),keyId})}
- get(teamId:number):string|undefined{return this.keys.get(teamId)?.key}
- getKeyId(teamId:number):number|undefined{return this.keys.get(teamId)?.keyId}
- setPreferredTeam(teamId:number|null):void{this.preferredTeamId.set(teamId!==null&&this.keys.has(teamId)?teamId:null)}
- remove(teamId:number,keyId?:number):void{const stored=this.keys.get(teamId);if(!stored)return;if(keyId===undefined||stored.keyId===undefined||stored.keyId===keyId){this.keys.delete(teamId);if(this.preferredTeamId()===teamId)this.preferredTeamId.set(null)}}
- clearAll():void{this.keys.clear();this.preferredTeamId.set(null)}
- has(teamId:number):boolean{return this.keys.has(teamId)}
- entries():Array<{teamId:number}>{return [...this.keys.keys()].map(teamId=>({teamId}))}
+export class TeamCredentialStore {
+  private readonly records = new Map<string, StoredTeamKey>();
+  private sequence = 0;
+  readonly activeCredentialId = signal<string|null>(null);
+  readonly preferredTeamId = signal<number|null>(null);
+
+  set(teamId:number,key:string,keyId?:number,label?:string):string {
+    if(!Number.isFinite(teamId)||!key.trim())return '';
+    const id=String(++this.sequence);
+    this.records.set(id,{id,teamId,key:key.trim(),keyId,label:label?.trim()||'Team #'+teamId+' key'});
+    return id;
+  }
+  setActiveCredential(id:string|null):void {
+    const record=id?this.records.get(id):undefined;
+    this.activeCredentialId.set(record?.id||null);
+    this.preferredTeamId.set(record?.teamId??null);
+  }
+  setPreferredTeam(teamId:number|null):void {
+    if(teamId===null){this.setActiveCredential(null);return}
+    const active=this.activeCredentialId()?this.records.get(this.activeCredentialId()!):undefined;
+    const record=active?.teamId===teamId?active:[...this.records.values()].reverse().find(item=>item.teamId===teamId);
+    this.setActiveCredential(record?.id||null);
+  }
+  get(teamId:number):string|undefined {
+    const active=this.activeCredentialId()?this.records.get(this.activeCredentialId()!):undefined;
+    if(active?.teamId===teamId)return active.key;
+    return [...this.records.values()].reverse().find(item=>item.teamId===teamId)?.key;
+  }
+  getCredential(id:string):string|undefined{return this.records.get(id)?.key}
+  getKeyId(teamId:number):number|undefined {
+    const active=this.activeCredentialId()?this.records.get(this.activeCredentialId()!):undefined;
+    if(active?.teamId===teamId)return active.keyId;
+    return [...this.records.values()].reverse().find(item=>item.teamId===teamId)?.keyId;
+  }
+  getRecord(id:string):TeamCredentialRecord|undefined {
+    const record=this.records.get(id);
+    if(!record)return undefined;
+    return {id:record.id,teamId:record.teamId,keyId:record.keyId,label:record.label};
+  }
+  remove(teamId:number,keyId?:number):void {
+    const removed:string[]=[];
+    for(const record of this.records.values())if(record.teamId===teamId&&(keyId===undefined||record.keyId===keyId)){this.records.delete(record.id);removed.push(record.id)}
+    if(removed.includes(this.activeCredentialId()||''))this.setPreferredTeam(teamId);
+  }
+  removeRecord(id:string):void {
+    const record=this.records.get(id);if(!record)return;
+    this.records.delete(id);
+    if(this.activeCredentialId()===id)this.setPreferredTeam(record.teamId);
+  }
+  clearAll():void{this.records.clear();this.setActiveCredential(null)}
+  has(teamId:number):boolean{return [...this.records.values()].some(item=>item.teamId===teamId)}
+  entries():TeamCredentialRecord[]{return [...this.records.values()].map(({id,teamId,keyId,label})=>({id,teamId,keyId,label}))}
 }
