@@ -43,7 +43,7 @@ export class AppShellComponent implements OnInit {
 
   readonly collapsed = signal(false);
   readonly mobileNavOpen = signal(false);
-  private readonly mediaQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 820px)') : null;
+  private readonly mediaQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 900px)') : null;
   readonly isHandset = signal(this.mediaQuery?.matches ?? false);
   readonly routeMeta = signal<RouteMeta>({ title: 'Overview', description: 'Gateway health, spend, and traffic at a glance.' });
   readonly themeIcon = computed(() => this.theme.currentTheme() === 'dark' ? 'light_mode' : 'dark_mode');
