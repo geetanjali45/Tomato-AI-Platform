@@ -21,7 +21,7 @@ describe('MCP structured result tables', () => {
     });
     fixture.detectChanges();
     const cells = Array.from(fixture.nativeElement.querySelectorAll('tbody tr:first-child td') as NodeListOf<HTMLTableCellElement>).map(cell => cell.textContent?.trim());
-    expect(cells).toEqual(['groq', 'primary', '12', '2', '₹0.250000']);
+    expect(cells).toEqual(['groq', 'Provider request', '—', '12', '2', '0', '₹0.25000000', '0.0 ms']);
   });
 
   it('shows recent failure records without inventing missing fields', () => {
@@ -68,6 +68,35 @@ describe('MCP structured result tables', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('restores cache summary cards and a bounded hit-rate meter', () => {
+    const fixture = TestBed.createComponent(McpComponent);
+    fixture.componentInstance.buildTable('tomato_cache_activity', { requests: 10, cache_hits: 7, cache_misses: 3, hit_rate: 0.7 });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.summaryCards()).toEqual([
+      { label: 'Requests', value: '10' }, { label: 'Cache hits', value: '7' },
+      { label: 'Cache misses', value: '3' }, { label: 'Hit rate', value: '70.0%' },
+    ]);
+    expect(fixture.componentInstance.cacheHitRate()).toBe(70);
+    expect(fixture.componentInstance.tableRows()).toEqual([]);
+  });
+
+  it('restores the top-spending-team highlight and eight-decimal INR display', () => {
+    const fixture = TestBed.createComponent(McpComponent);
+    fixture.componentInstance.buildTable('tomato_top_spending_team', { team: { id: 8, name: 'Support' }, spend_inr: 0.00001234 });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.highlight()).toEqual({
+      title: 'Support', subtitle: 'Team #8', value: '₹0.00001234',
+    });
+  });
+
+  it('uses the actual returned MCP time window when the server supplies it', () => {
+    const fixture = TestBed.createComponent(McpComponent);
+    const component = fixture.componentInstance;
+    expect(component.mcpRangeLabel({ window: { start_time: '2026-12-25T00:00:00Z', end_time: '2026-12-26T00:00:00Z' } }))
+      .toContain(' – ');
+    expect(component.mcpRangeLabel({})).toBe(component.range.range().label);
   });
 
 });
