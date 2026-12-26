@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, defer, from } from 'rxjs';
+import { ApiService } from './services/api.service';
 
 export interface DashboardMetrics {
   requests: number; p50_ms: number | null; p95_ms: number | null;
@@ -12,15 +12,15 @@ export interface ProviderHealth {
 }
 @Injectable({ providedIn: 'root' })
 export class DashboardApiService {
-  private readonly http = inject(HttpClient);
+  private readonly api = inject(ApiService);
   metrics(start: Date, end: Date): Observable<DashboardMetrics> {
-    const params = new HttpParams().set('start_time', start.toISOString()).set('end_time', end.toISOString());
-    return this.http.get<DashboardMetrics>('/api/metrics', { params, withCredentials: true });
+    const params = new URLSearchParams({ start_time: start.toISOString(), end_time: end.toISOString() });
+    return defer(() => from(this.api.get<DashboardMetrics>('/api/metrics?' + params.toString())));
   }
   providerHealth(): Observable<{ providers: ProviderHealth[] }> {
-    return this.http.get<{ providers: ProviderHealth[] }>('/api/providers/health', { withCredentials: true });
+    return defer(() => from(this.api.get<{ providers: ProviderHealth[] }>('/api/providers/health')));
   }
   systemStatus(): Observable<Record<string, unknown>> {
-    return this.http.get<Record<string, unknown>>('/api/system/status', { withCredentials: true });
+    return defer(() => from(this.api.get<Record<string, unknown>>('/api/system/status')));
   }
 }
