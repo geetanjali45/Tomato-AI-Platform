@@ -128,9 +128,20 @@ The dashboard Overview and A/B report use the same server-side latency percentil
 
 The Providers view combines a live reachability probe with 24-hour persisted request, error, fallback, and average trace-latency statistics. Probe 429 responses are shown as degraded rather than unavailable. In public mode, the audit log is read-only and the diagnostics export is a read-only JSON snapshot. The export contains provider names/status and aggregate request/error/latency/spend/fallback values plus provider/category/latency-only recent error summaries; it omits raw error text, trace IDs, exact timestamps, team/key inventory, database schema, prompts, request/response bodies, API keys, and provider credentials. Treat aggregate operational metrics as deployment information even though direct identifiers and secrets are excluded.
 
+## Testing and verification
+
+There is no dedicated pytest suite and no current GitHub Actions workflow. The following local checks are available:
+
+```bash
+python -m compileall -q app.py tomato_ai scripts
+node --check tomato_ai/static/dashboard.js
+```
+
+The G2 SSE load benchmark uses the existing local scripts `scripts/mock_openai_provider.py` and `scripts/live_sse_benchmark.py`; follow the setup and run commands in the section below. These checks are syntax checks and a targeted load benchmark, not a comprehensive automated test suite.
+
 ### G2 app-only load test
 
-**Status: passed in GitHub Actions.** The repeatable benchmark runs the Tomato gateway against a local OpenAI-compatible mock provider; it does not call external model APIs or consume provider quota. The gateway timer starts after the full request body has arrived, so client upload time is not counted as gateway processing.
+The repeatable benchmark runs the Tomato gateway against a local OpenAI-compatible mock provider; it does not call external model APIs or consume provider quota. The gateway timer starts after the full request body has arrived, so client upload time is not counted as gateway processing.
 
 The latest two successful CI runs each executed three repetitions of 50 concurrent SSE requests:
 
@@ -141,7 +152,7 @@ The latest two successful CI runs each executed three repetitions of 50 concurre
 
 Across both CI runs: **300/300 HTTP 200 responses** and **300/300 local mock-provider calls**. Every repetition met the G2 gateway-overhead target of **p95 under 50 ms** (observed range: **0.06–0.11 ms**). These numbers measure gateway overhead, not total model-provider latency. Provider rate limits and external provider availability are outside this isolated benchmark.
 
-To run the benchmark locally, start the mock provider and gateway using the commands below, then run 50 requests at concurrency 50. The CI workflow repeats this three times and asserts the response count, mock-provider call count, and p95 threshold.
+To run the benchmark locally, start the mock provider and gateway using the commands below, then run 50 requests at concurrency 50.
 
 Run the local provider in one terminal:
 
