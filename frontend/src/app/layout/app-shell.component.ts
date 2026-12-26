@@ -160,6 +160,7 @@ export class AppShellComponent implements OnInit {
       if (this.unsavedChanges.hasUnsavedChanges()) { this.toast.error('Save or discard pending changes before signing out.'); return; }
       this.auth.signOut();
       this.teamCredentials.clearAll();
+      this.dynamicCommands.set([]);
       this.toast.info('Admin session ended.');
       if (!this.auth.publicAppAccess()) this.openAdminLogin(false);
     } else this.openAdminLogin(true);
@@ -180,7 +181,7 @@ export class AppShellComponent implements OnInit {
     this.commandQuery = '';
     this.commandIndex = 0;
     this.commandDialog?.nativeElement.showModal();
-    if(this.auth.canRead())void this.loadCommandCatalog();
+    if(this.auth.canRead())void this.loadCommandCatalog();else this.dynamicCommands.set([]);
     queueMicrotask(() => this.commandSearch?.nativeElement.focus());
   }
 

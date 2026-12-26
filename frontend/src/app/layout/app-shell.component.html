@@ -111,13 +111,13 @@
   <div class="modal-card command-palette">
     <div class="command-search">
       <span class="material-symbols-outlined">search</span>
-      <input #commandSearch type="search" placeholder="Search pages and workspaces…"
-        aria-label="Search pages and workspaces" [value]="commandQuery"
+      <input #commandSearch type="search" placeholder="Search teams, keys, prompts, datasets, traces, providers…"
+        aria-label="Search teams, keys, prompts, datasets, traces, and providers" [value]="commandQuery"
         (input)="onCommandInput($any($event.target).value)" (keydown)="onCommandKeydown($event)">
       <kbd>ESC</kbd>
     </div>
     <div class="command-results" role="listbox" aria-label="Navigation commands">
-      @for (item of filteredCommands(); track item.label; let index = $index) {
+      @for (item of filteredCommands(); track item.label + item.detail; let index = $index) {
         <button type="button" class="command-item" [class.active]="commandIndex === index"
           role="option" [attr.aria-selected]="commandIndex === index" (click)="navigateFromCommand(item)">
           <span class="material-symbols-outlined">{{ item.icon }}</span>
