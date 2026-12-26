@@ -288,7 +288,7 @@ The exact old/new state transitions must be recorded before replacing these hand
 
 ## Angular implementation inventory (feature branch)
 
-The Angular frontend now lives in `frontend/`; the original Python/FastAPI backend and legacy dashboard files remain unchanged. The production Angular build renders the backend-compatible `TOMATO_ENVIRONMENT` and `TOMATO_PUBLIC_APP_ACCESS` flags into `frontend/dist/tomato-dashboard/browser/index.html`; deployment still requires SPA fallback and same-origin API routing. All eight routes are lazy-loaded from `frontend/src/app/app.routes.ts` and use dedicated page components:
+The Angular frontend now lives in `frontend/`; the Python/FastAPI API implementation and legacy dashboard files under `tomato_ai/` remain unchanged. The feature branch updates `app.py` to serve the Angular browser bundle and inject the backend-compatible `TOMATO_ENVIRONMENT` and `TOMATO_PUBLIC_APP_ACCESS` flags into `index.html`; deployment requires the Angular build step and same-origin API routing. All eight routes are lazy-loaded from `frontend/src/app/app.routes.ts` and use dedicated page components:
 
 | Route | Angular page | Implemented behavior |
 |---|---|---|
