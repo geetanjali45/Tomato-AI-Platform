@@ -45,7 +45,9 @@ describe('ApiService authentication boundaries', () => {
   });
 
   it('uses only the selected team key when team-scoped access is requested', async () => {
-    credentials.set(42, 'team-42-key', 7);
+    credentials.set(42, 'older-team-key', 6);
+    const selected = credentials.set(42, 'team-42-key', 7);
+    credentials.setActiveCredential(selected);
     const result = api.teamGet<{ team_id: number }>('/api/teams/42/access', 42);
     const request = http.expectOne('/api/teams/42/access');
     expect(request.request.headers.get('Authorization')).toBe('Bearer team-42-key');
@@ -56,7 +58,9 @@ describe('ApiService authentication boundaries', () => {
 
 
   it('streams SSE events with the selected team key and same-origin credentials', async () => {
-    credentials.set(42, 'team-42-key', 7);
+    credentials.set(42, 'older-team-key', 6);
+    const selected = credentials.set(42, 'team-42-key', 7);
+    credentials.setActiveCredential(selected);
     const fetchMock = vi.fn().mockResolvedValue(new Response(
       'data: {"type":"delta","content":"hello"}\n\ndata: {"type":"done"}\n\n',
       { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
