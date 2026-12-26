@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostListener, ViewChild, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -27,7 +27,7 @@ interface CommandItem { label:string; detail:string; icon:string; route?:string;
   templateUrl: './app-shell.component.html',
   styleUrl: './app-shell.component.scss',
 })
-export class AppShellComponent implements OnInit {
+export class AppShellComponent implements AfterViewInit {
   @ViewChild('adminLoginDialog') adminLoginDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('commandDialog') commandDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('usageDialog') usageDialog?: ElementRef<HTMLDialogElement>;
@@ -115,7 +115,7 @@ export class AppShellComponent implements OnInit {
     this.syncRouteMeta();
   }
 
-  ngOnInit(): void {
+  ngAfterViewInit(): void {
     if (!this.auth.publicAppAccess()) queueMicrotask(() => this.openAdminLogin(false));
   }
 
