@@ -1,14 +1,2 @@
-import { Routes } from '@angular/router';
-import { OverviewComponent } from './pages/overview/overview.component';
-import { FeaturePageComponent } from './pages/feature-page/feature-page.component';
-import { TracesComponent } from './pages/traces/traces.component';
-import { AuditComponent } from './pages/audit/audit.component';
-import { ProvidersComponent } from './pages/providers/providers.component';
-import { TeamsComponent } from './pages/teams/teams.component';
-export const routes: Routes = [
-{path:'',component:OverviewComponent,data:{title:'Overview'}},{path:'traces',component:TracesComponent,data:{title:'Trace explorer'}},
-{path:'prompts',component:FeaturePageComponent,data:{title:'Prompts & evaluations',description:'Build prompts, manage immutable versions, compare changes, and evaluate them with configured providers.',status:'NOT MIGRATED'}},
-{path:'sandbox',component:FeaturePageComponent,data:{title:'Refund assistant',description:'Test the refund-resolution workflow with team-scoped order lookup and a live execution trail.',status:'NOT MIGRATED'}},
-{path:'teams',component:TeamsComponent,data:{title:'Teams & budgets'}},{path:'providers',component:ProvidersComponent,data:{title:'Providers & routing'}},
-{path:'mcp',component:FeaturePageComponent,data:{title:'MCP platform tools',description:'Ask questions about live spend, cache, provider, request, and error data using platform tools.',status:'NOT MIGRATED'}},
-{path:'audit',component:AuditComponent,data:{title:'Audit log'}},{path:'**',redirectTo:''}];
+import { Routes } from '@angular/router';import{OverviewComponent}from'./pages/overview/overview.component';import{FeaturePageComponent}from'./pages/feature-page/feature-page.component';import{TracesComponent}from'./pages/traces/traces.component';import{AuditComponent}from'./pages/audit/audit.component';import{ProvidersComponent}from'./pages/providers/providers.component';import{TeamsComponent}from'./pages/teams/teams.component';import{McpComponent}from'./pages/mcp/mcp.component';
+export const routes:Routes=[{path:'',component:OverviewComponent,data:{title:'Overview'}},{path:'traces',component:TracesComponent,data:{title:'Trace explorer'}},{path:'prompts',component:FeaturePageComponent,data:{title:'Prompts & evaluations',description:'Build prompts, manage immutable versions, compare changes, and evaluate them with configured providers.',status:'NOT MIGRATED'}},{path:'sandbox',component:FeaturePageComponent,data:{title:'Refund assistant',description:'Test the refund-resolution workflow with team-scoped order lookup and a live execution trail.',status:'NOT MIGRATED'}},{path:'teams',component:TeamsComponent,data:{title:'Teams & budgets'}},{path:'providers',component:ProvidersComponent,data:{title:'Providers & routing'}},{path:'mcp',component:McpComponent,data:{title:'MCP platform assistant'}},{path:'audit',component:AuditComponent,data:{title:'Audit log'}},{path:'**',redirectTo:''}];
