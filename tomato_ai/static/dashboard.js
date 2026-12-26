@@ -1333,6 +1333,7 @@ function renderRoute(path,replace=false){
 }
 function navigateTo(path){
  renderRoute(path);
+ if(path==='/')refresh();
 }
 function jumpToSection(id){
  const routeById={
@@ -1935,7 +1936,7 @@ $('revokeDialog').addEventListener('close',()=>{pendingRevocation=null;$('revoke
 $('closeTraceDrawer').addEventListener('click',()=>$('traceDrawer').close());
 $('navToggle').addEventListener('keydown',event=>{if(event.key==='Escape')closeNavigation()});
 $('customRangeFields').addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('input'))applyCustomTimeRange()});
-window.addEventListener('popstate',()=>renderRoute(location.pathname,true));
+window.addEventListener('popstate',()=>{renderRoute(location.pathname,true);if(location.pathname==='/')refresh()});
 $('evalDatasetName').value=$('evalDatasetName').value.trim()||generateEvalDatasetName();
 setFormSnapshot('dataset');
 initializeTimeRangeControls();
