@@ -487,7 +487,7 @@ body.access-pending #adminAccess{display:none}
 .unsaved-bar strong{color:#ffdc91;font-size:13px}
 .unsaved-bar #unsavedSummary{color:#c8b991;font-size:11px}
 .unsaved-bar .button-row{flex:none;margin:0}
-#teamManager .team-unsaved-bar{position:sticky;left:auto;bottom:10px;width:calc(100% - 32px);margin:0 16px 16px;transform:none}
+.team-drawer .team-unsaved-bar{position:sticky;left:auto;bottom:10px;width:calc(100% - 32px);margin:0 16px 16px;transform:none}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 body[data-density="compact"] td,body[data-density="compact"] th{padding-top:7px;padding-bottom:7px}
 body[data-density="compact"] .key-item,body[data-density="compact"] .trace-detail{padding-top:8px;padding-bottom:8px}
