@@ -174,6 +174,25 @@ async function main() {
       if (code !== 0) throw new Error(`Material Blocks CLI failed for ${blockName} (exit ${code}).`);
     }
 
+    const stylesPath = 'src/app/ngm-dev-blocks/styles/ngm-dev-blocks-styles.scss';
+    const stylesSource = await readFile(stylesPath, 'utf8');
+    const forwardedStyles = [...stylesSource.matchAll(/@forward\\s+['"]\\.\\/([^'"]+)['"]/g)]
+      .map(match => match[1]);
+    for (const styleName of forwardedStyles) {
+      const partialPath = `src/app/ngm-dev-blocks/styles/_${styleName}.scss`;
+      if (existsSync(partialPath)) continue;
+      const addStyle = spawn('npx', ['--yes', '@ngm-dev/cli@latest', 'add', `styles/_${styleName}`, '--yes'], {
+        cwd,
+        env: { ...process.env, CI: '1' },
+        stdio: 'inherit',
+      });
+      const code = await new Promise((resolve, reject) => {
+        addStyle.on('error', reject);
+        addStyle.on('close', resolve);
+      });
+      if (code !== 0) throw new Error(`Material Blocks style setup failed for ${styleName} (exit ${code}).`);
+    }
+
     process.stdout.write(`Material Blocks MCP generated: ${selected.join(', ')}\n`);
   } finally {
     await material.close();
