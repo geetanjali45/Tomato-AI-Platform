@@ -76,7 +76,8 @@ describe('ApiService authentication boundaries', () => {
     }
     expect(events).toEqual([{ type: 'delta', content: 'hello' }, { type: 'done' }]);
   });
-\n  it('prefers admin authorization over a connected team key', async () => {
+
+  it('prefers admin authorization over a connected team key', async () => {
     auth.adminToken.set('admin-token');
     credentials.set(42, 'team-42-key', 7);
     const result = api.teamGet<{ team_id: number }>('/api/teams/42/keys', 42);
