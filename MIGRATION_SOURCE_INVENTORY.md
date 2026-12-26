@@ -193,3 +193,36 @@ This is the initial source-level baseline, not a claim of verified feature parit
 7. Angular implementation references and old/new verification evidence.
 
 No route may be marked `VERIFIED PARITY` on the basis of a visual render or successful compilation alone.
+
+
+## Static source scan — confirmed counts and event coverage
+
+A direct source scan of the branch baseline confirmed:
+- `dashboard.js`: 144,262 characters; 127 named functions.
+- `dashboard.html`: 48,900 characters; 234 unique element IDs and 26 inline event-handler attributes.
+- `dashboard.css`: 148,712 characters; contains the existing theme token system, Material 3 color roles, spacing, shape, elevation, control, and motion variables.
+- `dashboard.js`: 98 `addEventListener` registrations spanning `change`, `click`, `keydown`, `input`, `mouseenter`, `submit`, `cancel`, `close`, `beforeunload`, and `popstate`.
+
+Key state and orchestration functions include:
+- API/access: `api`, `teamApi`, `hasTeamManagementAccess`, `updateTeamManagementControls`.
+- Time range: `setTimeRange`, `applyPresetTimeRange`, `applyCustomTimeRange`, `timeRangeUrl`.
+- Theme/shell: `setTheme`, `toggleDensity`, `setSidebarCollapsed`, `toggleNavigation`, `navigateTo`, `renderRoute`.
+- Unsaved forms: `setFormSnapshot`, `updateFormDirtyState`, `restoreFormSnapshot`, `discardDirtyChanges`, `saveDirtyChanges`.
+- Providers/overview: `renderProviders`, `renderModels`, `renderSystemStatus`, `checkProviderHealth`, `loadOverviewMetrics`, `renderAbMetrics`, `renderShadowReport`.
+- Traces: `renderTraces`, `openTraceDetails`, `loadTraces`, `parseRouteAttempts`, `traceOutcome`.
+- Teams/keys: `renderTeams`, `loadTeamsDashboard`, `openTeamManager`, `saveTeamSettings`, `loadTeamKeys`, `createTeamKey`, `requestRevoke`, `revokeTeamKey`, `showKeyReveal`, `copyRevealKey`.
+- Prompts/evals: `loadPrompts`, `createPrompt`, `renderPromptComparison`, `saveEvalDataset`, `addEvalCase`, `runEval`, `cancelEval`, `pollEval`, `renderEvalResults`, `refreshPromptWorkflow`.
+- Refund assistant: `askAgent`, `renderAgentConversation`, `renderAgentInspector`, `refreshOrderDataStatus`, `importTeamOrders`.
+- MCP/audit/diagnostics: `callMcpTool`, `parseMcpQuestion`, `submitMcpQuestion`, `renderMcpResult`, `loadAudit`, `exportDiagnostics`.
+- Admin/commands: `requestSystemAction`, `confirmSystemAction`, `signInAdmin`, `signOutAdmin`, `openCommandPalette`, `executeCommand`.
+
+The scan also confirmed that the CSS already defines a Material 3-inspired token layer. Angular Material adoption must map to the existing theme values and actual theme switching; it must not introduce a second competing brand palette or hardcode the tomato brand color in places that are meant to use the active accent.
+
+## What is not yet complete
+
+The scan is a structural inventory, not the complete per-control behavior matrix. Still required before any route migration:
+- Map each of the 234 HTML IDs to its page, initial state, controlling function, and event binding.
+- Inspect each of the 26 inline handlers and all 98 registered listeners.
+- Map every API call site to exact method, parameters, payload, headers, response fields, and error handling.
+- Record permission checks and public/admin/team-key state transitions for each mutation.
+- Record detailed visual measurements and responsive breakpoints from the current CSS.
